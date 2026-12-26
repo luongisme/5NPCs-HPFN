@@ -1,0 +1,426 @@
+@import "tailwindcss";
+
+/* Colours and type measured on ppj-group.com.vn (2026-12-26). */
+@theme {
+  --font-head: "Raleway", sans-serif;
+  --font-body: "Roboto", sans-serif;
+  --color-navy-950: #071d3c;
+  --color-navy-900: #042854;
+  --color-navy-700: #1b4478;
+  --color-red-brand: #da241c;
+  --color-red-deep: #ad0303;
+  --color-ink: #343434;
+  --color-ink-soft: #55585e;
+  --color-line: #e2e5ea;
+  --color-mist: #f4f6f9;
+  /* Marker drawing: 0 degrees, 180 degrees, overlapping pieces, cloth. */
+  --color-deg0: #dce6f5;
+  --color-deg180: #7f9fd0;
+  --color-overlap: #f2a900;
+  --color-cloth: #ffffff;
+  --radius-card: 5px;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 84px;
+  }
+
+  body {
+    font-variant-numeric: lining-nums;
+    margin: 0;
+    font-family: var(--font-body);
+    font-size: 16px;
+    line-height: 1.65;
+    color: var(--color-ink);
+    background: #fff;
+    overflow-x: clip;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-head);
+    /* Raleway defaults to old-style figures. */
+    font-variant-numeric: lining-nums;
+    text-wrap: balance;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--color-red-brand);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation: none !important;
+      transition: none !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer components {
+  .container-site {
+    width: 100%;
+    max-width: 1200px;
+    margin-inline: auto;
+    padding-inline: 1.25rem;
+  }
+
+  @media (min-width: 768px) {
+    .container-site {
+      padding-inline: 2rem;
+    }
+  }
+
+  .section-pad {
+    padding-block: 56px;
+  }
+
+  @media (min-width: 768px) {
+    .section-pad {
+      padding-block: 72px;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .section-pad {
+      padding-block: 112px;
+    }
+  }
+
+  /* Hero aligns its left edge to .container-site and lets the marker card run toward the right window edge. */
+  .hero-layout {
+    width: 100%;
+    max-width: 1200px;
+    margin-inline: auto;
+    padding-inline: 1.25rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2.5rem;
+    align-items: center;
+  }
+
+  @media (min-width: 768px) {
+    .hero-layout {
+      padding-inline: 2rem;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .hero-layout {
+      max-width: none;
+      padding-left: max(2rem, calc((100% - 1200px) / 2 + 2rem));
+      padding-right: 24px;
+      grid-template-columns: minmax(340px, 430px) minmax(0, 1fr);
+      gap: 2.5rem;
+    }
+  }
+
+  @media (min-width: 1280px) {
+    .hero-layout {
+      grid-template-columns: 440px minmax(0, 1fr);
+      gap: 3rem;
+    }
+  }
+
+  /* Single shared shadow style across the page. */
+  .shadow-card {
+    box-shadow: 0 12px 32px rgba(7, 29, 60, 0.14);
+  }
+
+  .card-ppj {
+    background: #fff;
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-card);
+    box-shadow: 0 12px 32px rgba(7, 29, 60, 0.14);
+  }
+
+  .card-ppj-top {
+    position: relative;
+    overflow: hidden;
+  }
+
+  .card-ppj-top::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 48px;
+    height: 3px;
+    background: var(--color-red-brand);
+  }
+
+  .section-rule {
+    display: block;
+    width: 48px;
+    height: 3px;
+    background: var(--color-red-brand);
+  }
+
+  .tabular {
+    font-variant-numeric: lining-nums tabular-nums;
+  }
+
+  /* High-contrast focus rings on navy and red surfaces; restore red ring on white islands inside them. */
+  .surface-dark :focus-visible,
+  .surface-red :focus-visible {
+    outline: 3px solid #fff;
+    outline-offset: 2px;
+  }
+
+  .surface-light :focus-visible {
+    outline: 3px solid var(--color-red-brand);
+    outline-offset: 2px;
+  }
+
+  /* Hero drafting grid on navy. */
+  .hero-surface {
+    background-color: var(--color-navy-950);
+    background-image:
+      linear-gradient(to right, rgba(220, 230, 245, 0.05) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(220, 230, 245, 0.05) 1px, transparent 1px);
+    background-size: 40px 40px;
+  }
+
+  /* Marker SVG styles: never use Tailwind utility names as SVG classes. */
+  .marker-svg {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  .marker-svg path,
+  .marker-svg rect,
+  .marker-svg line {
+    vector-effect: non-scaling-stroke;
+  }
+
+  .marker-cloth {
+    fill: var(--color-cloth);
+    stroke: var(--color-navy-950);
+    stroke-width: 1.5;
+  }
+
+  .marker-cloth-soft {
+    fill: var(--color-mist);
+    stroke: var(--color-line);
+    stroke-width: 1.2;
+  }
+
+  .marker-end-line {
+    stroke: var(--color-navy-950);
+    stroke-width: 1.75;
+  }
+
+  .marker-target-line {
+    stroke: var(--color-red-brand);
+    stroke-width: 2;
+    stroke-dasharray: 8 5;
+  }
+
+  .marker-base-line {
+    stroke: var(--color-navy-700);
+    stroke-width: 1.75;
+    stroke-dasharray: 6 5;
+  }
+
+  .rap {
+    stroke: var(--color-navy-950);
+    stroke-width: 1.1;
+    stroke-linejoin: round;
+  }
+
+  .piece-deg0 .rap {
+    fill: var(--color-deg0);
+  }
+
+  .piece-deg180 .rap {
+    fill: var(--color-deg180);
+  }
+
+  .piece-overlap .rap {
+    fill: var(--color-overlap);
+    stroke: var(--color-navy-950);
+    stroke-width: 1.4;
+  }
+
+  .piece-arrow {
+    fill: none;
+    stroke: var(--color-navy-950);
+    stroke-width: 1.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    opacity: 0.72;
+    pointer-events: none;
+  }
+
+  .piece-deg180 .piece-arrow {
+    opacity: 0.85;
+  }
+
+  .piece {
+    cursor: grab;
+  }
+
+  .piece:active {
+    cursor: grabbing;
+  }
+
+  .piece.is-selected .rap,
+  .piece:focus-visible .rap {
+    stroke: var(--color-red-brand);
+    stroke-width: 2.6;
+  }
+
+  .piece:focus-visible {
+    outline: none;
+  }
+
+  .piece-hit {
+    display: none;
+    fill: none;
+    stroke: none;
+    pointer-events: none;
+  }
+
+  @media (pointer: coarse) {
+    .piece-hit {
+      display: inline;
+      fill: transparent;
+      stroke: transparent;
+      stroke-width: 22;
+      stroke-linejoin: round;
+      vector-effect: non-scaling-stroke;
+      pointer-events: all;
+    }
+  }
+
+  .marker-dim-line {
+    stroke: var(--color-ink-soft);
+    stroke-width: 1.2;
+  }
+
+  .marker-dim-label {
+    fill: var(--color-ink);
+    font-family: var(--font-body);
+    font-weight: 500;
+  }
+
+  .marker-size-label {
+    fill: var(--color-navy-950);
+    font-family: var(--font-head);
+    font-weight: 700;
+  }
+
+  .hatch-stroke {
+    stroke: var(--color-red-deep);
+    stroke-width: 1.6;
+  }
+
+  .hatch-bg {
+    fill: rgba(218, 36, 28, 0.08);
+    stroke: var(--color-red-deep);
+    stroke-width: 1;
+    stroke-dasharray: 4 3;
+  }
+
+  .swatch-hatch {
+    background-color: rgba(218, 36, 28, 0.08);
+    background-image: repeating-linear-gradient(
+      -45deg,
+      transparent,
+      transparent 3px,
+      var(--color-red-deep) 3px,
+      var(--color-red-deep) 4.5px
+    );
+    border: 1px solid var(--color-red-deep);
+  }
+
+  .hatch-fill {
+    background-color: rgba(218, 36, 28, 0.14);
+    background-image: repeating-linear-gradient(
+      -45deg,
+      transparent,
+      transparent 3px,
+      var(--color-red-deep) 3px,
+      var(--color-red-deep) 4.5px
+    );
+  }
+
+  .spark-line-dark {
+    fill: none;
+    stroke: var(--color-deg0);
+    stroke-width: 2;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+  }
+
+  .spark-cursor {
+    stroke: var(--color-red-brand);
+    stroke-width: 2;
+  }
+
+  /* Range input styled for 44px touch targets on navy surfaces. */
+  .hpfn-range {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 44px;
+    background: transparent;
+    cursor: pointer;
+    margin: 0;
+  }
+
+  .hpfn-range::-webkit-slider-runnable-track {
+    height: 6px;
+    border-radius: 5px;
+    background: rgba(255, 255, 255, 0.24);
+  }
+
+  .hpfn-range::-moz-range-track {
+    height: 6px;
+    border-radius: 5px;
+    background: rgba(255, 255, 255, 0.24);
+  }
+
+  .hpfn-range::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 22px;
+    height: 22px;
+    margin-top: -8px;
+    border-radius: 50%;
+    background: var(--color-red-brand);
+    border: 3px solid #fff;
+  }
+
+  .hpfn-range::-moz-range-thumb {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: var(--color-red-brand);
+    border: 3px solid #fff;
+  }
+
+  /* Accordion disclosure styling. */
+  .hpfn-details summary {
+    list-style: none;
+  }
+
+  .hpfn-details summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .hpfn-details[open] .hpfn-chevron {
+    transform: rotate(180deg);
+  }
+
+  .hpfn-chevron {
+    transition: transform 220ms ease;
+  }
+}
