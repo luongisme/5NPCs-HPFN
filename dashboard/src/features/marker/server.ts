@@ -6,7 +6,7 @@ import { toServerOrder } from "../../lib/order"
 import { sortedSizes, type Order, type Ratio } from "../../lib/plan"
 import { includeEstimates, keyOf, orderOf } from "../../demo/orders"
 import {
-  activeMarker, blockedReason, cancelOpening, modes, getState, importOrder, openMarker, openOrder, serverMarker, setLimits, showOption, signature, toast, updateWork, type Curve, type Work,
+  activeMarker, blockedReason, cancelOpening, modes, getState, importOrder, isChanged, openMarker, openOrder, serverMarker, setLimits, showOption, signature, toast, updateWork, type Curve, type Work,
 } from "./store"
 import { capLimit, lengthLimit, nextId, pliesLimit } from "./layout"
 import { announceResult } from "./motion"
@@ -205,13 +205,15 @@ export async function startPlan(code: string, minutes?: number) {
   if (reason) return toast(reason)
   applyCaps(code)
   const { work, settings, limits, ordered } = getState()
+  const changed = isChanged(code)
   const requested = { ...settings[code], minutes: planMinutes(minutes ?? settings[code].minutes) }
   const ticket = begin(code)
   try {
     const { plan_id } = await withOrder(code, async order => {
       if (!current(code, ticket)) throw Error("Đã có yêu cầu mới.")
       updateWork(code, { warnings: order.warnings })
-      const order_name = Array.from(code.trim()).slice(0, 120).join("") || null
+      const suffix = changed && !code.endsWith(", đã đổi") ? ", đã đổi" : ""
+      const order_name = Array.from(code.trim()).slice(0, 120 - suffix.length).join("") + suffix || null
       return createPlan({ order_id: order.order_id, order_name, ...planSettings(code, order.pieces, requested.minutes) })
     })
     if (!current(code, ticket)) return

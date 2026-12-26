@@ -24,6 +24,6 @@ if (-not (Test-Path (Join-Path $engine 'hpfn-web.exe'))) { throw "The engine is 
 if (-not (Test-Path (Join-Path $repo 'web\gioi-thieu\index.html'))) { throw 'The site is not built yet: run check.ps1 first.' }
 if (-not $env:NPC_BOT_ENV) { $env:NPC_BOT_ENV = Join-Path $PSScriptRoot '.env' }
 if (-not (Test-Path -LiteralPath $env:NPC_BOT_ENV)) { Write-Warning "$env:NPC_BOT_ENV is missing: the chat is off, the rest works." }
-Start-Part 'HPFN engine' 8095 $engine '.\hpfn-web.exe --bind 127.0.0.1:8095 --web ..\..\web --state state --threads 8'
+Start-Part 'HPFN engine' 8095 $engine '.\hpfn-web.exe --bind 127.0.0.1:8095 --web ..\..\web --state state --threads 15'
 Start-Part 'NPC-Bot' 8096 $repo "`$env:ENGINE_URL='http://127.0.0.1:8095'; `$env:AI_PORT='8096'; node --env-file-if-exists=`$env:NPC_BOT_ENV ai/server.mjs"
 Start-Process 'http://127.0.0.1:8096/'

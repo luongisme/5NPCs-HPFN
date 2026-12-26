@@ -10,7 +10,7 @@ import { checkPattern, kindsOf, type Check as PatternCheck } from "./pattern"
 import { markerHash, orderId } from "./place"
 import { addPreset, loadPresets, storePresets, type Preset } from "./presets"
 import { sameOrder } from "./pastOrders"
-import { activeWork, blockedReason, changeFabric, setMinutes, setAngle, importOrder, orderNow, rememberOrder, setOrdered, setSingle, toast, useEditor } from "./store"
+import { activeWork, backToFile, blockedReason, changeFabric, setMinutes, setAngle, importOrder, isChanged, orderNow, rememberOrder, setOrdered, setSingle, toast, useEditor } from "./store"
 import { ConnectionError } from "./CutPlans"
 import { nest, startPlan } from "./server"
 import { parseOrder } from "../../lib/order"
@@ -140,7 +140,13 @@ export async function importFile(file: File, code: string, whole: boolean) {
 
 /* ---------- số lượng đặt ---------- */
 function Amounts({ code, ordered, genuine }: { code: string; ordered: Ratio; genuine: Set<string> }) {
-  const { sizes, ordered: original } = orderOf(code)
+  const { sizes, ordered: original, width } = orderOf(code)
+  const changed = useEditor(s => isChanged(code, s)), now = useEditor(s => s.settings[code].width)
+  const changes = [
+    ...(width && now !== width ? [`khổ ${num(width / 10, width % 10 ? 1 : 0)} → ${num(now / 10, now % 10 ? 1 : 0)} cm`] : []),
+    ...[...new Set([...Object.keys(original), ...Object.keys(ordered)])].filter(s => (original[s] || 0) !== (ordered[s] || 0))
+      .map(s => `cỡ ${s} ${num(original[s] || 0)} → ${num(ordered[s] || 0)}`),
+  ]
   const available = [...new Set([...ladder, ...Object.keys(original)])].filter(s => !sizes.includes(s))
   function remove(size: string) {
     const { [size]: _, ...rest } = ordered
@@ -151,6 +157,10 @@ function Amounts({ code, ordered, genuine }: { code: string; ordered: Ratio; gen
       <h2 id="order-title" className="text-[15px]">Đơn hàng</h2>
       <span className="text-muted">Tổng <strong className="text-xl text-ink">{num(setsPerPly(ordered))}</strong> sản phẩm</span>
     </div>
+    {changed && <div role="status" className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded border border-line bg-accent-soft px-3 py-2">
+      <span><strong>Đơn đã đổi</strong> so với file gốc: {changes.join(", ")}.</span>
+      <Button onClick={() => backToFile(code)}>Về đơn gốc</Button>
+    </div>}
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
       {sizes.map(size => <div key={size} className="min-w-0">
         <Field swatch={sizeColors[size]} large label={`Cỡ ${size}`}>

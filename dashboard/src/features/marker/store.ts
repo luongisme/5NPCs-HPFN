@@ -594,6 +594,17 @@ export function setOrdered(code: string, ordered: Ratio) {
   return () => { setOrdered(code, before) }
 }
 
+/** Khổ hoặc số lượng đang khác file gốc. File thiếu khổ thì khổ nhập tay không tính là đổi. */
+export function isChanged(code: string, s = state) {
+  const { ordered, width } = orderOf(code), now = s.ordered[code]
+  return (!!width && s.settings[code].width !== width) || [...new Set([...Object.keys(ordered), ...Object.keys(now)])].some(k => (ordered[k] || 0) !== (now[k] || 0))
+}
+export function backToFile(code: string) {
+  const { ordered, width } = orderOf(code)
+  setOrdered(code, { ...ordered })
+  if (width) changeFabric(code, { width })
+}
+
 // Đơn chưa ai sửa hay chạy thì dùng lại được, không cần thêm một bản "(2)".
 function untouched({ code, ordered, width }: DemoOrder) {
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b), work = state.work[code]

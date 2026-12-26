@@ -305,6 +305,26 @@ test.each([[9000, 100], [null, null]])("kế hoạch cũ bàn %s, %s lớp chạ
   expect(requests.at(-2)!.body).toMatchObject({ table_len: 8000 })
 })
 
+test("đơn đã đổi được ghi rõ, gửi tên riêng và quay về đơn gốc được", async () => {
+  const { isChanged, backToFile } = await import("./store")
+  const html = () => renderToStaticMarkup(createElement(OrderStep, { whole: false, askPrice: false, header: buttons => buttons }))
+  const before = getState().ordered[code]
+  expect(isChanged(code)).toBe(false)
+  expect(html()).not.toContain("Về đơn gốc")
+  setOrdered(code, { S: 245, M: 245, L: 190, XL: 100, XXL: 0 })
+  expect(isChanged(code)).toBe(true)
+  setOrdered(code, { ...before, XXL: 120 })
+  changeFabric(code, { width: 1450 })
+  expect(html()).toContain("khổ 150 → 145 cm, cỡ XXL 0 → 120.")
+  replies.push({ ...order(), order_id: "base" }, { ...order(), order_id: "next", width: 1450 }, created, status("stopped", null))
+  await startPlan(code)
+  expect(requests.find(r => r.path === "/plans")!.body).toMatchObject({ order_name: "228, đã đổi" })
+  backToFile(code)
+  expect(getState().ordered[code]).toEqual(before)
+  expect(getState().settings[code].width).toBe(1500)
+  expect(isChanged(code)).toBe(false)
+})
+
 test("chỉ báo đúng giới hạn đã hạ, giữ nguyên số trong mức", async () => {
   setLimits(code, { table_len: 9000, max_plies: 45 })
   replies.push(order(), created, status(), detail())
@@ -751,7 +771,7 @@ test.each([0, 1, 2] as const)("R3.2 đổi thiết lập rồi chọn B, màn h�
   const mode = ["free", "set", "one"][selected]
   expect(requests[6].body).toEqual({ width, order: [{ size: "S", quantity }] })
   expect(requests[7].body).toEqual({ order_id: "v", mode, seconds, table_len, max_sets, ratio: sheet.ratio })
-  expect(requests[9].body).toEqual({ order_id: "v", order_name: code, mode, max_minutes,
+  expect(requests[9].body).toEqual({ order_id: "v", order_name: code + ", đã đổi", mode, max_minutes,
     limits: { max_plies, max_sets, table_len },
     angles: direction ? [] : order().pieces.filter(p => p.id === "BK").map(p => ({ size: p.size, id: "BK", angle: 180 })) })
 })
