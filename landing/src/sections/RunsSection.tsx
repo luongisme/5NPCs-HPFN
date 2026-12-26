@@ -13,6 +13,7 @@ type PlanRun = {
   total: number
   markers: number
   seconds: number
+  minutes: number
   products: number
   /** The marker that uses the most fabric. */
   marker: { ratio: string; length: number; efficiency: number; s: Shape[]; p: Pose[] }
@@ -26,7 +27,7 @@ export function RunsSection() {
   const [order, setOrder] = useState(orders[0])
   const shown = runs.filter((r) => r.order === order)
   const longest = Math.max(...shown.map((r) => r.marker.length))
-  const { products, width } = shown[0]
+  const { products, width, minutes } = shown[0]
 
   return (
     <section id="lan-chay" className="section-pad bg-white">
@@ -52,7 +53,7 @@ export function RunsSection() {
           ))}
         </div>
         <p className="mt-4 text-[16px] text-ink-soft">
-          {`Đơn ${order}: ${num(products)} sản phẩm, khổ vải ${num(width / 10)} cm. Hình là sơ đồ dùng nhiều vải nhất. Mỗi lần chỉ chạy khoảng 1 phút, nên chiều vải thoáng hơn chưa chắc đã ra kết quả tốt hơn.`}
+          {`Đơn ${order}: ${num(products)} sản phẩm, khổ vải ${num(width / 10)} cm. Hình là sơ đồ dùng nhiều vải nhất. Mỗi lần đặt chạy ${num(minutes)} phút, nên chiều vải thoáng hơn chưa chắc đã ra kết quả tốt hơn.`}
         </p>
 
         <div className="mt-6 grid grid-cols-1 lg:grid-cols-3 gap-6">
