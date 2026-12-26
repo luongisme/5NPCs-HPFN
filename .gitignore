@@ -1,0 +1,15 @@
+# Chỉ commit bộ mẫu nhỏ; dữ liệu khác để ở máy.
+/data/*
+!/data/sample/
+target/
+target-*/
+out/
+web/
+dashboard/node_modules/
+dashboard/.vite/
+*.tmp
+**/__pycache__/
+*.py[cod]
+*.lnk
+.claude/
+.gemini-work/
