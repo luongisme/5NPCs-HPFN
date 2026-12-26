@@ -2,7 +2,7 @@ import { ArrowRight, Download, History, Timer } from "lucide-react"
 import chinhTay from "../assets/chinh-tay.webp"
 import danhSach from "../assets/danh-sach-so-do.webp"
 import xem3d from "../assets/xem-3d.webp"
-import { DASHBOARD } from "../lib/data.ts"
+import { DASHBOARD, HAS_DASHBOARD } from "../lib/data.ts"
 import { SectionHeading } from "../components/SectionHeading.tsx"
 import { DashboardShot } from "../components/DashboardShot.tsx"
 import { InterlockArt, PlansArt, RulesArt } from "../components/FeatureArt.tsx"
@@ -158,21 +158,25 @@ export function FeaturesSection() {
             className="rounded-[5px] shadow-card bg-white"
           />
 
-          <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-6 gap-y-2">
-            {DASHBOARD_LINKS.map((item) => (
-              <a
-                key={item.href}
-                href={item.href}
-                className="min-h-[48px] py-3 border-b border-line hover:border-navy-950 text-navy-950 hover:opacity-80 font-head font-bold text-[15px] flex items-center justify-between gap-2 transition-opacity duration-200"
-              >
-                <span>{item.label}</span>
-                <ArrowRight className="w-4 h-4 shrink-0 text-red-deep" aria-hidden="true" />
-              </a>
-            ))}
-          </div>
-          <p className="mt-5 text-[15px] leading-[1.6] text-ink-soft">
-            Các đơn mở sẵn là đơn mẫu của đề. Nhập file của bạn ở bước Đơn, rập, vải, hoặc mở trang Xếp sơ đồ để lập kế hoạch cho cả đơn.
-          </p>
+          {HAS_DASHBOARD ? (
+            <>
+            <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-6 gap-y-2">
+              {DASHBOARD_LINKS.map((item) => (
+                <a
+                  key={item.href}
+                  href={item.href}
+                  className="min-h-[48px] py-3 border-b border-line hover:border-navy-950 text-navy-950 hover:opacity-80 font-head font-bold text-[15px] flex items-center justify-between gap-2 transition-opacity duration-200"
+                >
+                  <span>{item.label}</span>
+                  <ArrowRight className="w-4 h-4 shrink-0 text-red-deep" aria-hidden="true" />
+                </a>
+              ))}
+            </div>
+            <p className="mt-5 text-[15px] leading-[1.6] text-ink-soft">
+              Các đơn mở sẵn là đơn mẫu của đề. Nhập file của bạn ở bước Đơn, rập, vải, hoặc mở trang Xếp sơ đồ để lập kế hoạch cho cả đơn.
+            </p>
+            </>
+          ) : null}
         </div>
       </div>
     </section>

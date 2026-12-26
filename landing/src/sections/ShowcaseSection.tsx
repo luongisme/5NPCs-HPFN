@@ -1,5 +1,5 @@
 import { ArrowRight, Upload } from "lucide-react"
-import { DASHBOARD, HERO_JOB, JOBS, SIZES, data, num } from "../lib/data.ts"
+import { DASHBOARD, HAS_DASHBOARD, HERO_JOB, JOBS, SIZES, data, num } from "../lib/data.ts"
 import { SectionHeading } from "../components/SectionHeading.tsx"
 import { MarkerSvg } from "../components/MarkerSvg.tsx"
 import { LinkButton } from "../components/ActionButton.tsx"
@@ -24,7 +24,7 @@ export function ShowcaseSection({ onSelectJob }: ShowcaseSectionProps) {
           role="region"
           aria-label="Các sơ đồ mẫu"
           tabIndex={0}
-          className="mt-8 lg:mt-12 -mx-5 px-5 scroll-px-5 flex flex-nowrap overflow-x-auto snap-x snap-mandatory gap-4 pt-1 pb-12 -mb-8 sm:m-0 sm:mt-10 sm:p-0 sm:overflow-visible sm:grid sm:grid-cols-2 lg:grid-cols-4 sm:gap-6"
+          className={`mt-8 lg:mt-12 -mx-5 px-5 scroll-px-5 flex flex-nowrap overflow-x-auto snap-x snap-mandatory gap-4 pt-1 pb-12 -mb-8 sm:m-0 sm:mt-10 sm:p-0 sm:overflow-visible sm:grid sm:grid-cols-2 sm:gap-6 ${HAS_DASHBOARD ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}
         >
           {SHOWCASE_JOBS.map((name) => {
             const job = data.files[name]
@@ -81,25 +81,27 @@ export function ShowcaseSection({ onSelectJob }: ShowcaseSectionProps) {
             )
           })}
 
-          <article className="flex flex-col justify-between p-6 rounded-[5px] border-2 border-dashed border-navy-700/40 bg-mist min-w-0 shrink-0 w-[82%] snap-start sm:w-auto sm:shrink">
-            <div>
-              <div className="inline-flex items-center justify-center w-11 h-11 rounded-[5px] bg-navy-950 text-white">
-                <Upload className="w-5 h-5" aria-hidden="true" />
+          {HAS_DASHBOARD ? (
+            <article className="flex flex-col justify-between p-6 rounded-[5px] border-2 border-dashed border-navy-700/40 bg-mist min-w-0 shrink-0 w-[82%] snap-start sm:w-auto sm:shrink">
+              <div>
+                <div className="inline-flex items-center justify-center w-11 h-11 rounded-[5px] bg-navy-950 text-white">
+                  <Upload className="w-5 h-5" aria-hidden="true" />
+                </div>
+                <h3 className="mt-5 font-head font-bold text-[20px] lg:text-[22px] leading-[1.25] text-navy-950">
+                  Đơn của bạn
+                </h3>
+                <p className="mt-3 text-[16px] leading-[1.6] text-ink-soft">
+                  Tải file JSON gồm khổ vải, số bộ từng cỡ và đường biên các mảnh rập để nhận sơ đồ đã kiểm tra.
+                </p>
               </div>
-              <h3 className="mt-5 font-head font-bold text-[20px] lg:text-[22px] leading-[1.25] text-navy-950">
-                Đơn của bạn
-              </h3>
-              <p className="mt-3 text-[16px] leading-[1.6] text-ink-soft">
-                Tải file JSON gồm khổ vải, số bộ từng cỡ và đường biên các mảnh rập để nhận sơ đồ đã kiểm tra.
-              </p>
-            </div>
-            <div className="mt-6">
-              <LinkButton href={DASHBOARD.run} variant="navy" className="w-full">
-                <span>Xếp đơn của bạn</span>
-                <ArrowRight className="w-4 h-4" aria-hidden="true" />
-              </LinkButton>
-            </div>
-          </article>
+              <div className="mt-6">
+                <LinkButton href={DASHBOARD.run} variant="navy" className="w-full">
+                  <span>Xếp đơn của bạn</span>
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </LinkButton>
+              </div>
+            </article>
+          ) : null}
         </div>
       </div>
     </section>

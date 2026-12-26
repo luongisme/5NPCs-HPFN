@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite --port 5175 --strictPort",
     "build": "tsc --noEmit && vite build",
+    "build:host": "tsc --noEmit && vite build --mode host --outDir dist",
     "test": "vitest run --dir src",
     "typecheck": "tsc --noEmit"
   },

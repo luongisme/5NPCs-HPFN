@@ -1,5 +1,5 @@
 import { ArrowRight } from "lucide-react"
-import { DASHBOARD, HERO_JOB, JOBS, MODES, ORDER, data, num, orderSaved } from "../lib/data.ts"
+import { DASHBOARD, HAS_DASHBOARD, HERO_JOB, JOBS, MODES, ORDER, data, num, orderSaved } from "../lib/data.ts"
 import { LinkButton } from "../components/ActionButton.tsx"
 import { MarkerSvg } from "../components/MarkerSvg.tsx"
 
@@ -74,11 +74,13 @@ export function HeroSection() {
             </p>
 
             <div className="mt-8 flex flex-wrap items-center gap-3">
-              <LinkButton href={DASHBOARD.list} variant="primary">
-                <span>Mở dashboard</span>
-                <ArrowRight className="w-4 h-4" aria-hidden="true" />
-              </LinkButton>
-              <LinkButton href="#tu-xep" variant="ghost-dark">
+              {HAS_DASHBOARD ? (
+                <LinkButton href={DASHBOARD.list} variant="primary">
+                  <span>Mở dashboard</span>
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </LinkButton>
+              ) : null}
+              <LinkButton href="#tu-xep" variant={HAS_DASHBOARD ? "ghost-dark" : "primary"}>
                 Tự xếp thử
               </LinkButton>
             </div>

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { Menu, X } from "lucide-react"
-import { DASHBOARD } from "../lib/data.ts"
+import { DASHBOARD, HAS_DASHBOARD } from "../lib/data.ts"
 import { LinkButton } from "../components/ActionButton.tsx"
 
 const NAV_LINKS = [
@@ -147,9 +147,11 @@ export function Header() {
         </nav>
 
         <div className="flex items-center gap-2 shrink-0">
-          <LinkButton href={DASHBOARD.list} variant="primary">
-            Mở dashboard
-          </LinkButton>
+          {HAS_DASHBOARD ? (
+            <LinkButton href={DASHBOARD.list} variant="primary">
+              Mở dashboard
+            </LinkButton>
+          ) : null}
           <button
             ref={menuButtonRef}
             type="button"

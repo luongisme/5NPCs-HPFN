@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { JOBS } from "./lib/data.ts"
+import { HAS_DASHBOARD, JOBS } from "./lib/data.ts"
 import { Header } from "./sections/Header.tsx"
 import { HeroSection } from "./sections/HeroSection.tsx"
 import { ShowcaseSection } from "./sections/ShowcaseSection.tsx"
@@ -37,7 +37,7 @@ export default function App() {
         <OrderCostSection />
         <FeaturesSection />
         <FaqSection />
-        <CtaSection />
+        {HAS_DASHBOARD ? <CtaSection /> : null}
       </main>
       <FooterSection />
     </div>

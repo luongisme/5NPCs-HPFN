@@ -56,7 +56,12 @@ export const JOBS = Object.keys(data.files).sort((a, b) => data.files[b].r.free.
 export const HERO_JOB = JOBS.find((name) => data.files[name].r.free.L > 2 * data.files[name].W) ?? JOBS[0]
 export const ORDER = data.how.order.name
 export const ruleName = (mode: Mode) => MODES.find((m) => m.key === mode)!.label.toLowerCase()
-const dashboard: string = import.meta.env.VITE_DASHBOARD_URL ?? (import.meta.env.DEV ? "http://localhost:5173/" : "../")
+/** Empty when the page is hosted on its own (build:host) and VITE_DASHBOARD_URL is not set yet. */
+const dashboard: string =
+  import.meta.env.VITE_DASHBOARD_URL ||
+  (import.meta.env.DEV ? "http://localhost:5173/" : import.meta.env.MODE === "host" ? "" : "../")
+/** Without an address, everything that opens the dashboard is left out. */
+export const HAS_DASHBOARD = dashboard !== ""
 /** Pages of the dashboard. */
 export const DASHBOARD = {
   list: `${dashboard}#giac/danh-sach`,
