@@ -746,7 +746,7 @@ test("hàng gốc thất bại vẫn giữ mốc so sánh và lý do khi có ph�
 const efficiency = { id: "efficiency", name: "Hiệu suất" }
 const explanation: Explanation = {
   intent: "explain", message: "Cách tính <b>hiệu suất</b>\n\nTổng lượng vải", topics: [efficiency],
-  facts: ["Kế hoạch đang chọn: hiệu suất 78,10%."], tab: "plans", related: [{ id: "waste", name: "Lượng vải thừa" }],
+  facts: ["Kế hoạch đang chọn: hiệu suất 78,10%."], tab: "compare", related: [{ id: "waste", name: "Lượng vải thừa" }],
 }
 
 test("chỉ ba liên kết hỏi tiếp dưới câu trả lời mới nhất", () => {
@@ -756,7 +756,7 @@ test("chỉ ba liên kết hỏi tiếp dưới câu trả lời mới nhất", 
     history, pending: "", runs: [], busy: false, goTo: vi.fn(), onTopic: vi.fn(),
   }))
   expect(html.match(/Hỏi tiếp:/g)).toHaveLength(1)
-  expect(html).toMatch(/Hỏi tiếp:.*>Một<.*>Hai<.*>Ba<.*Mở Phương án cắt/)
+  expect(html).toMatch(/Hỏi tiếp:.*>Một<.*>Hai<.*>Ba<.*Mở So sánh &amp; duyệt/)
   expect(html).not.toMatch(/>Bốn<|>Lượng vải thừa</)
 })
 
@@ -859,7 +859,7 @@ test("lọc lượt từ chối trước khi lấy hai lượt và không gửi 
   ])
 })
 
-test.each([["plans", "Phương án cắt"], ["order", "Đơn hàng"], ["marker", "Sơ đồ giác"]] as const)(
+test.each([["compare", "So sánh &amp; duyệt"], ["order", "Đơn hàng"], ["marker", "Giác sơ đồ"]] as const)(
   "văn bản, số, liên kết và nút mở %s theo thứ tự", (tab, name) => {
     const goTo = vi.fn()
     const exchange = chatTurn("ý nghĩa", { ...explanation, tab }).exchange
@@ -953,7 +953,7 @@ test("danh sách hỏng không thay kế hoạch cũ, thử lại đọc mới t
 })
 
 const choice: Choice = {
-  intent: "choose", message: "Chọn A, 767,81 m vải.", title: "Kế hoạch đang chọn", tab: "plans",
+  intent: "choose", message: "Chọn A, 767,81 m vải.", title: "Kế hoạch đang chọn", tab: "compare",
   price: 85000, best: "A", warning: null,
   rows: [{ key: "A", label: "Tối ưu <vải>", total_m: 767.810037, markers: 5, spreads: 8, amount: 65263850 }],
 }
@@ -982,7 +982,7 @@ test("vải thừa giữ đề xuất, tô cảnh báo và không gửi số li�
   const html = choiceHtml(reply)
   expect(html).toMatch(/Thừa 85,18 m\..*Vải thừa theo sơ đồ.*<table.*Sơ đồ.*Dài \(m\).*Số lớp.*Hiệu suất \(%\).*Vải thừa \(m\)/)
   expect(html).toMatch(/accent-soft.*2.*1 M · 1 L · 1 XL.*text-\(--accent\).*Thừa nhiều nhất.*3,03.*128.*78,03.*85,18.*<\/table>.*Số liệu do phần mềm tính/)
-  expect(html).not.toMatch(/success|overflow-x|Mở Phương án cắt/)
+  expect(html).not.toMatch(/success|overflow-x|Mở So sánh &amp; duyệt/)
   const empty = choiceHtml({ ...reply, marker_id: null })
   expect(empty).not.toMatch(/Thừa nhiều nhất|accent-soft|<figure|Đang tải hình/)
   const fetch = vi.fn().mockResolvedValue(Response.json(reply))
@@ -998,7 +998,7 @@ test("một bảng chọn phương án xếp dọc trên điện thoại, mở k
   expect(html.match(/<table/g)).toHaveLength(1)
   expect(html).toMatch(/Chọn A, 767,81 m vải.*Kế hoạch đang chọn.*Phương án.*Tổng lượng vải \(m\).*Sơ đồ.*Bàn trải.*Tiền vải \(đ\)/)
   expect(html).toMatch(/<tr[^>]*@max-xl:block[^>]*success-soft.*A.*Tối ưu &lt;vải&gt;.*text-\(--success\).*Nên chọn/)
-  expect(html).toMatch(/@max-xl:flex.*767,81.*65\.263\.850.*<\/table>.*Số liệu do phần mềm tính.*Mở Phương án cắt/)
+  expect(html).toMatch(/@max-xl:flex.*767,81.*65\.263\.850.*<\/table>.*Số liệu do phần mềm tính.*Mở So sánh &amp; duyệt/)
   expect(html).not.toMatch(/overflow-x|Hiệu suất|Chênh lệch|Tốt nhất/)
   const unpriced = choiceHtml({ ...choice, price: null, best: null, rows: [{ ...choice.rows[0], amount: null }] })
   expect(unpriced).not.toMatch(/Tiền vải|Nên chọn|success-soft/)
@@ -1008,7 +1008,7 @@ test("lượt có số riêng, không mở kế hoạch và không gửi số li
   const reply: Choice = { ...choice, title: "Lượt chạy thử", tab: null }
   const html = choiceHtml(reply)
   expect(html).toMatch(/Lượt 2.*Tốt nhất.*65\.263\.850/)
-  expect(html).not.toMatch(/Nên chọn|Mở Phương án cắt/)
+  expect(html).not.toMatch(/Nên chọn|Mở So sánh &amp; duyệt/)
   const fetch = vi.fn().mockResolvedValue(Response.json(reply))
   vi.stubGlobal("fetch", fetch)
   const previous = [choice, reply].map(r => chatTurn("85k/m", r).exchange)

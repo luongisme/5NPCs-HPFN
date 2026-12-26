@@ -158,7 +158,7 @@ export function Completed({ result, goTo, onMoney, busy }: Navigation & {
     <Comparison result={result} />
     {skipped.length > 0 && <p className="hint mt-2">Không cần chạy: {skipped.map(item => item.label).join("; ")}.</p>}
     <div className="mt-4 flex flex-wrap gap-2">
-      <button onClick={() => goTo("plans")}>Xem phương án</button>
+      <button onClick={() => goTo("compare")}>Xem phương án</button>
       <button onClick={() => goTo("marker")}>Xem sơ đồ</button>
       <button disabled={busy} onClick={onMoney}
         className="border-0! bg-transparent! text-(--primary)! font-normal! hover:underline">Tính ra tiền</button>

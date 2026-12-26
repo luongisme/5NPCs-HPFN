@@ -5,7 +5,10 @@ import { ChoiceTable, RunHistory, WasteTable, type ChatRun } from "./Result"
 import { MarkerDrawing } from "./MarkerDrawing"
 import { Mascot, type Mood } from "./Mascot"
 
-const tabNames = { order: "Đơn hàng", plans: "Phương án cắt", marker: "Sơ đồ giác" }
+const tabNames = {
+  list: "Danh sách đơn hàng", order: "Đơn hàng", marker: "Giác sơ đồ", compare: "So sánh & duyệt",
+  cost: "Chi phí & lợi nhuận", report: "Bàn giao",
+}
 const examples = [
   "Nới cái gì thì đỡ tốn vải nhất?",
   "Sơ đồ nào hao vải nhất?",

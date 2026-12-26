@@ -3,7 +3,8 @@ import { History as Clock, Layers, Moon, Sun } from "lucide-react";
 import { Nest } from "./features/nest/Nest.tsx";
 import { MarkerPage, ToolbarSlot } from "./features/marker/MarkerPage.tsx";
 import { OrderHistory } from "./features/marker/OrderHistory.tsx";
-import { undoToast, useEditor } from "./features/marker/store";
+import { getState, undoToast, useEditor } from "./features/marker/store";
+import { listHash, markerHash, orderId } from "./features/marker/place";
 import { useLogWarning } from "./features/marker/runLog";
 import { History } from "./features/history/History.tsx";
 import { Measured } from "./features/measured/Measured.tsx";
@@ -83,7 +84,8 @@ export default function App() {
   };
   // The bot names a place; a finished run opens that run.
   const goTo = useCallback((tab: Tab, id?: string) => {
-    location.hash = id ? `xep-${encodeURIComponent(id)}` : { order: "xep", plans: "lich-su", marker: "giac" }[tab];
+    const { code, id: open } = getState();
+    location.hash = tab === "list" ? listHash : markerHash(id ? id + "-1" : open || orderId(code), { step: tab });
   }, []);
   const measuring = useEditor(s => s.tool === "ruler") && route.page === "giac"
   const chatting = route.page === "npc-bot";

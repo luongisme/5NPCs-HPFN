@@ -15,6 +15,7 @@ import { orderOf } from "../../demo/orders"
 
 export const ToolbarSlot = createContext<HTMLDivElement | null>(null)
 const Economics = lazy(() => import("./Economics"))
+const Summary = lazy(() => import("./Summary"))
 
 export function MarkerPage() {
   const hash = useHash(), place = readPlace(hash), id = useEditor(s => s.id)
@@ -60,6 +61,10 @@ function Editor({ whole, step }: StepProps) {
     <Suspense fallback={<p className="p-5" role="status">Đang tải chi phí…</p>}>
       <Economics key={code} header={buttons => <Header whole={whole} step="cost">{buttons}</Header>} />
     </Suspense>
+  </main>
+  if (step === "report") return <main className="workbench">
+    <Header whole={whole} step="report" />
+    <Suspense fallback={<p className="p-5" role="status">Đang tải tổng kết…</p>}><Summary key={code} /></Suspense>
   </main>
   if (step === "compare") return <main className="workbench min-h-[calc(100dvh-var(--bar-height))]">
     <Header whole={whole} step="compare" /><Compare />

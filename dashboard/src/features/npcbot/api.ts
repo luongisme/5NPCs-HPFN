@@ -1,7 +1,7 @@
 import { num } from "../../lib/format"
 import { capLimit, lengthLimit, pliesLimit } from "../marker/layout"
 
-export type Tab = "order" | "plans" | "marker"
+export type Tab = "list" | "order" | "marker" | "compare" | "cost" | "report"
 export type Mode = "one" | "set" | "free"
 type State = "queued" | "running" | "done" | "stopped" | "failed"
 export type Plan = { plan_id: string, order_name: string | null, name: string, state: State, mode: Mode, limits?: Settings["limits"] }
@@ -19,7 +19,7 @@ export type Explanation = {
   intent: "explain", message: string, topics: Topic[], related: Topic[], facts: string[], tab: Tab | null
 }
 export type Choice = {
-  intent: "choose", message: string, title: string, tab: "plans" | null
+  intent: "choose", message: string, title: string, tab: "compare" | null
   price: number | null, best: string | null, warning: string | null
   rows: {
     key: string, label: string, total_m: number | null, markers: number | null, spreads: number | null, amount: number | null
