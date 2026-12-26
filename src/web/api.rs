@@ -78,6 +78,7 @@ fn routes(web: PathBuf, app: Arc<App>) -> Router {
     use MethodFilter as M;
     let api = Router::new()
         .route("/orders", route(M::POST, orders))
+        .route("/orders/{order_id}/variant", route(M::POST, variant))
         .route("/plans", route(M::POST, plans).get(list))
         .route(
             "/plans/{id}",
@@ -145,6 +146,46 @@ fn orders(a: &Arc<App>, _: &[String], b: Bytes) -> Reply {
     let raw: Arc<str> = std::str::from_utf8(&b)
         .map_err(|_| Error::bad("Tệp đơn hàng phải dùng UTF-8."))?
         .into();
+    insert_order(a, raw)
+}
+fn variant(a: &Arc<App>, p: &[String], b: Bytes) -> Reply {
+    let input = a.input(&p[0])?;
+    let v: Value = body(&b)?;
+    known_fields(&v, &["width", "order"])?;
+    let width = match &v["width"] {
+        Value::Null => None,
+        w => Some(
+            w.as_f64()
+                .ok_or_else(|| Error::bad("Khổ vải không hợp lệ."))?,
+        ),
+    };
+    let mut counts = Vec::new();
+    let order = match &v["order"] {
+        Value::Null => None,
+        Value::Array(rows) => {
+            for row in rows {
+                known_fields(row, &["size", "quantity"])?;
+                let size = row["size"]
+                    .as_str()
+                    .ok_or_else(|| Error::bad("Thiếu tên cỡ."))?;
+                let quantity = row["quantity"]
+                    .as_u64()
+                    .and_then(|n| u32::try_from(n).ok())
+                    .ok_or_else(|| Error::bad(format!("Số lượng cỡ {size} không hợp lệ.")))?;
+                counts.push((size.to_owned(), quantity));
+            }
+            Some(counts.as_slice())
+        }
+        _ => return Err(Error::bad("Cần danh sách số lượng theo cỡ.")),
+    };
+    if width.is_none() && order.is_none() {
+        return Err(Error::bad("Cần khổ vải hoặc số lượng theo cỡ."));
+    }
+    let raw =
+        hpfn_planner::variant(&input.raw, width, order).map_err(|e| Error::bad(e.to_string()))?;
+    insert_order(a, raw.into())
+}
+fn insert_order(a: &Arc<App>, raw: Arc<str>) -> Reply {
     let (o, warnings) = store::parse(&raw)?;
     let o = Arc::new(o);
     let id = a.insert(raw, o.clone());
@@ -246,7 +287,23 @@ fn patch(a: &Arc<App>, p: &[String], b: Bytes) -> Reply {
     ok(json!({"plan_id":p[0],"name":name,"pinned":pinned}))
 }
 
+fn known_fields(v: &Value, known: &[&str]) -> Result<()> {
+    if let Some(k) = v
+        .as_object()
+        .and_then(|m| m.keys().find(|k| !known.contains(&k.as_str())))
+    {
+        return Err(Error::bad(format!("Không có thiết lập {k}.")));
+    }
+    Ok(())
+}
+
 fn parse_settings(v: Value) -> Result<store::Settings> {
+    // A limit under a wrong name would be ignored without a word, and the plan
+    // would break it.
+    let known = ["order_id", "mode", "limits", "angles", "max_minutes"];
+    let limits = ["max_plies", "max_sets", "table_len"];
+    known_fields(&v, &known)?;
+    known_fields(&v["limits"], &limits)?;
     // An empty list asks for nothing, so forms can always send the field.
     let set = |a: &Value| a.as_array().is_none_or(|a| !a.is_empty());
     if v.get("angles").is_some_and(set) && v["mode"] != "free" {
@@ -280,7 +337,7 @@ fn rerun(a: &Arc<App>, p: &[String], b: Bytes) -> Reply {
             .ok_or_else(|| Error::bad("Giới hạn không hợp lệ."))?;
         for (key, value) in fields {
             if merged["limits"].get(key).is_none() {
-                return Err(Error::bad("Giới hạn không hợp lệ."));
+                return Err(Error::bad(format!("Không có thiết lập {key}.")));
             }
             merged["limits"][key] = value.clone();
         }
@@ -293,7 +350,7 @@ fn rerun(a: &Arc<App>, p: &[String], b: Bytes) -> Reply {
     }
     for (key, value) in changes {
         if !matches!(key.as_str(), "angles" | "max_minutes") {
-            return Err(Error::bad("Thiết lập chạy lại không hợp lệ."));
+            return Err(Error::bad(format!("Không có thiết lập {key}.")));
         }
         merged[key] = value;
     }
@@ -586,6 +643,7 @@ fn edit(a: &Arc<App>, p: &[String], b: Bytes) -> Reply {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct NestBody {
     order_id: String,
     mode: Mode,

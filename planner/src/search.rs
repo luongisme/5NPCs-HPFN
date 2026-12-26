@@ -281,14 +281,23 @@ impl Picker {
         }
     }
 
-    fn check_floor(&mut self, mix: &[u32], length: f64, width: f64) {
-        let floor = self
-            .extents
+    /// No marker of this mix can be shorter.
+    fn floor(&self, mix: &[u32], width: f64) -> f64 {
+        self.extents
             .iter()
             .zip(mix)
             .filter(|&(_, n)| *n > 0)
             .map(|(&x, _)| x)
-            .fold(dot(mix, &self.areas) / width, f64::max);
+            .fold(dot(mix, &self.areas) / width, f64::max)
+    }
+
+    /// Single sets always stay: their failures tell which size does not fit.
+    fn may_fit(&self, mix: &[u32], width: f64, limits: &Limits) -> bool {
+        sets(mix) == 1 || limits.fits_length(self.floor(mix, width))
+    }
+
+    fn check_floor(&mut self, mix: &[u32], length: f64, width: f64) {
+        let floor = self.floor(mix, width);
         if length <= floor + 0.002 && self.closed.insert(mix.to_vec()) {
             self.candidates.retain(|m| m != mix);
             self.unseen.retain(|m| m != mix);
@@ -660,7 +669,11 @@ impl Search {
                 picker.check_floor(&m.ratio, m.length, order.width);
             }
         }
-        initial.retain(|mix| !picker.attempts.contains_key(mix) && !picker.closed.contains(mix));
+        initial.retain(|mix| {
+            !picker.attempts.contains_key(mix)
+                && !picker.closed.contains(mix)
+                && picker.may_fit(mix, order.width, limits)
+        });
         let (mut warm_jobs, mut symmetric_jobs, mut compact_jobs) = (0, 0, 0);
         let poll = options.poll_seconds.clamp(0., 0.05);
         let solve_seconds = options.stop_solver_seconds.min(FINAL_SECONDS);
@@ -748,7 +761,9 @@ impl Search {
                         baseline = efficiency(&best);
                         // Even with zero idle time we need to distinguish an open
                         // mix from a fully closed list. Stop and wall time still apply.
-                        picker.candidates = mixes::all(order, limits, &|| stopped(None));
+                        let mut all = mixes::all(order, limits, &|| stopped(None));
+                        all.retain(|mix| picker.may_fit(mix, order.width, limits));
+                        picker.candidates = all;
                         // Priors already passed the marker limits. Demand is a
                         // separate constraint, and enumeration may stop at MAX_MIXES.
                         let mut saved: BTreeSet<_> = priors

@@ -13,6 +13,7 @@ Ngày 2026-12-26. Mọi đường dẫn API bắt đầu bằng `/api/final`. Đ
 | Việc | Gọi | Trả về |
 | --- | --- | --- |
 | Tải đơn | `POST /orders`, thân là file JSON gốc | `order_id`, thông tin đơn, `warnings` |
+| Đổi khổ vải hoặc số lượng theo cỡ | `POST /orders/{order_id}/variant` | đơn mới cùng mẫu với `POST /orders` |
 | Chạy kế hoạch | `POST /plans` | `plan_id` |
 | Xem lịch sử | `GET /plans` | danh sách kế hoạch và thứ hạng |
 | Đổi tên, ghim | `PATCH /plans/{plan_id}` | tên và trạng thái ghim đã lưu |
@@ -35,7 +36,7 @@ Lỗi luôn có hai trường như ví dụ dưới đây của `POST /plans/{pl
 {"error":"Kế hoạch đang chạy hoặc đang chờ.","code":"conflict"}
 ```
 
-Mã đơn, kế hoạch và lượt giác gồm 16 chữ số thập lục phân. Gửi JSON UTF-8, tối đa 10 MiB (413). Dữ liệu sai trả 400, không tìm thấy trả 404, xung đột trả 409, quá tải trả 429. Lỗi máy chủ trả 500. Khi tải tệp qua `GET /plans/{plan_id}/options/{A,B,C}/export`, nếu tệp không qua `check_export`, máy chủ trả 500 kèm lý do. Tệp tải xuống là JSON của đề. Báo cáo là HTML A4 độc lập.
+Mã đơn, kế hoạch và lượt giác gồm 16 chữ số thập lục phân. Gửi JSON UTF-8, tối đa 10 MiB (413). Dữ liệu sai trả 400, kể cả khi `POST /plans` hoặc `POST /nest` có tên trường không có trong mẫu, không tìm thấy trả 404, xung đột trả 409, quá tải trả 429. Lỗi máy chủ trả 500. Khi tải tệp qua `GET /plans/{plan_id}/options/{A,B,C}/export`, nếu tệp không qua `check_export`, máy chủ trả 500 kèm lý do. Tệp tải xuống là JSON của đề. Báo cáo là HTML A4 độc lập.
 
 Khi báo lỗi liên quan đến một chi tiết, `problem_text` dùng cỡ và mã chi tiết trong đơn, kèm số bộ nếu có. Ví dụ, “Sơ đồ 1: chi tiết XL/BK (bộ 2) chồng lên chi tiết S/R1 (bộ 1)”. Nếu không tra được chi tiết trong đơn, thông báo ghi “chi tiết không xác định” và số bộ.
 
@@ -55,6 +56,45 @@ Trả về của `POST /orders`
  "pieces":[{"size":"S","id":"R1","quantity":1,"vertices":[[0,0],[60,0],[60,80],[0,80]]}],
  "warnings":[]}
 ```
+
+### Đổi khổ vải hoặc số lượng theo cỡ
+
+Đơn gốc dùng cho ví dụ đổi cỡ, tải bằng `POST /orders`. Cỡ XL có rập dù chưa được đặt.
+
+```json
+{"W":1500,"order":{"S":1,"M":1,"L":2},"pieces":[
+ {"size":"S","id":"R1","quantity":1,"vertices":[[0,0],[100,0],[100,50],[0,50]]},
+ {"size":"M","id":"R1","quantity":1,"vertices":[[0,0],[110,0],[110,60],[0,60]]},
+ {"size":"L","id":"R1","quantity":1,"vertices":[[0,0],[124,0],[124,72],[0,72]]},
+ {"size":"XL","id":"R1","quantity":1,"vertices":[[0,0],[140,0],[140,86],[0,86]]}]}
+```
+
+Gửi lên `POST /orders/{order_id}/variant` với mã đơn gốc. Cần ít nhất một trong hai trường. Bỏ qua hoặc gửi `null` để giữ nguyên giá trị cũ. `width` là khổ vải dương (mm). `order` thay toàn bộ danh sách, cần ít nhất một cỡ, mỗi cỡ xuất hiện một lần với số lượng nguyên dương. Tên trường lạ ở cả hai cấp trả 400 kèm tên trường. Mã đơn không tồn tại trả 404.
+
+```json
+{"width":1450,"order":[{"size":"XL","quantity":2},{"size":"XXXL","quantity":1},{"size":"XS","quantity":1}]}
+```
+
+Trả về của `POST /orders/{order_id}/variant`
+
+```json
+{"order_id":"fedcba9876543210","width":1450.0,"table_len":null,
+ "order":[{"size":"XS","quantity":1},{"size":"XL","quantity":2},{"size":"XXXL","quantity":1}],
+ "pieces":[
+  {"size":"XL","id":"R1","quantity":1,"vertices":[[0.0,0.0],[140.0,0.0],[140.0,86.0],[0.0,86.0]]},
+  {"size":"XS","id":"R1","quantity":1,"vertices":[[0.0,0.0],[90.0,0.0],[90.0,40.0],[0.0,40.0]]},
+  {"size":"XXXL","id":"R1","quantity":1,"vertices":[[0.0,0.0],[172.0,0.0],[172.0,114.0],[0.0,114.0]]}],
+ "warnings":["Cỡ XS được ước tính từ các cỡ trong đơn. Cần rập thật trước khi cắt.",
+             "Cỡ XXXL được ước tính từ các cỡ trong đơn. Cần rập thật trước khi cắt."]}
+```
+
+Mã mới dùng được với `/nest` và `/plans`. Đơn gốc giữ nguyên. Sau khi khởi động lại, chỉ những đơn có kế hoạch đã lưu mới còn dùng được.
+
+`hpfn_planner::variant` giữ mọi rập thật trong tệp, kể cả cỡ không đặt. Cỡ thiếu rập được ước tính từ hai cỡ thật kề hai phía hoặc hai cỡ gần nhất cùng phía: lấy rập của cỡ gần hơn, kéo theo mức tăng chiều dài và chiều rộng giữa hai cỡ. Với cỡ chữ từ XXS đến XXXL, chỉ được vượt dải tối đa hai bậc. Với cỡ số (tối đa hai chữ số thập phân), giới hạn là hai lần khoảng cách giữa hai cỡ gốc. Nếu đã có 2XL thì dùng đúng tên đó thay cho XXL. Hai cỡ phải khớp mã chi tiết và số lượng, số đỉnh có thể khác. Danh sách `estimated` sai kiểu bị từ chối khi đổi đơn. Mỗi đơn đặt tối đa 100 cỡ. Đổi đơn cũng chỉ nhận tệp có rập của tối đa 100 cỡ.
+
+Tệp đơn mới ghi `"estimated":["XS","XXXL"]` ở cấp ngoài cùng khi có cỡ ước tính. Lần đổi sau bỏ các rập này và tính lại từ rập thật nếu còn đặt. `parse_order` tạo một cảnh báo cho mỗi cỡ ước tính có số lượng dương. Giao diện nhận các cảnh báo qua `warnings`, báo cáo in chúng phía trên hình vẽ.
+
+### Lập kế hoạch
 
 Gửi lên `POST /plans`. Ô nào để `null` thì phần mềm tự đề xuất. `angles` chỉ dùng ở chế độ `free`:
 

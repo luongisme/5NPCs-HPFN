@@ -10,6 +10,7 @@ pub mod order;
 pub mod search;
 pub mod spreads;
 pub mod types;
+mod variant;
 
 pub use check::{Problem, check_marker};
 pub use export::{Summary, check_export, export};
@@ -19,6 +20,7 @@ pub use order::{OrderError, Warning, parse_order};
 pub use search::{Search, SearchError, SearchOptions, Update, Warm};
 pub use spreads::spreads;
 pub use types::*;
+pub use variant::variant;
 
 /// Stop checking dense layouts as soon as a prefix proves there are more
 /// reportable problems than requested. All prefix violations persist when

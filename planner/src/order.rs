@@ -30,6 +30,7 @@ impl std::error::Error for OrderError {}
 #[derive(Debug, PartialEq)]
 pub enum Warning {
     Unknown(String),
+    Estimated(String),
     Cleaned { size: String, id: String },
     MissingId { size: String, id: String },
 }
@@ -40,13 +41,17 @@ impl fmt::Display for Warning {
                 f,
                 "Đã bỏ đỉnh trùng hoặc gai khi kiểm tra chi tiết {size}/{id}"
             ),
+            Self::Estimated(size) => write!(
+                f,
+                "Cỡ {size} được ước tính từ các cỡ trong đơn. Cần rập thật trước khi cắt."
+            ),
             Self::Unknown(key) => write!(f, "Bỏ qua trường không xác định {key}"),
             Self::MissingId { size, id } => write!(f, "Cỡ {size} thiếu chi tiết {id}"),
         }
     }
 }
 
-fn invalid(field: impl Into<String>, reason: &'static str) -> OrderError {
+pub(crate) fn invalid(field: impl Into<String>, reason: &'static str) -> OrderError {
     OrderError::Field {
         field: field.into(),
         reason,
@@ -59,8 +64,29 @@ fn number(v: &Value, field: &str) -> Result<f64, OrderError> {
         .ok_or_else(|| invalid(field, "phải là số hữu hạn"))
 }
 
-fn count(v: &Value) -> Option<u32> {
-    v.as_u64()?.try_into().ok()
+/// Some programs write whole numbers as 2.0.
+pub(crate) fn count(v: &Value) -> Option<u32> {
+    let x = v.as_f64()?;
+    (x.fract() == 0. && (0. ..=f64::from(u32::MAX)).contains(&x)).then_some(x as u32)
+}
+
+/// Sizes and ids can be numbers, such as trouser size 28.
+pub(crate) fn name(v: &Value) -> Option<String> {
+    match v {
+        Value::String(s) => Some(s.clone()),
+        Value::Number(n) => match n.as_f64() {
+            // From 2^53 on, a float no longer names one whole number.
+            Some(x) if n.is_f64() && x.fract() == 0. => {
+                (x.abs() < 9_007_199_254_740_992.).then(|| format!("{:.0}", x + 0.)) // -0.0 is 0
+            }
+            _ => Some(n.to_string()),
+        },
+        _ => None,
+    }
+}
+
+pub(crate) fn estimated(v: &Value) -> Option<Vec<&str>> {
+    v.as_array()?.iter().map(Value::as_str).collect()
 }
 
 fn table(root: &Value, warnings: &mut Vec<Warning>) -> Result<Option<f64>, OrderError> {
@@ -77,14 +103,14 @@ fn table(root: &Value, warnings: &mut Vec<Warning>) -> Result<Option<f64>, Order
                 return Err(OrderError::ConflictingLengths(other.into(), k.clone()));
             }
             found = Some((k, n));
-        } else if !matches!(k.as_str(), "W" | "order" | "pieces") {
+        } else if !matches!(k.as_str(), "W" | "order" | "pieces" | "estimated") {
             warnings.push(Warning::Unknown(k.clone()));
         }
     }
     Ok(found.map(|(_, x)| x))
 }
 
-fn demand(v: &Value) -> Result<(Vec<String>, Vec<u32>), OrderError> {
+pub(crate) fn demand(v: &Value) -> Result<(Vec<String>, Vec<u32>), OrderError> {
     let fields = v
         .as_object()
         .ok_or_else(|| invalid("order", "cần số lượng theo cỡ"))?;
@@ -96,16 +122,20 @@ fn demand(v: &Value) -> Result<(Vec<String>, Vec<u32>), OrderError> {
             sizes.push((size.clone(), n));
         }
     }
+    // Every size is compared with every piece id.
+    if sizes.len() > 100 {
+        return Err(invalid("order", "tối đa 100 cỡ"));
+    }
     sizes.sort_by_key(|(s, _)| {
-        ["S", "M", "L", "XL"]
-            .iter()
-            .position(|k| k == s)
-            .unwrap_or(4)
+        let known = [
+            "XXS", "XS", "S", "M", "L", "XL", "XXL", "2XL", "XXXL", "3XL",
+        ];
+        known.iter().position(|k| k == s).unwrap_or(known.len())
     });
     Ok(sizes.into_iter().unzip())
 }
 
-fn vertices(v: &Value, field: &str) -> Result<Vec<[f64; 2]>, OrderError> {
+pub(crate) fn vertices(v: &Value, field: &str) -> Result<Vec<[f64; 2]>, OrderError> {
     let bad = || invalid(field, "cần danh sách đỉnh [x, y]");
     let mut points = Vec::new();
     for point in v.as_array().ok_or_else(bad)? {
@@ -129,18 +159,17 @@ fn pieces(
     let mut ids = vec![BTreeSet::new(); sizes.len()];
     let mut pieces = Vec::new();
     for (i, row) in rows.iter().enumerate() {
-        let id = row["id"].as_str().unwrap_or("");
-        let size = row["size"]
-            .as_str()
+        let id = name(&row["id"]).unwrap_or_default();
+        let size = name(&row["size"])
             .ok_or_else(|| invalid(format!("pieces[{i}].size (id {id})"), "thiếu tên cỡ"))?;
-        let Some(index) = sizes.iter().position(|s| s == size) else {
+        let Some(index) = sizes.iter().position(|s| *s == size) else {
             continue;
         };
         let path = format!("pieces[{i}] (size {size}, id {id})");
         if id.is_empty() {
             return Err(invalid(path, "thiếu id chi tiết"));
         }
-        if !ids[index].insert(id) {
+        if !ids[index].insert(id.clone()) {
             return Err(invalid(path, "trùng id trong cùng cỡ"));
         }
         let quantity = count(&row["quantity"])
@@ -171,8 +200,8 @@ fn pieces(
                 ));
             }
             warnings.push(Warning::Cleaned {
-                size: size.into(),
-                id: id.into(),
+                size: size.clone(),
+                id: id.clone(),
             });
         }
         if let Some(fields) = row.as_object() {
@@ -184,14 +213,14 @@ fn pieces(
             }
         }
         pieces.push(Piece {
-            id: id.into(),
+            id,
             size: index,
             quantity,
             vertices,
             angle: None,
         });
     }
-    let all: BTreeSet<_> = ids.iter().flatten().copied().collect();
+    let all: BTreeSet<_> = ids.iter().flatten().cloned().collect();
     for (size, seen) in sizes.iter().zip(ids) {
         if seen.is_empty() {
             return Err(invalid(
@@ -199,10 +228,10 @@ fn pieces(
                 "không có chi tiết cho cỡ đã đặt",
             ));
         }
-        for &id in all.difference(&seen) {
+        for id in all.difference(&seen) {
             warnings.push(Warning::MissingId {
                 size: size.clone(),
-                id: id.into(),
+                id: id.clone(),
             });
         }
     }
@@ -210,9 +239,13 @@ fn pieces(
 }
 
 pub fn parse_order(text: &str) -> Result<(Order, Vec<Warning>), OrderError> {
+    read_order(&raw_order(text)?)
+}
+
+pub(crate) fn raw_order(text: &str) -> Result<Value, OrderError> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     match serde_json::from_str(text) {
-        Ok(root) => read_order(root),
+        Ok(root) => Ok(root),
         Err(e) => Err(nonfinite_error(text, &e).unwrap_or_else(|| OrderError::Json(e.to_string()))),
     }
 }
@@ -240,7 +273,7 @@ fn nonfinite_error(text: &str, e: &serde_json::Error) -> Option<OrderError> {
         };
         diagnostic.replace_range(start..offset + token.len(), "null");
         match serde_json::from_str(&diagnostic) {
-            Ok(root) => return read_order(root).err(),
+            Ok(root) => return read_order(&root).err(),
             Err(e) => {
                 (line, column) = (e.line(), e.column());
             }
@@ -248,14 +281,25 @@ fn nonfinite_error(text: &str, e: &serde_json::Error) -> Option<OrderError> {
     }
 }
 
-fn read_order(root: Value) -> Result<(Order, Vec<Warning>), OrderError> {
+pub(crate) fn read_order(root: &Value) -> Result<(Order, Vec<Warning>), OrderError> {
     let mut warnings = Vec::new();
-    let table_len = table(&root, &mut warnings)?;
+    let table_len = table(root, &mut warnings)?;
     let width = number(&root["W"], "W")?;
     if width <= 0. {
         return Err(invalid("W", "khổ vải phải lớn hơn 0"));
     }
     let (sizes, demand) = demand(&root["order"])?;
+    if let Some(field) = root.get("estimated") {
+        if let Some(list) = estimated(field) {
+            for size in &sizes {
+                if list.contains(&size.as_str()) {
+                    warnings.push(Warning::Estimated(size.clone()));
+                }
+            }
+        } else {
+            warnings.push(Warning::Unknown("estimated".into()));
+        }
+    }
     let pieces = pieces(&root["pieces"], &sizes, width, &mut warnings)?;
     Ok((
         Order {

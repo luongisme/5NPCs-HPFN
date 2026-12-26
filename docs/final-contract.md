@@ -267,6 +267,8 @@ pub struct Plan {
 
 ## Rules
 
+`hpfn_planner::variant` creates a separate raw order, preserving every real piece row and any omitted width or counts. A replacement order requires distinct sizes and positive counts. A missing size takes the outlines of the nearest real size, stretched to the length and width that follow linearly from two real sizes with the same piece ids and quantities, with extrapolation limited to two letter ranks or twice the nearest numeric interval. The optional top-level `estimated` string array identifies rows to discard and rederive on subsequent edits. `parse_order` emits `Warning::Estimated` for each active estimate, also printed above the report drawings. Real patterns are required before cutting. Use `POST /api/final/orders/{order_id}/variant` or `hpfn-final variant order.json --width 1450 --order XL:2,XXXL:1,XS:1 --out new.json`. The CLI requires a new output path.
+
 - Set numbering: sets 1..=n in size order (all sets of size 0 first, then size 1, ...).
 - Mode One: every piece R0. Mode Set: one rotation per set. Mode Free: `Piece::angle` when given, else either.
 - With or without locks, the nester's `Search::run` tries the original translations first when the rotations are allowed. If there is no usable result, `Search::consider` tries the rounded layout. Both paths preserve locked poses bit for bit and require the geometry check and `export::check_layout` to pass. A rejected start can still guide Sparrow. A valid start bounds the returned length even at contact.
@@ -279,6 +281,9 @@ pub struct Plan {
 - The gate parses the exported text again; it does not trust memory.
 
 ## Compaction
+
+With a table length, the search skips every mix of two or more sets whose piece
+area divided by the width, or whose longest piece, exceeds the table.
 
 `Nester::compact` defaults to `None`. After a successful nest, the search
 worker can spend up to eight seconds of the remaining search time on it.

@@ -1,10 +1,96 @@
 use hpfn_planner::*;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 fn pair() -> Order {
     parse_order(include_str!("fixtures/quantity.json"))
         .unwrap()
         .0
+}
+
+#[test]
+fn mixes_longer_than_the_table_are_never_nested() {
+    let mut o = pair();
+    // Two 10 mm squares per set fill 20 mm of a 10 mm roll.
+    o.width = 10.;
+    o.demand = vec![6];
+    for (table_len, longest) in [(Some(45.), 2), (Some(60.), 3), (None, 6)] {
+        let seen = Mutex::new(std::collections::BTreeSet::new());
+        let n = fake(|o, r, _| {
+            seen.lock().unwrap().insert(r.ratio[0]);
+            Ok(fallback::shelves(o, r.mode, &r.ratio))
+        });
+        let limits = Limits {
+            table_len,
+            ..Default::default()
+        };
+        let opts = SearchOptions {
+            threads: 1,
+            max_seconds: 1.,
+            idle_seconds: 0.2,
+            close_at_floor: false,
+            ..quick()
+        };
+        let stop = AtomicBool::new(false);
+        let plan = Search::run(&o, Mode::Set, &limits, opts, &n, &stop, |_| {}).unwrap();
+        check(&o, &limits, &plan);
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.last(), Some(&longest), "table {table_len:?}: {seen:?}");
+        assert!((1..=longest).all(|n| seen.contains(&n)), "{seen:?}");
+    }
+}
+
+/// A marker with both sets on the same spot would halve the fabric.
+#[test]
+fn stacked_sets_never_enter_the_library() {
+    let stacked = AtomicUsize::new(0);
+    let mut o = pair();
+    // A roll of one square: a second set needs its own length.
+    o.width = 10.;
+    o.demand = vec![6];
+    let n = fake(|o, r, _| {
+        let mut m = fallback::shelves(o, r.mode, &r.ratio);
+        if r.ratio[0] == 2 {
+            stacked.fetch_add(1, Ordering::Relaxed);
+            let first = m.placed.iter().map(|p| p.key.set).min().unwrap();
+            let base: Vec<_> = m
+                .placed
+                .iter()
+                .filter(|p| p.key.set == first)
+                .copied()
+                .collect();
+            for p in m.placed.iter_mut().filter(|p| p.key.set != first) {
+                let same = |q: &&Placed| (q.key.piece, q.key.copy) == (p.key.piece, p.key.copy);
+                let q = base.iter().find(same).unwrap();
+                (p.tx, p.ty, p.rot) = (q.tx, q.ty, q.rot);
+            }
+            let one = fallback::shelves(o, r.mode, &[1]).length;
+            assert!(one < m.length);
+            m.length = one;
+        }
+        Ok(m)
+    });
+    let opts = SearchOptions {
+        idle_seconds: 0.2,
+        ..quick()
+    };
+    let l = Limits::default();
+    let stop = AtomicBool::new(false);
+    let (p, lib) = Search::resume(
+        &o,
+        Mode::Set,
+        &l,
+        opts,
+        &n,
+        &stop,
+        Warm::default(),
+        |_, _| {},
+    );
+    assert!(stacked.load(Ordering::Relaxed) > 0);
+    assert!(lib.len() > 2);
+    for m in &lib {
+        assert!(check_marker(&o, m, &l).is_ok(), "{:?}", m.ratio);
+    }
+    check(&o, &l, &p.unwrap());
 }
 
 #[test]
@@ -380,7 +466,7 @@ fn failures_and_overlap_leave_plan_zero() {
         }
     });
     let l = Limits {
-        table_len: Some(21.),
+        table_len: Some(100.),
         ..Default::default()
     };
     let mut logs = vec![];

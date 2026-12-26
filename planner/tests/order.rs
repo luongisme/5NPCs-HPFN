@@ -82,6 +82,53 @@ fn warnings() {
 }
 
 #[test]
+fn whole_floats_and_numeric_names() {
+    let mut v = sample();
+    let (plain, _) = parse_order(&v.to_string()).unwrap();
+    v["order"]["S"] = json!(f64::from(plain.demand[0]));
+    v["pieces"][0]["quantity"] = json!(f64::from(plain.pieces[0].quantity));
+    assert!(v.to_string().contains(".0"));
+    let (o, w) = parse_order(&v.to_string()).unwrap();
+    assert_eq!(o.demand, plain.demand);
+    assert_eq!(o.pieces[0].quantity, plain.pieces[0].quantity);
+    assert!(w.is_empty());
+    v = sample();
+    v["order"] = json!({"28": 3});
+    v["pieces"][0]["size"] = json!(28);
+    v["pieces"][0]["id"] = json!(7.0);
+    let (o, w) = parse_order(&v.to_string()).unwrap();
+    assert_eq!((o.sizes, o.demand), (vec!["28".to_string()], vec![3]));
+    assert_eq!(o.pieces[0].id, "7");
+    assert!(w.is_empty());
+    let same = v["pieces"][0].clone();
+    for id in [
+        json!("7"),
+        json!(7),
+        json!(1e15),
+        json!(1_000_000_000_000_000_u64),
+    ] {
+        let mut twice = v.clone();
+        twice["pieces"][0]["id"] = if id.as_f64() == Some(1e15) {
+            json!("1000000000000000")
+        } else {
+            json!(7.0)
+        };
+        let mut row = same.clone();
+        row["id"] = id;
+        twice["pieces"].as_array_mut().unwrap().push(row);
+        reject(&twice, &["trùng id"]);
+    }
+    let mut zero = v.clone();
+    zero["order"] = json!({"0": 3});
+    zero["pieces"][0]["size"] = json!(-0.0);
+    assert_eq!(parse_order(&zero.to_string()).unwrap().0.sizes, ["0"]);
+    for bad in [json!(1.5), json!(-1), json!(5e9), json!("3"), json!(null)] {
+        v["order"]["28"] = bad;
+        reject(&v, &["order.28"]);
+    }
+}
+
+#[test]
 fn aliases() {
     for alias in [
         "L",
@@ -242,4 +289,23 @@ fn spike_must_fit_the_exported_width() {
     check_export(&o, Mode::Set, &limits, &text).unwrap();
     let out: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(out["placements"][0]["vertices"], v["pieces"][0]["vertices"]);
+}
+
+#[test]
+fn at_most_one_hundred_sizes() {
+    let text = |n: usize| {
+        let sizes: Vec<_> = (0..n).map(|i| i.to_string()).collect();
+        let order: serde_json::Map<_, _> = sizes.iter().map(|s| (s.clone(), 1.into())).collect();
+        let square = [[0, 0], [9, 0], [9, 9], [0, 9]];
+        let piece = |s| serde_json::json!({"size":s,"id":"a","quantity":1,"vertices":square});
+        let pieces: Vec<_> = sizes.iter().map(piece).collect();
+        serde_json::json!({"W":100,"order":order,"pieces":pieces}).to_string()
+    };
+    assert_eq!(parse_order(&text(100)).unwrap().0.sizes.len(), 100);
+    assert!(
+        parse_order(&text(101))
+            .unwrap_err()
+            .to_string()
+            .contains("100")
+    );
 }

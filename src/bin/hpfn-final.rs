@@ -61,6 +61,16 @@ impl Constraints {
 
 #[derive(Parser)]
 enum Cli {
+    /// Create a new order with a different width or size mix.
+    Variant {
+        input: PathBuf,
+        #[arg(long, value_name = "MM", required_unless_present = "order")]
+        width: Option<f64>,
+        #[arg(long, value_name = "SIZE:COUNT,...")]
+        order: Option<String>,
+        #[arg(long)]
+        out: PathBuf,
+    },
     /// Nest one marker for a specified mix.
     Nest {
         order: PathBuf,
@@ -158,7 +168,16 @@ fn checked(order: &Order, mode: Mode, limits: &Limits, text: &str) -> CliResult<
 
 const OUTPUT_EXISTS: &str = "File kết quả đã tồn tại. Hãy chọn tên file mới.";
 
-// All output paths share this gate. Validate the exact decimal text that goes to disk.
+fn write_new(path: &Path, text: &str) -> CliResult<()> {
+    match fs::File::create_new(path) {
+        Ok(mut file) => file.write_all(text.as_bytes())?,
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => return Err(OUTPUT_EXISTS.into()),
+        Err(e) => return Err(e.into()),
+    }
+    Ok(())
+}
+
+// Validate the exact decimal text that goes to disk.
 fn write_checked(
     order: &Order,
     mode: Mode,
@@ -176,11 +195,7 @@ fn write_checked(
     checked(order, mode, limits, &text)?;
     if save_poses {
         // The path may have appeared while the nest was running.
-        match fs::File::create_new(path) {
-            Ok(mut file) => file.write_all(text.as_bytes())?,
-            Err(e) if e.kind() == ErrorKind::AlreadyExists => return Err(OUTPUT_EXISTS.into()),
-            Err(e) => return Err(e.into()),
-        }
+        write_new(path, &text)?;
     } else {
         // Replace the entry only after a full write. The old file may be a
         // good result, or a hard link to the order file.
@@ -212,18 +227,52 @@ fn summary(order: &Order, plan: &Plan) -> Value {
         "markers":m.marker_count, "spreads":m.spread_count, "lines":lines})
 }
 
+fn parse_counts(text: &str) -> CliResult<Vec<(String, u32)>> {
+    text.split(',')
+        .map(|item| {
+            let (size, n) = item.split_once(':').ok_or("Cần ghi cỡ:số lượng.")?;
+            let n = n
+                .trim()
+                .parse()
+                .map_err(|_| format!("Số lượng cỡ {size} không hợp lệ."))?;
+            // Names stay exact: "XL" and " XL" can be two sizes of one file.
+            Ok((size.to_owned(), n))
+        })
+        .collect()
+}
+
 fn run(cli: Cli) -> CliResult<()> {
     let path = match &cli {
+        Cli::Variant { input, .. } => input,
         Cli::Nest { order, .. } | Cli::Plan { order, .. } | Cli::Check { order, .. } => order,
     };
     let input = fs::canonicalize(path)?;
-    let (mut order, warnings) = parse_order(&fs::read_to_string(path)?)?;
-    for warning in warnings {
+    let mut text = fs::read_to_string(path)?;
+    if let Cli::Variant { width, order, .. } = &cli {
+        let counts = order.as_deref().map(parse_counts).transpose()?;
+        text = hpfn_planner::variant(&text, *width, counts.as_deref())?;
+    }
+    let (mut order, warnings) = parse_order(&text)?;
+    for warning in &warnings {
         eprintln!("{warning}");
     }
     let file = path.file_name().and_then(|s| s.to_str()).map(str::to_owned);
     let stop = AtomicBool::new(false);
     match cli {
+        Cli::Variant { out, .. } => {
+            let estimated: Vec<_> = warnings
+                .iter()
+                .filter_map(|w| match w {
+                    hpfn_planner::Warning::Estimated(size) => Some(size),
+                    _ => None,
+                })
+                .collect();
+            write_new(&out, &text)?;
+            println!(
+                "{}",
+                json!({"sizes":order.sizes,"counts":order.demand,"width":order.width,"estimated":estimated})
+            );
+        }
         Cli::Nest {
             ratio,
             mode,
@@ -426,6 +475,59 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn counts_keep_size_names_exact() {
+        let counts = parse_counts(" XL :2,S: 1").unwrap();
+        assert_eq!(counts, [(" XL ".to_owned(), 2), ("S".to_owned(), 1)]);
+    }
+
+    #[test]
+    fn variant_cli_validates_before_create_and_preserves_existing_output() {
+        let input = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/final/228.json");
+        let out = std::env::temp_dir().join(format!("hpfn-variant-{}.json", rand::random::<u64>()));
+        let invoke_on = |input: &Path, counts: &str| {
+            run(Cli::try_parse_from([
+                "hpfn-final",
+                "variant",
+                input.to_str().unwrap(),
+                "--width",
+                "1450",
+                "--order",
+                counts,
+                "--out",
+                out.to_str().unwrap(),
+            ])?)
+        };
+        let invoke = |counts: &str| invoke_on(&input, counts);
+        for bad in ["XL", "XL:two", "XL:0", "S:1,S:1", "ABC:1"] {
+            assert!(invoke(bad).is_err());
+            assert!(!out.exists());
+        }
+        // XS would be 0.5 mm long. Only the check of the finished order sees it.
+        let thin = out.with_extension("in");
+        let piece = |s, w: f64| json!({"size":s,"id":"a","quantity":1,"vertices":[[0.,0.],[w,0.],[w,60.],[0.,60.]]});
+        let text = json!({"W":1500,"order":{"S":1},"pieces":[piece("S", 100.), piece("M", 199.5)]});
+        fs::write(&thin, text.to_string()).unwrap();
+        let e = invoke_on(&thin, "XS:1").unwrap_err().to_string();
+        fs::remove_file(thin).unwrap();
+        assert!(e.contains("1 mm") && !out.exists(), "{e}");
+        invoke("XL:2,XXXL:1,XS:1").unwrap();
+        let text = fs::read_to_string(&out).unwrap();
+        let (o, w) = parse_order(&text).unwrap();
+        assert_eq!(o.width, 1450.);
+        assert_eq!(o.sizes, ["XS", "XL", "XXXL"]);
+        assert_eq!(o.demand, [1, 2, 1]);
+        assert_eq!(
+            w.iter()
+                .filter(|w| matches!(w, hpfn_planner::Warning::Estimated(_)))
+                .count(),
+            2
+        );
+        assert_eq!(invoke("M:3").unwrap_err().to_string(), OUTPUT_EXISTS);
+        assert_eq!(fs::read_to_string(&out).unwrap(), text);
+        fs::remove_file(out).unwrap();
+    }
 
     #[test]
     fn nest_write_refuses_a_file_created_after_preflight() {

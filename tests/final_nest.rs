@@ -341,17 +341,17 @@ fn compact_228() {
         let now = Instant::now();
         let short = n.compact(&o, &m, &limits, now + Duration::from_secs(40), &stop);
         let elapsed = now.elapsed();
-        let best = short.as_ref().unwrap_or(&m);
         eprintln!(
             "228 M:{sets} pieces={} compact={elapsed:?} {:.3} -> {:.3} mm",
             m.placed.len(),
             m.length,
-            best.length
+            short.as_ref().map_or(m.length, |best| best.length)
         );
-        assert!(best.length <= m.length);
+        let best = short.expect("228 compaction returned no marker");
+        assert!(best.length < m.length);
         let plan = Plan {
             lines: vec![Line {
-                marker: best.clone(),
+                marker: best,
                 spreads: vec![1],
             }],
         };

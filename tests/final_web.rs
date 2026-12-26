@@ -238,9 +238,43 @@ async fn default_floor_completes_exports_continues_and_reruns() {
     wait(&a, &p, |v| v["state"] == "done").await;
     assert_eq!(history(&a, &p).await["max_minutes"], 2);
 
+    for (b, k) in [
+        (json!({"mdoe":"one"}), "mdoe"),
+        (json!({"limits":{"plies":3}}), "plies"),
+    ] {
+        let v = api(&a, "POST", &format!("{p}/rerun"), b, 400).await;
+        assert!(v["error"].as_str().unwrap().contains(k), "{v}");
+    }
     let child = rerun(&a, &p, json!({"mode":"one"})).await;
     wait(&a, &child, |v| v["state"] == "done").await;
     assert_eq!(get(&a, &format!("{child}/options/A")).await["mode"], "one");
+}
+
+/// The shade tells the direction of every piece, whatever its shape.
+#[tokio::test]
+async fn report_shades_follow_the_entered_angles() {
+    let dir = Dir::new();
+    let a = dir.app(Fake::default());
+    let id = upload(&a).await;
+    for (angle, class, other) in [(0, "r0", "r180"), (180, "r180", "r0")] {
+        let p = start(&a, settings(&id, angle)).await;
+        running(&a, &p).await;
+        stop(&a, &p).await;
+        let path = format!("{p}/options/A");
+        let d = get(&a, &path).await;
+        let placed: Vec<_> = d["markers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|m| m["placements"].as_array().unwrap())
+            .collect();
+        assert!(!placed.is_empty() && placed.iter().all(|x| x["angle"] == angle));
+        let url = format!("/api/final{path}/report");
+        let s = raw(&a, "GET", &url, String::new(), 200).await.1;
+        let count = |c: &str| s.matches(&format!("<polygon class=\"{c}\"")).count();
+        assert_eq!((count(class), count(other)), (placed.len(), 0));
+        assert!(s.contains(&format!("· {angle}°</title>")) && s.contains(".r180{fill-opacity:.4}"));
+    }
 }
 
 #[tokio::test]
@@ -496,6 +530,19 @@ async fn errors_and_limits() {
                 .contains(x.to_string().trim_matches('"'))
         );
     }
+    for (at, k) in [("", "table_len"), ("/limits", "plies")] {
+        let mut b = settings(&id, 0);
+        b["limits"] = json!({});
+        b.pointer_mut(at).unwrap()[k] = json!(3);
+        let v = api(&app, "POST", "/plans", b, 400).await;
+        assert!(v["error"].as_str().unwrap().contains(k));
+    }
+    // A wrong name is told before anything that follows from it.
+    let b = json!({"order_id":id,"mdoe":"free","angles":[{"size":"S","piece_id":"p","angle":0}]});
+    let v = api(&app, "POST", "/plans", b, 400).await;
+    assert!(v["error"].as_str().unwrap().contains("mdoe"));
+    let b = json!({"order_id":id,"mode":"set","ratio":null,"seconds":5,"limits":{"table_len":3}});
+    api(&app, "POST", "/nest", b, 400).await;
     for n in [4, 301] {
         api(
             &app,
@@ -2390,4 +2437,177 @@ async fn check_bounds_coincident_placements_and_refuses_oversize() {
     b["placements"].as_array_mut().unwrap().push(pose);
     let e = api(&a, "POST", "/check", b, 400).await;
     assert!(e["error"].as_str().unwrap().contains("1.500"));
+}
+
+fn variant_path(id: &Value) -> String {
+    format!("/orders/{}/variant", id.as_str().unwrap())
+}
+
+#[tokio::test]
+async fn documented_variant_nests_exports_reports_and_reopens_after_restart() {
+    let dir = Dir::new();
+    let a = dir.app(Fake::default());
+    let source = example("Đơn gốc dùng cho ví dụ đổi cỡ");
+    let old = post(&a, "/orders", source.clone()).await;
+    let path = variant_path(&old["order_id"]);
+    let request = example("Gửi lên `POST /orders/{order_id}/variant`");
+    let (v, width_only) = tokio::join!(
+        post(&a, &path, request),
+        post(&a, &path, json!({"width":1400,"order":null}))
+    );
+    let mut expected = example("Trả về của `POST /orders/{order_id}/variant`");
+    keys(&v, &example("Trả về của `POST /orders`"));
+    expected["order_id"] = v["order_id"].clone();
+    assert_eq!(v, expected);
+    assert_ne!(v["order_id"], old["order_id"]);
+    assert_ne!(v["order_id"], width_only["order_id"]);
+    assert_eq!(width_only["width"], 1400.);
+    assert_eq!(width_only["order"], old["order"]);
+    assert_eq!(width_only["pieces"], old["pieces"]);
+    let changed = post(
+        &a,
+        &path,
+        json!({"width":null,"order":[{"size":"S","quantity":4}]}),
+    )
+    .await;
+    assert_eq!(changed["width"], old["width"]);
+    assert_eq!(changed["order"][0]["quantity"], 4);
+    let marker = nested(
+        &a,
+        "/nest",
+        json!({"order_id":v["order_id"],"mode":"one","ratio":[{"size":"XS","sets":1}],"seconds":5}),
+    )
+    .await;
+    assert_eq!(marker["placements"][0]["size"], "XS");
+
+    let p = start(
+        &a,
+        json!({"order_id":v["order_id"],"mode":"one","limits":{"max_sets":1},"max_minutes":1}),
+    )
+    .await;
+    running(&a, &p).await;
+    stop(&a, &p).await;
+    drop(a);
+    let a = dir.app(Fake::default());
+    assert_eq!(get(&a, &format!("{p}/order")).await, v);
+    api(&a, "POST", &path, json!({"width":1400}), 404).await;
+    let restored = post(&a, &variant_path(&v["order_id"]), json!({"width":1300})).await;
+    assert_eq!(restored["warnings"], v["warnings"]);
+    let option = format!("/api/final{p}/options/A");
+    let (_, html) = raw(&a, "GET", &format!("{option}/report"), String::new(), 200).await;
+    for warning in v["warnings"].as_array().unwrap() {
+        assert!(html.find(warning.as_str().unwrap()).unwrap() < html.find("<svg").unwrap());
+    }
+    let (_, text) = raw(&a, "GET", &format!("{option}/export"), String::new(), 200).await;
+    let input = variant(
+        &source.to_string(),
+        Some(1450.),
+        Some(&[("XL".into(), 2), ("XXXL".into(), 1), ("XS".into(), 1)]),
+    )
+    .unwrap();
+    let (order, _) = parse_order(&input).unwrap();
+    assert_eq!(
+        check_export(&order, Mode::One, &Limits::default(), &text)
+            .unwrap()
+            .produced,
+        [1, 2, 1]
+    );
+}
+
+#[tokio::test]
+async fn variant_rejects_bad_fields_without_changing_original_or_plain_report() {
+    let dir = Dir::new();
+    let a = dir.app(Fake::default());
+    let id = upload(&a).await;
+    let path = variant_path(&id);
+    let original = async || {
+        // Keeping the width or the counts shows what the stored order holds.
+        let counts = post(&a, &path, json!({"width":1450})).await["order"].clone();
+        let v = post(&a, &path, json!({"order":counts})).await;
+        ["width", "order", "pieces", "table_len", "warnings"].map(|k| v[k].clone())
+    };
+    let before = original().await;
+    for (body, field) in [
+        (json!({"widht":1450}), "widht"),
+        (json!({"order":[{"size":"S","qty":1}]}), "qty"),
+        (json!({}), ""),
+        (json!({"order":null,"width":null}), ""),
+        (json!({"order":[]}), ""),
+        (
+            json!({"width":900,"order":[{"size":"S","quantity":0}]}),
+            "S",
+        ),
+        (json!({"order":[{"size":"S","quantity":0}]}), "S"),
+        (
+            json!({"order":[{"size":"S","quantity":2},{"size":"S","quantity":1}]}),
+            "S",
+        ),
+        (json!({"order":[{"size":"M","quantity":1}]}), "M"),
+    ] {
+        let e = api(&a, "POST", &path, body, 400).await;
+        assert!(e["error"].as_str().unwrap().contains(field), "{e}");
+    }
+    assert_eq!(original().await, before);
+    let p = start(&a, settings(&id, 0)).await;
+    running(&a, &p).await;
+    stop(&a, &p).await;
+    let (_, html) = raw(
+        &a,
+        "GET",
+        &format!("/api/final{p}/options/A/report"),
+        String::new(),
+        200,
+    )
+    .await;
+    assert!(!html.contains("ước tính"));
+}
+
+#[tokio::test]
+async fn grading_refusals_leave_each_source_usable() {
+    let dir = Dir::new();
+    let a = dir.app(Fake::default());
+    let base = example("Đơn gốc dùng cho ví dụ đổi cỡ");
+    for (size, field, value) in [
+        ("ABC", "size", json!("M")),
+        ("XXXL", "size", json!("M")),
+        ("XS", "size", json!("28")),
+        ("XXL", "size", json!("2XL")),
+        ("XS", "id", json!("R2")),
+        ("XS", "quantity", json!(2)),
+        (
+            "XS",
+            "vertices",
+            json!([[0, 0], [199.5, 0], [199.5, 60], [0, 60]]),
+        ),
+        (
+            "XS",
+            "vertices",
+            json!([[0, 0], [110, 0], [110, 110], [0, 60]]),
+        ),
+        ("35", "size", json!("30")),
+    ] {
+        let mut input = base.clone();
+        input["pieces"].as_array_mut().unwrap().truncate(2);
+        input["pieces"][1][field] = value;
+        if size == "35" {
+            input["pieces"][0]["size"] = json!("28");
+            input["order"] = json!({"28":1});
+        } else {
+            input["order"] = json!({"S":1});
+        }
+        let old = post(&a, "/orders", input).await;
+        let path = variant_path(&old["order_id"]);
+        let e = api(
+            &a,
+            "POST",
+            &path,
+            json!({"order":[{"size":size,"quantity":1}]}),
+            400,
+        )
+        .await;
+        assert!(e["error"].as_str().unwrap().contains(size), "{e}");
+        let copy = post(&a, &path, json!({"width":1450})).await;
+        assert_eq!(copy["order"], old["order"]);
+        assert_eq!(copy["pieces"], old["pieces"]);
+    }
 }

@@ -1,6 +1,6 @@
 # Third-party notices
 
-2026-12-18 - generated from `cargo metadata --offline --format-version 1`.
+2026-12-26 - generated from `cargo metadata --offline --format-version 1`.
 
 HPFN builds on the packages below. `sparrow` is vendored under `vendor/sparrow` with its
 original `LICENSE` (MIT); `vendor/sparrow/VENDORED.md` lists every local change.
@@ -43,6 +43,7 @@ and platform-specific packages.
 | either | 1.19.0 | MIT OR Apache-2.0 | https://github.com/rayon-rs/either |
 | float-cmp | 0.10.0 | MIT | https://github.com/mikedilger/float-cmp |
 | float_next_after | 2.0.0 | MIT | https://gitlab.com/bronsonbdevost/next_afterf |
+| fnv | 1.0.7 | Apache-2.0 / MIT | https://github.com/servo/rust-fnv |
 | form_urlencoded | 1.2.3 | MIT OR Apache-2.0 | https://github.com/servo/rust-url |
 | futures-channel | 0.3.34 | MIT OR Apache-2.0 | https://github.com/rust-lang/futures-rs |
 | futures-core | 0.3.34 | MIT OR Apache-2.0 | https://github.com/rust-lang/futures-rs |
@@ -54,6 +55,7 @@ and platform-specific packages.
 | geo-types | 0.7.21 | MIT OR Apache-2.0 | https://github.com/georust/geo |
 | geographiclib-rs | 0.2.7 | MIT | https://github.com/georust/geographiclib-rs |
 | getrandom | 0.4.4 | MIT OR Apache-2.0 | https://github.com/rust-random/getrandom |
+| good_lp | 1.16.0 | MIT | https://github.com/rust-or/good_lp |
 | hash32 | 0.3.1 | MIT OR Apache-2.0 | https://github.com/japaric/hash32 |
 | heapless | 0.8.0 | MIT OR Apache-2.0 | https://github.com/rust-embedded/heapless |
 | heck | 0.5.0 | MIT OR Apache-2.0 | https://github.com/withoutboats/heck |
@@ -91,10 +93,15 @@ and platform-specific packages.
 | litrs | 1.1.0 | MIT OR Apache-2.0 | https://github.com/LukasKalbertodt/litrs |
 | log | 0.4.35 | MIT OR Apache-2.0 | https://github.com/rust-lang/log |
 | matchit | 0.8.4 | MIT AND BSD-3-Clause | https://github.com/ibraheemdev/matchit |
+| matrixmultiply | 0.3.11 | MIT/Apache-2.0 | https://github.com/bluss/matrixmultiply/ |
 | memchr | 2.8.3 | Unlicense OR MIT | https://github.com/BurntSushi/memchr |
+| microlp | 0.9.0 | Apache-2.0 | https://github.com/Specy/microlp/ |
 | mime | 0.3.18 | MIT OR Apache-2.0 | https://github.com/hyperium/mime |
 | mime_guess | 2.0.5 | MIT | https://github.com/abonander/mime_guess |
 | mio | 1.2.6 | MIT | https://github.com/tokio-rs/mio |
+| ndarray | 0.17.2 | MIT OR Apache-2.0 | https://github.com/rust-ndarray/ndarray |
+| num-complex | 0.4.6 | MIT OR Apache-2.0 | https://github.com/rust-num/num-complex |
+| num-integer | 0.1.47 | MIT OR Apache-2.0 | https://github.com/rust-num/num-integer |
 | num-traits | 0.2.19 | MIT OR Apache-2.0 | https://github.com/rust-num/num-traits |
 | numfmt | 1.2.0 | MIT | https://github.com/kurtlawrence/numfmt |
 | once_cell_polyfill | 1.70.2 | MIT OR Apache-2.0 | https://github.com/polyfill-rs/once_cell_polyfill |
@@ -109,6 +116,7 @@ and platform-specific packages.
 | rand_core | 0.10.1 | MIT OR Apache-2.0 | https://github.com/rust-random/rand_core |
 | rand_distr | 0.6.0 | MIT OR Apache-2.0 | https://github.com/rust-random/rand_distr |
 | rand_pcg | 0.10.3 | MIT OR Apache-2.0 | https://github.com/rust-random/rngs |
+| rawpointer | 0.2.1 | MIT/Apache-2.0 | https://github.com/bluss/rawpointer/ |
 | rayon | 1.12.0 | MIT OR Apache-2.0 | https://github.com/rayon-rs/rayon |
 | rayon-core | 1.13.0 | MIT OR Apache-2.0 | https://github.com/rayon-rs/rayon |
 | reqwest | 0.12.28 | MIT OR Apache-2.0 | https://github.com/seanmonstar/reqwest |
@@ -128,6 +136,7 @@ and platform-specific packages.
 | smallvec | 1.16.6 | MIT OR Apache-2.0 | https://github.com/smallvec/smallvec |
 | socket2 | 0.6.7 | MIT OR Apache-2.0 | https://github.com/rust-lang/socket2 |
 | sparrow | 0.3.0 | MIT | https://github.com/JeroenGar/sparrow |
+| sprs | 0.11.6 | MIT OR Apache-2.0 | https://github.com/sparsemat/sprs |
 | stable_deref_trait | 1.2.1 | MIT OR Apache-2.0 | https://github.com/storyyeller/stable_deref_trait |
 | strsim | 0.11.1 | MIT | https://github.com/rapidfuzz/strsim-rs |
 | svg | 0.18.0 | Apache-2.0 OR MIT | https://github.com/bodoni/svg |
