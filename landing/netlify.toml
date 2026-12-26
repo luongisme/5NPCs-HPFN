@@ -1,0 +1,8 @@
+# In Netlify, set the base directory to "landing" so this file is found.
+# Set VITE_DASHBOARD_URL in the Netlify UI; until then the page leaves out everything that opens the dashboard.
+[build]
+  command = "npm run build:host"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "24"

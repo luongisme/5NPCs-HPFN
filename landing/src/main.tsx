@@ -1,0 +1,15 @@
+import { createRoot } from "react-dom/client"
+import "@fontsource/raleway/latin-600.css"
+import "@fontsource/raleway/vietnamese-600.css"
+import "@fontsource/raleway/latin-700.css"
+import "@fontsource/raleway/vietnamese-700.css"
+import "@fontsource/roboto/latin-400.css"
+import "@fontsource/roboto/vietnamese-400.css"
+import "@fontsource/roboto/latin-500.css"
+import "@fontsource/roboto/vietnamese-500.css"
+import "@fontsource/roboto/latin-700.css"
+import "@fontsource/roboto/vietnamese-700.css"
+import "./styles/theme.css"
+import App from "./App.tsx"
+
+createRoot(document.getElementById("root")!).render(<App />)
