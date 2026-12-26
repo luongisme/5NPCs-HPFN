@@ -43,7 +43,7 @@ pub(super) fn render(v: &View, c: &Choice) -> String {
          Giới hạn (kể cả đề xuất) {} lớp, {} bộ, bàn {} mm</p>",
         title,
         c.key,
-        c.name(),
+        c.name(&s.options),
         o.width,
         limit(l.max_plies),
         limit(l.max_sets),

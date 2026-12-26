@@ -1,5 +1,5 @@
 use clap::Parser;
-use hpfn::{nest::SparrowNester, web};
+use hpfn::{pack::DuoNester, web};
 use std::{net::SocketAddr, path::PathBuf, sync::Arc, thread};
 use tokio::net::TcpListener;
 
@@ -21,7 +21,7 @@ async fn main() -> std::io::Result<()> {
         args.web,
         args.state,
         args.threads,
-        Arc::new(SparrowNester::default()),
+        Arc::new(DuoNester::default()),
     )?;
     let listener = TcpListener::bind(args.bind).await?;
     println!("http://{}", listener.local_addr()?);

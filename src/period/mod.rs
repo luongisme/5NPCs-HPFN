@@ -14,7 +14,8 @@ use crate::{
     types::Rot,
 };
 use rand::{Rng as _, SeedableRng, rngs::Xoshiro256PlusPlus};
-use shape::{Outline, Pose, Shape, number};
+use shape::{Outline, Shape, number};
+pub(crate) use shape::{Pose, prepare};
 use std::{
     f64::consts::{FRAC_PI_2, PI, TAU},
     panic::{RefUnwindSafe, catch_unwind},
@@ -42,6 +43,23 @@ const MAX_SHEET_MM: f64 = 20_000.;
 const MAX_ANGLES: usize = 720;
 const NODE_MM: f32 = 1.2;
 const RIM_MM: f64 = 4.;
+/// Groups of samples to look at more closely, in one list.
+const MAX_OPEN: usize = 64;
+/// Two nodes of one grid cell differ by less than their distance, so no value in
+/// the cell is this much below the one at its nearest node.
+const CELL_MM: f32 = 1.4;
+/// Hulls that keep the gap and this much more: then no value that the field gives
+/// for a sample is below the gap.
+const HULL_MM: f32 = 1.25;
+/// How many of the deepest poles a glance looks at, and how far two of them must
+/// overlap so that samples of the outlines, `RIM_MM` apart, cannot miss it.
+const CORE: usize = 4;
+const SURE_MM: f32 = 12.;
+/// Snapping two points to their nodes, and `NODE_MM` once more.
+const SNAP_MM: f32 = 3.6;
+/// A sum that is above a limit by this share is above it in any order.
+const ABOVE: f64 = 1. + 1e-9;
+#[cfg(test)]
 /// Blocks of circles that are looked at before any of their samples.
 const PARTS: usize = 32;
 /// Wider than the circle around one group of rim samples, plus the gap.
@@ -238,8 +256,9 @@ impl Field {
     }
 
     /// The value at the nearest node, at most `NODE_MM` off.
+    #[inline]
     fn near(&self, x: f32, y: f32) -> f32 {
-        self.v[(y + 0.5) as usize * self.nx + (x + 0.5) as usize]
+        self.v[(y + 0.5) as i32 as usize * self.nx + (x + 0.5) as i32 as usize]
     }
 
     fn at(&self, x: f32, y: f32) -> f32 {
@@ -346,10 +365,13 @@ impl Group {
     }
 }
 
-/// Samples of an outline in groups, and the circles of these groups in blocks.
+/// Samples of an outline in groups, the circles of these groups in blocks, and the
+/// circles of these blocks in blocks again.
 struct Rim {
     groups: Vec<Group>,
     circles: Vec<[Block; 3]>,
+    /// Center, reach over the centers and reach over the whole circles.
+    outer: Vec<[Block; 4]>,
 }
 
 impl Rim {
@@ -371,23 +393,126 @@ impl Rim {
         }
         let circle = |g: &Group| [g.center[0], g.center[1], g.reach];
         let block = |c: &[Group]| [0, 1, 2].map(|d| std::array::from_fn(|k| circle(&c[k])[d]));
+        let circles: Vec<[Block; 3]> = groups.chunks(LANES).map(block).collect();
+        let around = |c: &[Block; 3]| {
+            let middle = |v: &Block| {
+                let low = v.iter().copied().fold(f32::MAX, f32::min);
+                0.5 * (low + v.iter().copied().fold(f32::MIN, f32::max))
+            };
+            let (x, y) = (middle(&c[0]), middle(&c[1]));
+            let far = |k: usize| (c[0][k] - x).hypot(c[1][k] - y);
+            let centers = (0..LANES).map(far).fold(0., f32::max);
+            let all = (0..LANES).map(|k| far(k) + c[2][k]).fold(0., f32::max);
+            [x, y, centers, all]
+        };
+        let around: Vec<_> = circles.iter().map(around).collect();
+        // Nothing gets close to the copies that fill the last block.
+        let copy = [0., 0., f32::NEG_INFINITY, f32::NEG_INFINITY];
+        let outer = |c: &[[f32; 4]]| {
+            [0, 1, 2, 3].map(|d| std::array::from_fn(|k| c.get(k).unwrap_or(&copy)[d]))
+        };
         Self {
-            circles: groups.chunks(LANES).map(block).collect(),
+            outer: around.chunks(LANES).map(outer).collect(),
+            circles,
             groups,
         }
+    }
+}
+
+/// A convex outline: its corners, and its edges as the direction away from the
+/// piece and how far out the edge lies. Both in blocks.
+struct Hull {
+    corners: Vec<[Block; 2]>,
+    edges: Vec<[Block; 3]>,
+}
+
+impl Hull {
+    fn new(hull: &[Point]) -> Self {
+        let edges: Vec<[f32; 3]> = geom::edges(hull)
+            .filter_map(|(a, b)| {
+                let d = [b[0] - a[0], b[1] - a[1]];
+                let length = d[0].hypot(d[1]);
+                // The hull runs counterclockwise.
+                let out = [d[1] / length, -d[0] / length];
+                let far = out[0] * a[0] + out[1] * a[1];
+                (length > 1e-6).then_some([out[0] as f32, out[1] as f32, far as f32])
+            })
+            .collect();
+        let corner = |c: &[Point], k: usize, d: usize| c.get(k).unwrap_or(&c[0])[d] as f32;
+        Self {
+            corners: (hull.chunks(LANES))
+                .map(|c| [0, 1].map(|d| std::array::from_fn(|k| corner(c, k, d))))
+                .collect(),
+            edges: (edges.chunks(LANES))
+                .map(|e| [0, 1, 2].map(|d| std::array::from_fn(|k| e.get(k).unwrap_or(&e[0])[d])))
+                .collect(),
+        }
+    }
+
+    /// How far another hull, turned at `t`, stays outside of this edge.
+    #[inline]
+    fn beyond(&self, edge: usize, b: &Self, (s, c): (f32, f32), t: [f32; 2]) -> f32 {
+        let [x, y, far] = self.edges[edge / LANES].map(|v| v[edge % LANES]);
+        // The direction as the other hull sees it.
+        let (u, v) = (c * x + s * y, c * y - s * x);
+        let mut least = [f32::INFINITY; LANES];
+        for [bx, by] in &b.corners {
+            for k in 0..LANES {
+                let d = u * bx[k] + v * by[k];
+                least[k] = if d < least[k] { d } else { least[k] };
+            }
+        }
+        let least = least
+            .iter()
+            .fold(f32::INFINITY, |a, &b| if b < a { b } else { a });
+        least + x * t[0] + y * t[1] - far
+    }
+
+    /// A separating edge, or the best candidate when none separates.
+    fn widest(&self, b: &Self, (s, c): (f32, f32), t: [f32; 2], gap: f32) -> (f32, usize) {
+        let mut best = (f32::NEG_INFINITY, 0);
+        for (part, [x, y, far]) in self.edges.iter().enumerate() {
+            let (mut u, mut v, mut out) = ([0f32; LANES], [0f32; LANES], [0f32; LANES]);
+            for k in 0..LANES {
+                (u[k], v[k]) = (c * x[k] + s * y[k], c * y[k] - s * x[k]);
+                out[k] = x[k] * t[0] + y[k] * t[1] - far[k];
+            }
+            let mut least = [f32::INFINITY; LANES];
+            for [bx, by] in &b.corners {
+                for (bx, by) in bx.iter().zip(by) {
+                    for k in 0..LANES {
+                        let d = u[k] * bx + v[k] * by;
+                        least[k] = if d < least[k] { d } else { least[k] };
+                    }
+                }
+            }
+            for k in 0..LANES {
+                if least[k] + out[k] > best.0 {
+                    best = (least[k] + out[k], part * LANES + k);
+                }
+            }
+            if best.0 >= gap + HULL_MM {
+                break;
+            }
+        }
+        best
     }
 }
 
 /// What the search reads about one type, around the area centroid.
 struct Form {
     hull: Vec<Point>,
+    sides: Hull,
     hull_area: f64,
     diameter: f32,
     /// Shorter side of the bounding box in the input position.
     side: f64,
     angles: Vec<f64>,
+    /// The turn by each of these angles, and the box around the piece then.
+    stand: Vec<((f64, f64), Box4)>,
     limited: bool,
     poles: Vec<Group>,
+    core: [Block; 3],
     rim: Rim,
     field: Field,
 }
@@ -438,8 +563,17 @@ impl Form {
         let angles = Self::angles(shape, usable);
         let field = Field::new(&verts, clock)?;
         let mut poles = Vec::new();
-        Group::split(field.poles(shape.area, clock)?, &mut poles);
+        let all = field.poles(shape.area, clock)?;
+        let deep = |d: usize| std::array::from_fn(|k| all.get(k).map_or(0., |p| p[d]));
+        let core = [deep(0), deep(1), deep(2)];
+        Group::split(all, &mut poles);
+        let stand = |&a: &f64| {
+            let rot = a.sin_cos();
+            (rot, box_of(&hull, rot))
+        };
         Some(Self {
+            stand: angles.iter().map(stand).collect(),
+            sides: Hull::new(&hull),
             hull_area: geom::area(&hull),
             diameter: diameter.fold(0., f64::max) as f32,
             side: size[0].min(size[1]),
@@ -447,29 +581,32 @@ impl Form {
             limited: !usable.is_empty(),
             rim: Rim::new(&verts),
             poles,
+            core,
             field,
             hull,
         })
     }
 
     /// Bounding box at a pose: low x, high x, low y, high y.
-    fn bounds(&self, p: &Pose) -> [f64; 4] {
-        let (sin, cos) = p.rot;
-        let mut b = [
-            f64::INFINITY,
-            f64::NEG_INFINITY,
-            f64::INFINITY,
-            f64::NEG_INFINITY,
-        ];
-        for v in &self.hull {
-            let (x, y) = (v[0] * cos - v[1] * sin, v[0] * sin + v[1] * cos);
-            b = [b[0].min(x), b[1].max(x), b[2].min(y), b[3].max(y)];
-        }
-        [b[0] + p.x, b[1] + p.x, b[2] + p.y, b[3] + p.y]
+    fn bounds(&self, p: &Pose) -> Box4 {
+        let b = self
+            .stand
+            .iter()
+            .find(|(rot, _)| *rot == p.rot)
+            .map_or_else(|| box_of(&self.hull, p.rot), |&(_, b)| b);
+        shifted(&b, p)
     }
 
-    /// Sum of the pole overlaps. `b` lies at `t`, turned.
-    fn depth(&self, b: &Self, (s, c): (f32, f32), t: [f32; 2], half: f32, soft: f32) -> f32 {
+    /// Sum of the pole overlaps. `b` lies at `t`, turned. A part of the sum is
+    /// enough once it reaches `limit`.
+    fn depth(
+        &self,
+        b: &Self,
+        (s, c): (f32, f32),
+        t: [f32; 2],
+        [half, soft]: [f32; 2],
+        limit: f32,
+    ) -> f32 {
         let place = |x: f32, y: f32| [c * x - s * y + t[0], s * x + c * y + t[1]];
         let mut sum = [0f32; LANES];
         for q in &b.poles {
@@ -482,13 +619,11 @@ impl Form {
                     continue;
                 }
                 let [x, y, r] = moved.get_or_insert_with(|| {
-                    let mut m = [[0f32; LANES]; 3];
-                    for k in 0..LANES {
-                        m[0][k] = c * q.x[k] - s * q.y[k] + t[0];
-                        m[1][k] = s * q.x[k] + c * q.y[k] + t[1];
-                        m[2][k] = q.r[k] + half;
-                    }
-                    m
+                    [
+                        std::array::from_fn(|k| c * q.x[k] - s * q.y[k] + t[0]),
+                        std::array::from_fn(|k| s * q.x[k] + c * q.y[k] + t[1]),
+                        std::array::from_fn(|k| q.r[k] + half),
+                    ]
                 });
                 for u in 0..LANES {
                     if p.r[u] <= 0. {
@@ -505,10 +640,136 @@ impl Form {
                     }
                 }
             }
+            if sum.iter().sum::<f32>() >= limit {
+                break;
+            }
         }
         sum.iter().sum()
     }
 
+    /// The first sample of this group that is closer than `gap` to this piece.
+    #[inline]
+    fn breaks(&self, g: &Group, (s, c): (f32, f32), t: [f32; 2], gap: f32) -> Option<usize> {
+        let f = &self.field;
+        let (s, c) = (s * f.inv, c * f.inv);
+        let (ox, oy) = ((t[0] - f.lo[0]) * f.inv, (t[1] - f.lo[1]) * f.inv);
+        let (mut u, mut v) = ([0f32; LANES], [0f32; LANES]);
+        for k in 0..LANES {
+            let (a, b) = (c * g.x[k] - s * g.y[k] + ox, s * g.x[k] + c * g.y[k] + oy);
+            let (a, b) = (if a > 0. { a } else { 0. }, if b > 0. { b } else { 0. });
+            u[k] = if a < f.hi[0] { a } else { f.hi[0] };
+            v[k] = if b < f.hi[1] { b } else { f.hi[1] };
+        }
+        (0..LANES).find(|&k| f.near(u[k], v[k]) < gap + CELL_MM && f.at(u[k], v[k]) < gap)
+    }
+
+    /// The same for all groups. Samples count through all of them. The first one of
+    /// a group also stands for a group that lies deep inside.
+    fn pierced(&self, rim: &Rim, rot: (f32, f32), t: [f32; 2], gap: f32) -> Option<usize> {
+        let f = &self.field;
+        let (s, c) = (rot.0 * f.inv, rot.1 * f.inv);
+        let (ox, oy) = ((t[0] - f.lo[0]) * f.inv, (t[1] - f.lo[1]) * f.inv);
+        // Groups that may be too close, those with a close center apart.
+        let mut open = [[0u32; MAX_OPEN]; 2];
+        let mut count = [0; 2];
+        for (part, [x, y, centers, all]) in rim.outer.iter().enumerate() {
+            let (mut u, mut v, mut off) = ([0f32; LANES], [0f32; LANES], [0f32; LANES]);
+            for k in 0..LANES {
+                (u[k], v[k]) = (c * x[k] - s * y[k] + ox, s * x[k] + c * y[k] + oy);
+                // How far a center is off the grid. Below zero on it.
+                let far = |x: f32, hi: f32| if -x > x - hi { -x } else { x - hi };
+                let (a, b) = (far(u[k], f.hi[0]), far(v[k], f.hi[1]));
+                off[k] = (if a > b { a } else { b }) - centers[k] * f.inv;
+            }
+            for k in (0..LANES).filter(|&k| off[k] < 0.01) {
+                let on = u[k] >= 0. && u[k] <= f.hi[0] && v[k] >= 0. && v[k] <= f.hi[1];
+                if on && f.near(u[k], v[k]) >= gap + all[k] + SNAP_MM {
+                    continue;
+                }
+                let part = part * LANES + k;
+                let [x, y, reach] = &rim.circles[part];
+                let (mut u, mut v, mut on) = ([0f32; LANES], [0f32; LANES], [false; LANES]);
+                for k in 0..LANES {
+                    let (a, b) = (c * x[k] - s * y[k] + ox, s * x[k] + c * y[k] + oy);
+                    (u[k], v[k]) = (a, b);
+                    on[k] = (a >= 0.) & (a <= f.hi[0]) & (b >= 0.) & (b <= f.hi[1]);
+                }
+                // Nothing outside the grid is close to the piece.
+                for k in (0..LANES).filter(|&k| on[k]) {
+                    let d = f.near(u[k], v[k]) - gap;
+                    if d < reach[k] + NODE_MM {
+                        let at = part * LANES + k;
+                        if d < -reach[k] - NODE_MM {
+                            return Some(at * LANES);
+                        }
+                        let far = usize::from(d >= 0.);
+                        if count[far] == MAX_OPEN {
+                            // Too many to keep, so look at this one now.
+                            if let Some(k) = self.breaks(&rim.groups[at], rot, t, gap) {
+                                return Some(at * LANES + k);
+                            }
+                            continue;
+                        }
+                        open[far][count[far]] = at as u32;
+                        count[far] += 1;
+                    }
+                }
+            }
+        }
+        let open = (0..2).flat_map(|far| open[far][..count[far]].iter().map(|&at| at as usize));
+        open.into_iter().find_map(|at| {
+            let k = self.breaks(&rim.groups[at], rot, t, gap)?;
+            Some(at * LANES + k)
+        })
+    }
+
+    /// Does `pierced` find a sample if this one was too close a moment ago? A false
+    /// answer says nothing about the other groups.
+    #[inline]
+    fn pierced_by(&self, rim: &Rim, sample: usize, rot: (f32, f32), t: [f32; 2], gap: f32) -> bool {
+        let f = &self.field;
+        let (s, c) = (rot.0 * f.inv, rot.1 * f.inv);
+        let (ox, oy) = ((t[0] - f.lo[0]) * f.inv, (t[1] - f.lo[1]) * f.inv);
+        let place = |x: f32, y: f32| (c * x - s * y + ox, s * x + c * y + oy);
+        let on = |u: f32, v: f32| u >= 0. && u <= f.hi[0] && v >= 0. && v <= f.hi[1];
+        let (g, k) = (&rim.groups[sample / LANES], sample % LANES);
+        let (u, v) = place(g.center[0], g.center[1]);
+        if !on(u, v) {
+            return false;
+        }
+        let d = f.near(u, v) - gap;
+        if d >= g.reach + NODE_MM {
+            return false;
+        }
+        if d < -g.reach - NODE_MM {
+            return true;
+        }
+        let (u, v) = place(g.x[k], g.y[k]);
+        on(u, v) && f.at(u, v) < gap
+    }
+}
+
+/// Box around a turned hull whose center stays at the origin.
+fn box_of(hull: &[Point], (sin, cos): (f64, f64)) -> Box4 {
+    let mut b = [
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+    ];
+    for v in hull {
+        let (x, y) = (v[0] * cos - v[1] * sin, v[0] * sin + v[1] * cos);
+        b = [b[0].min(x), b[1].max(x), b[2].min(y), b[3].max(y)];
+    }
+    b
+}
+
+fn shifted(b: &Box4, p: &Pose) -> Box4 {
+    [b[0] + p.x, b[1] + p.x, b[2] + p.y, b[3] + p.y]
+}
+
+#[cfg(test)]
+impl Form {
     /// Distances from this piece to points that lie turned at `t`.
     fn distances(&self, x: &Block, y: &Block, (s, c): (f32, f32), t: [f32; 2]) -> Block {
         let f = &self.field;
@@ -564,8 +825,24 @@ impl Form {
     }
 }
 
-/// Weighted overlap removal for a repeating cell or for one end of the sheet.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Layout {
+    Cell,
+    End,
+    Open,
+    Symmetric,
+}
+
+impl Layout {
+    fn twins(self) -> bool {
+        matches!(self, Self::Cell | Self::Symmetric)
+    }
+}
+
+/// Only cells wrap. Symmetric strips share their half-turn images but have two edges.
 struct Pack<'a> {
+    #[cfg(test)]
+    plain: bool,
     forms: &'a [Form],
     shapes: &'a [Shape],
     gap: f64,
@@ -576,8 +853,9 @@ struct Pack<'a> {
     height: f64,
     /// The period of a cell, or the room that a loose end may use.
     length: f64,
-    /// Every piece also stands half-turned, and all of it repeats.
-    cell: bool,
+    layout: Layout,
+    /// Open strips have no frozen end. The large-piece pass can stop early.
+    open_target: Option<f64>,
     /// Pieces from here on are frozen.
     free: usize,
     kind: Vec<usize>,
@@ -590,6 +868,15 @@ struct Pack<'a> {
     weight: Vec<f64>,
     scale: Vec<f64>,
     pair_order: Vec<u32>,
+    rank: Vec<usize>,
+    sides: Vec<[Block; 4]>,
+    most_extra: f64,
+    ring: Ring,
+    last: Vec<(u32, f64)>,
+    descent: u32,
+    descents: u32,
+    stride: f64,
+    seen: Vec<Seen>,
     /// The same for the edge of the sheet.
     out: Vec<f64>,
     out_weight: Vec<f64>,
@@ -611,6 +898,47 @@ fn moved(p: &Pose, dx: f64, dy: f64) -> Pose {
 /// Low x, high x, low y, high y.
 type Box4 = [f64; 4];
 
+/// What told two pieces apart, or not, when they last met. It mostly does so again
+/// after a small step, and saves the look at all of both outlines.
+#[derive(Clone, Copy)]
+struct Seen {
+    /// A sample of an outline that was too close to the other piece.
+    sample: u32,
+    /// An edge of a hull with the other piece beyond it, and in which descent it was
+    /// looked for.
+    edge: u32,
+    descent: u32,
+}
+
+const UNSEEN: u32 = u32::MAX;
+/// Of the first piece, not of the second one as without this mark. For edges it is
+/// the other way round.
+const TURNED: u32 = 1 << 31;
+
+impl Default for Seen {
+    fn default() -> Self {
+        Self {
+            sample: UNSEEN,
+            edge: UNSEEN,
+            descent: 0,
+        }
+    }
+}
+
+// A descent reuses this list until the trial box leaves its padded area.
+// Only the estimates affect probe order. Accepted sums follow pair_order.
+#[derive(Default)]
+struct Ring {
+    area: Box4,
+    near: Vec<Near>,
+    parts: Vec<(usize, f64)>,
+}
+
+struct Near {
+    j: usize,
+    guess: f64,
+}
+
 fn flipped(b: &Box4, height: f64) -> Box4 {
     [-b[1], -b[0], height - b[3], height - b[2]]
 }
@@ -625,7 +953,7 @@ impl<'a> Pack<'a> {
         search: &Search<'a>,
         placed: Vec<(usize, Pose)>,
         free: usize,
-        cell: bool,
+        layout: Layout,
         length: f64,
         seed: u64,
     ) -> Self {
@@ -646,6 +974,8 @@ impl<'a> Pack<'a> {
         });
         let big = order[..count.count()].to_vec();
         let mut pack = Self {
+            #[cfg(test)]
+            plain: false,
             forms,
             shapes: search.shapes,
             gap: search.inst.gap + MORE_MM,
@@ -653,10 +983,20 @@ impl<'a> Pack<'a> {
             extra: vec![0.; n * n],
             height: search.inst.w,
             length,
-            cell,
+            layout,
+            open_target: None,
             free,
             bounds: vec![[0.; 4]; n],
             twin: vec![(Pose::new(0., 0., 0.), [0.; 4]); n],
+            rank: (0..n).collect(),
+            sides: vec![[[f32::NAN; LANES]; 4]; 2 * n.div_ceil(LANES)],
+            most_extra: 0.,
+            ring: Ring::default(),
+            last: vec![(0, 0.); n],
+            descent: 0,
+            descents: 0,
+            stride: 0.,
+            seen: vec![Seen::default(); free * n * if layout.twins() { 2 } else { 1 }],
             clash: vec![0.; n * n],
             weight: vec![1.; n * n],
             scale,
@@ -679,7 +1019,7 @@ impl<'a> Pack<'a> {
 
     /// Note the box of a piece, and bring a cell piece back into the cell.
     fn settle(&mut self, i: usize) {
-        if self.cell {
+        if self.layout == Layout::Cell {
             self.pose[i].x = self.pose[i].x.rem_euclid(self.length);
         }
         self.bounds[i] = self.form(i).bounds(&self.pose[i]);
@@ -687,37 +1027,105 @@ impl<'a> Pack<'a> {
             turned(&self.pose[i], self.height),
             flipped(&self.bounds[i], self.height),
         );
+        let half = self.sides.len() / 2;
+        let (block, k) = (i / LANES, i % LANES);
+        for d in 0..4 {
+            self.sides[block][d][k] = self.bounds[i][d] as f32;
+            self.sides[half + block][d][k] = self.twin[i].1[d] as f32;
+        }
     }
 
-    /// Zero if both pieces keep the gap, else the root of the overlap measure.
-    fn touch(&self, a: &Form, p: &Pose, b: &Form, q: &Pose, gap: f64) -> f64 {
+    /// Zero if both pieces keep the gap, else the root of the overlap measure. Any
+    /// value from `enough` on only means "at least that". `seen` is a sample
+    /// to begin with, and gets the one that is too close now.
+    #[inline]
+    fn touch(
+        &self,
+        (a, p): (&Form, &Pose),
+        (b, q): (&Form, &Pose),
+        gap: f64,
+        enough: f64,
+        seen: &mut Seen,
+    ) -> f64 {
         let (dx, dy) = (q.x - p.x, q.y - p.y);
         let ((ps, pc), (qs, qc)) = (p.rot, q.rot);
         let rot = ((pc * qs - ps * qc) as f32, (pc * qc + ps * qs) as f32);
         let t = [(pc * dx + ps * dy) as f32, (pc * dy - ps * dx) as f32];
         let gap = gap as f32;
-        let soft = SOFT * a.diameter.max(b.diameter);
         let back = [(-qc * dx - qs * dy) as f32, (qs * dx - qc * dy) as f32];
         let turn = (-rot.0, rot.1);
-        if a.clears(&b.rim, rot, t, gap) && b.clears(&a.rim, turn, back, gap) {
-            return 0.;
+        let split = |at: u32| ((at & !TURNED) as usize, at & TURNED != 0);
+        let known = seen.sample != UNSEEN
+            && match split(seen.sample) {
+                (at, false) => a.pierced_by(&b.rim, at, rot, t, gap),
+                (at, true) => b.pierced_by(&a.rim, at, turn, back, gap),
+            };
+        if !known {
+            if seen.edge != UNSEEN {
+                let far = match split(seen.edge) {
+                    (at, false) => a.sides.beyond(at, &b.sides, rot, t),
+                    (at, true) => b.sides.beyond(at, &a.sides, turn, back),
+                };
+                if far >= gap + HULL_MM {
+                    return 0.;
+                }
+            }
+            let first = a.pierced(&b.rim, rot, t, gap).map(|at| at as u32);
+            let other = || b.pierced(&a.rim, turn, back, gap);
+            match first.or_else(|| other().map(|at| at as u32 | TURNED)) {
+                Some(at) => seen.sample = at,
+                None => {
+                    // Next time a line between the two may be enough.
+                    if self.descent > 0
+                        && seen.descent != self.descent
+                        && !(a.sides.edges.is_empty() || b.sides.edges.is_empty())
+                    {
+                        seen.descent = self.descent;
+                        let (d, at) = a.sides.widest(&b.sides, rot, t, gap);
+                        let (e, back) = if d >= gap + HULL_MM {
+                            (f32::NEG_INFINITY, 0)
+                        } else {
+                            b.sides.widest(&a.sides, turn, back, gap)
+                        };
+                        seen.edge = match d >= e {
+                            true => at as u32,
+                            false => back as u32 | TURNED,
+                        };
+                    }
+                    return 0.;
+                }
+            }
         }
-        let sum = a.depth(b, rot, t, 0.5 * gap, soft);
+        let soft = SOFT * a.diameter.max(b.diameter);
+        // The root of a sum from here on is at least `enough`.
+        let limit = match enough.is_finite() {
+            true => (enough * enough / PI * 1.0001) as f32,
+            false => f32::INFINITY,
+        };
+        let sum = a.depth(b, rot, t, [0.5 * gap, soft], limit);
         f64::from(std::f32::consts::PI * sum + soft * soft).sqrt()
     }
 
     /// Overlap of piece `i` at `p`, with box `a`, and every repeat of piece `j`,
     /// which stands at `q` with box `b`.
     #[inline]
-    fn repeats(&self, i: usize, (p, a): (&Pose, &Box4), j: usize, (q, b): (&Pose, &Box4)) -> f64 {
+    fn repeats(
+        &self,
+        i: usize,
+        (p, a): (&Pose, &Box4),
+        j: usize,
+        (q, b): (&Pose, &Box4),
+        enough: f64,
+        seen: &mut Seen,
+    ) -> f64 {
         let gap = self.gap + self.extra[i * self.kind.len() + j];
         if b[2] >= a[3] + gap || b[3] <= a[2] - gap {
             return 0.;
         }
-        if !self.cell {
+        if self.layout != Layout::Cell {
             return match b[0] >= a[1] + gap || b[1] <= a[0] - gap {
                 true => 0.,
-                false => self.touch(self.form(i), p, self.form(j), q, gap),
+                false => self.touch((self.form(i), p), (self.form(j), q), gap, enough, seen),
             };
         }
         let mut k = ((a[0] - gap - b[1]) / self.length).ceil();
@@ -727,7 +1135,7 @@ impl<'a> Pack<'a> {
             // A piece does not touch itself.
             if i != j || k != 0. || !std::ptr::eq(p, q) {
                 let at = moved(q, k * self.length, 0.);
-                sum += self.touch(self.form(i), p, self.form(j), &at, gap);
+                sum += self.touch((self.form(i), p), (self.form(j), &at), gap, enough, seen);
             }
             k += 1.;
         }
@@ -736,26 +1144,57 @@ impl<'a> Pack<'a> {
 
     /// Overlap of piece `i` at `p`, with box `a`, and piece `j` where it stands.
     fn pair(&self, i: usize, p: &Pose, a: &Box4, j: usize) -> f64 {
+        #[cfg(test)]
+        if self.plain {
+            return self.plain_pair(i, p, a, j);
+        }
+        self.probe(i, (p, a), j, f64::INFINITY, &mut [Seen::default(); 2])
+    }
+
+    #[inline]
+    fn probe(
+        &self,
+        i: usize,
+        (p, a): (&Pose, &Box4),
+        j: usize,
+        enough: f64,
+        seen: &mut [Seen; 2],
+    ) -> f64 {
         if i != j {
             let (q, b) = (&self.pose[j], &self.bounds[j]);
-            let sum = self.repeats(i, (p, a), j, (q, b));
-            return match self.cell {
-                true => sum + self.repeats(i, (p, a), j, (&self.twin[j].0, &self.twin[j].1)),
+            let sum = self.repeats(i, (p, a), j, (q, b), enough, &mut seen[0]);
+            return match self.layout.twins() {
+                true => {
+                    sum + self.repeats(
+                        i,
+                        (p, a),
+                        j,
+                        (&self.twin[j].0, &self.twin[j].1),
+                        enough,
+                        &mut seen[1],
+                    )
+                }
                 false => sum,
             };
         }
-        if !self.cell {
+        if !self.layout.twins() {
             return 0.;
         }
         let (twin, b) = (turned(p, self.height), flipped(a, self.height));
-        0.5 * self.repeats(i, (p, a), i, (p, a)) + self.repeats(i, (p, a), i, (&twin, &b))
+        let image = self.repeats(i, (p, a), i, (&twin, &b), enough, &mut seen[1]);
+        if self.layout == Layout::Cell {
+            0.5 * self.repeats(i, (p, a), i, (p, a), 2. * enough, &mut seen[0]) + image
+        } else {
+            image
+        }
     }
 
     /// Penalty for leaving the sheet.
     fn outside(&self, i: usize, b: &[f64; 4]) -> f64 {
-        let (lo, hi) = match self.cell {
-            true => (b[0], b[1]),
-            false => (0., self.length),
+        let (lo, hi) = match self.layout {
+            Layout::Cell => (b[0], b[1]),
+            Layout::Symmetric => (-0.5 * self.length, 0.5 * self.length),
+            _ => (0., self.length),
         };
         if b[0] >= lo - EPS && b[1] <= hi + EPS && b[2] >= -EPS && b[3] <= self.height + EPS {
             return 0.;
@@ -774,23 +1213,207 @@ impl<'a> Pack<'a> {
         2. * (lost * self.form(i).hull_area).sqrt()
     }
 
-    /// Weighted overlap of piece `i` at `p`. Stops once it reaches `limit`.
-    fn cost(&self, i: usize, p: &Pose, limit: f64) -> f64 {
-        let n = self.kind.len();
-        let b = self.form(i).bounds(p);
-        let mut sum = self.out_weight[i] * self.outside(i, &b);
-        let (weight, scale) = (&self.weight[i * n..][..n], &self.scale[i * n..][..n]);
-        for &j in &self.pair_order {
-            if sum >= limit {
-                break;
+    /// Round the expanded bounds once. Inclusive f32 comparisons retain ties
+    /// for exact testing in repeats. Include a moving image even when its
+    /// old box was far away.
+    #[inline]
+    fn look_around(&self, i: usize, a: Box4, near: &mut Vec<Near>) {
+        near.clear();
+        let gap = self.gap + self.most_extra;
+        let [x0, x1, y0, y1] = a;
+        let (left, right) = ((x0 - gap) as f32, (x1 + gap) as f32);
+        let (low, high) = ((y0 - gap) as f32, (y1 + gap) as f32);
+        let half = self.sides.len() / 2;
+        for part in 0..half {
+            let hits = |b: &[Block; 4]| {
+                let mut hit = [0u8; LANES];
+                for k in 0..LANES {
+                    let up = (b[2][k] <= high) & (b[3][k] >= low);
+                    // A cell can wrap in x. Test its repeat indices in f64 below.
+                    let along =
+                        (self.layout == Layout::Cell) | ((b[0][k] <= right) & (b[1][k] >= left));
+                    hit[k] = u8::from(up & along);
+                }
+                u64::from_le_bytes(hit)
+            };
+            let mut bits = hits(&self.sides[part]);
+            if self.layout.twins() {
+                bits |= hits(&self.sides[half + part]);
+                if i / LANES == part {
+                    bits |= 1 << (8 * (i % LANES));
+                }
             }
-            let j = j as usize;
-            let v = self.pair(i, p, &b, j);
-            if v > 0. {
-                sum += v * weight[j] * scale[j];
+            while bits != 0 {
+                let j = part * LANES + bits.trailing_zeros() as usize / 8;
+                bits &= bits - 1;
+                if (j == i && !self.layout.twins()) || self.rank[j] == usize::MAX {
+                    continue;
+                }
+                let k = i * self.kind.len() + j;
+                if self.layout == Layout::Cell && i != j {
+                    let meets = |b: Box4| {
+                        ((x0 - gap - b[1]) / self.length).ceil() <= (x1 + gap - b[0]) / self.length
+                    };
+                    if !meets(self.bounds[j]) && !meets(self.twin[j].1) {
+                        continue;
+                    }
+                }
+                let overlap = |b: Box4| {
+                    let dx = x1.min(b[1]) - x0.max(b[0]) + gap;
+                    let dy = y1.min(b[3]) - y0.max(b[2]) + gap;
+                    dx.max(0.) * dy.max(0.)
+                };
+                let mut area = overlap(self.bounds[j]);
+                if self.layout.twins() {
+                    area = if j == i {
+                        overlap(flipped(&a, self.height))
+                    } else {
+                        area.max(overlap(self.twin[j].1))
+                    };
+                }
+                let guess = match self.last[j] {
+                    (d, value) if d != 0 && d == self.descent => value,
+                    _ => self.weight[k] * self.scale[k] * area.sqrt(),
+                };
+                near.push(Near { j, guess });
             }
         }
-        sum
+    }
+
+    /// At least this much overlap, from the deepest poles alone. Zero if these leave
+    /// room for a doubt that the outlines touch at all.
+    #[inline]
+    fn at_least(&self, (a, p): (&Form, &Pose), (b, q): (&Form, &Pose), gap: f64) -> f64 {
+        let (dx, dy) = (q.x - p.x, q.y - p.y);
+        let ((ps, pc), (qs, qc)) = (p.rot, q.rot);
+        let (s, c) = ((pc * qs - ps * qc) as f32, (pc * qc + ps * qs) as f32);
+        let t = [(pc * dx + ps * dy) as f32, (pc * dy - ps * dx) as f32];
+        let ([ax, ay, ar], [bx, by, br]) = (&a.core, &b.core);
+        let (gap, soft) = (gap as f32, SOFT * a.diameter.max(b.diameter));
+        let (mut sum, mut most) = ([0f32; LANES], [0f32; LANES]);
+        for u in 0..CORE {
+            let (x, y) = (c * bx[u] - s * by[u] + t[0], s * bx[u] + c * by[u] + t[1]);
+            let r = br[u] + 0.5 * gap;
+            for k in 0..LANES {
+                let (dx, dy) = (ax[k] - x, ay[k] - y);
+                let own = ar[k] + 0.5 * gap;
+                let d = own + r - (dx * dx + dy * dy).sqrt();
+                let least = if own < r { own } else { r };
+                let on = (d >= soft) & (ar[k] > 0.) & (br[u] > 0.);
+                sum[k] += if on { d * least } else { 0. };
+                most[k] = if on & (d > most[k]) { d } else { most[k] };
+            }
+        }
+        if most.iter().all(|&d| d < gap + SURE_MM) {
+            return 0.;
+        }
+        f64::from(std::f32::consts::PI * 0.999 * sum.iter().sum::<f32>()).sqrt()
+    }
+
+    fn cost(&mut self, i: usize, p: &Pose, limit: f64) -> f64 {
+        #[cfg(test)]
+        if self.plain {
+            return self.plain_cost(i, p, limit);
+        }
+        let b = self.form(i).bounds(p);
+        let first = self.out_weight[i] * self.outside(i, &b);
+        if first >= limit {
+            return first;
+        }
+        let mut ring = std::mem::take(&mut self.ring);
+        let [x0, x1, y0, y1] = ring.area;
+        if self.descent == 0 || b[0] < x0 || b[1] > x1 || b[2] < y0 || b[3] > y1 {
+            let m = if self.descent == 0 {
+                0.
+            } else {
+                1.5 * self.stride
+            };
+            ring.area = [b[0] - m, b[1] + m, b[2] - m, b[3] + m];
+            self.look_around(i, ring.area, &mut ring.near);
+            if self.descent > 0 {
+                ring.near
+                    .sort_unstable_by(|a, b| b.guess.total_cmp(&a.guess));
+            }
+        }
+        let result = self.add_up(i, (p, &b), first, limit, &mut ring);
+        self.ring = ring;
+        result
+    }
+
+    /// Probes may stop in estimated cost order. Preserve both multiplications
+    /// and the original weighted order for every sum that can win a move.
+    #[inline]
+    fn add_up(
+        &mut self,
+        i: usize,
+        at: (&Pose, &Box4),
+        first: f64,
+        limit: f64,
+        ring: &mut Ring,
+    ) -> f64 {
+        let n = self.kind.len();
+        let bar = limit * ABOVE;
+        let mut sum = first;
+        let Ring { near, parts, .. } = ring;
+        parts.clear();
+        for done in 0..near.len() {
+            if self.descent == 0 {
+                let mut next = done;
+                for k in done + 1..near.len() {
+                    if near[k].guess > near[next].guess {
+                        next = k;
+                    }
+                }
+                near.swap(done, next);
+            }
+            let item = &mut near[done];
+            let j = item.j;
+            let k = i * n + j;
+            let enough = (bar - sum) / (self.weight[k] * self.scale[k]);
+            // Random samples lie within the sheet. A deep overlap with the
+            // unshifted neighbour alone can already rule out this sample.
+            if self.descent == 0
+                && first == 0.
+                && i != j
+                // Division can round a positive subnormal threshold down to zero.
+                && enough > 0.
+                && enough.is_finite()
+                && self.layout != Layout::Cell
+                && self.at_least(
+                    (self.form(i), at.0),
+                    (self.form(j), &self.pose[j]),
+                    self.gap + self.extra[k],
+                ) >= enough
+            {
+                return limit;
+            }
+            let image = if self.layout.twins() {
+                self.free * n + k
+            } else {
+                k
+            };
+            let mut seen = [self.seen[k], self.seen[image]];
+            let v = self.probe(i, at, j, enough, &mut seen);
+            self.seen[image] = seen[1];
+            self.seen[k] = seen[0];
+            let term = v * self.weight[k] * self.scale[k];
+            if self.descent > 0 {
+                item.guess = term;
+                self.last[j] = (self.descent, term);
+            }
+            if v > 0. {
+                sum += term;
+                if sum >= bar {
+                    return sum;
+                }
+                parts.push((self.rank[j], term));
+            }
+        }
+        if self.descent > 0 {
+            near.sort_unstable_by(|a, b| b.guess.total_cmp(&a.guess));
+        }
+        parts.sort_unstable_by_key(|p| p.0);
+        parts.iter().fold(first, |sum, p| sum + p.1)
     }
 
     /// Measure piece `i` against all others where it stands.
@@ -798,7 +1421,7 @@ impl<'a> Pack<'a> {
         let n = self.kind.len();
         self.out[i] = self.outside(i, &self.bounds[i]);
         for j in 0..n {
-            let skip = j == i && !self.cell || i >= self.free && j >= self.free;
+            let skip = j == i && !self.layout.twins() || i >= self.free && j >= self.free;
             let v = match skip {
                 true => 0.,
                 false => self.pair(i, &self.pose[i], &self.bounds[i], j) * self.scale[i * n + j],
@@ -834,21 +1457,28 @@ impl<'a> Pack<'a> {
     /// fit the height there.
     fn sample(&mut self, i: usize, near: Option<[f64; 4]>) -> Option<Pose> {
         let form = self.form(i);
-        let a = form.angles[self.rng.below(form.angles.len())];
-        let mut p = Pose::new(0., 0., a);
-        let b = form.bounds(&p);
+        let k = self.rng.below(form.angles.len());
+        let (rot, b) = form.stand[k];
+        let a = form.angles[k];
+        let mut p = Pose {
+            x: 0.,
+            y: 0.,
+            a,
+            rot,
+        };
         let [x0, x1, y0, y1] = near.unwrap_or([
             f64::NEG_INFINITY,
             f64::INFINITY,
             f64::NEG_INFINITY,
             f64::INFINITY,
         ]);
-        let (mut lo, mut hi) = match self.cell {
-            true => (0., self.length),
-            false => (-b[0], self.length - b[1]),
+        let (mut lo, mut hi) = match self.layout {
+            Layout::Cell => (0., self.length),
+            Layout::Symmetric => (-0.5 * self.length - b[0], 0.5 * self.length - b[1]),
+            _ => (-b[0], self.length - b[1]),
         };
         if near.is_some() {
-            (lo, hi) = match self.cell {
+            (lo, hi) = match self.layout == Layout::Cell {
                 true => (x0, x1),
                 false => (lo.max(x0), hi.min(x1)),
             };
@@ -876,6 +1506,12 @@ impl<'a> Pack<'a> {
         let rotate = !self.form(i).limited;
         let directions = if rotate { 6 } else { 4 };
         let mut way = self.rng.below(directions);
+        self.begin_descent();
+        let far = if rotate {
+            0.5 * f64::from(self.form(i).diameter)
+        } else {
+            0.
+        };
         while value > 0. && (sx >= step[1] || sy >= step[1] || rotate && sa >= turn[1]) {
             let (a, b) = match way {
                 0 => (moved(p, sx, 0.), moved(p, -sx, 0.)),
@@ -884,6 +1520,7 @@ impl<'a> Pack<'a> {
                 3 => (moved(p, -sx, sy), moved(p, sx, -sy)),
                 _ => (Pose::new(p.x, p.y, p.a + sa), Pose::new(p.x, p.y, p.a - sa)),
             };
+            self.stride = sx.max(sy) + far * sa;
             let va = self.cost(i, &a, value);
             let vb = self.cost(i, &b, value.min(va));
             let better = va.min(vb) < value;
@@ -901,11 +1538,11 @@ impl<'a> Pack<'a> {
                 way = self.rng.below(directions);
             }
         }
+        self.descent = 0;
         value
     }
 
-    /// Move piece `i` to the best place found. False if none is better.
-    fn relocate(&mut self, i: usize) -> bool {
+    fn order_pairs(&mut self, i: usize) {
         // Try heavy pairs first so all probes of this piece can cut off sooner.
         let row = i * self.kind.len();
         let penalty = |j: u32| {
@@ -914,7 +1551,32 @@ impl<'a> Pack<'a> {
         };
         self.pair_order
             .sort_unstable_by(|&a, &b| penalty(b).total_cmp(&penalty(a)));
-        let old = self.cost(i, &self.pose[i], f64::INFINITY);
+        self.index_pairs();
+    }
+
+    fn index_pairs(&mut self) {
+        self.rank.fill(usize::MAX);
+        for (k, &j) in self.pair_order.iter().enumerate() {
+            self.rank[j as usize] = k;
+        }
+    }
+
+    fn begin_descent(&mut self) {
+        self.descents = self.descents.wrapping_add(1).max(1);
+        self.descent = self.descents;
+        self.ring.area = [
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+        ];
+    }
+
+    /// Move piece `i` to the best place found. False if none is better.
+    fn relocate(&mut self, i: usize) -> bool {
+        self.order_pairs(i);
+        let p = self.pose[i];
+        let old = self.cost(i, &p, f64::INFINITY);
         if old <= 0. {
             return false;
         }
@@ -922,7 +1584,7 @@ impl<'a> Pack<'a> {
         let mut kept = Kept {
             found: Vec::with_capacity(KEEP + 1),
             near: 0.05 * side,
-            period: self.cell.then_some(self.length),
+            period: (self.layout == Layout::Cell).then_some(self.length),
         };
         kept.add(old, self.pose[i]);
         let here = Some(self.bounds[i]);
@@ -936,7 +1598,10 @@ impl<'a> Pack<'a> {
             let v = self.descend(i, &mut p, v, [0.25 * side, 0.02 * side], [0.0873, 0.01745]);
             kept.add(v, p);
         }
-        let (v, mut p) = kept.found[0];
+        // Empty only when no place has a finite cost.
+        let Some(&(v, mut p)) = kept.found.first() else {
+            return false;
+        };
         let v = self.descend(
             i,
             &mut p,
@@ -964,7 +1629,9 @@ impl<'a> Pack<'a> {
         }
         let next = |w: f64, v: f64| {
             let factor = if v > 0. { 1.2 + 0.8 * v / most } else { 0.95 };
-            (w * factor).max(1.)
+            // Pairs that stay stuck double every round. Without a ceiling the
+            // weight overflows after about a thousand rounds.
+            (w * factor).clamp(1., 1e100)
         };
         for i in 0..self.free {
             self.out_weight[i] = next(self.out_weight[i], self.out[i]);
@@ -1049,11 +1716,12 @@ impl<'a> Pack<'a> {
         team: Option<&Team>,
     ) -> bool {
         self.extra.fill(0.);
+        self.most_extra = 0.;
         for _ in 0..REPAIRS {
             if !self.separate(patience, strikes, clock, team) {
                 return false;
             }
-            if self.keeps_gap() {
+            if self.keeps_gap(clock) {
                 return true;
             }
         }
@@ -1062,14 +1730,31 @@ impl<'a> Pack<'a> {
 
     /// The field is an estimate, so look at the real edges and ask more of every
     /// pair that came too close. True if there was none.
-    fn keeps_gap(&mut self) -> bool {
+    fn keeps_gap(&mut self, clock: &Clock) -> bool {
         let n = self.kind.len();
         let outline = |i: usize, p: &Pose| Outline::new(&self.shapes[self.kind[i]], p);
         let own: Vec<_> = (0..self.free).map(|i| outline(i, &self.pose[i])).collect();
         let mut close = Vec::new();
         for (i, a) in own.iter().enumerate() {
+            if self.open_target.is_some() && clock.out() {
+                return false;
+            }
             for j in i..n {
-                let near: Vec<_> = self.around(i, j).iter().map(|q| outline(j, q)).collect();
+                let copies;
+                let near = if self.layout == Layout::Open {
+                    // No images. Outline::apart tests the boxes first.
+                    if i == j {
+                        continue;
+                    }
+                    &own[j..=j]
+                } else {
+                    copies = self
+                        .around(i, j)
+                        .iter()
+                        .map(|q| outline(j, q))
+                        .collect::<Vec<_>>();
+                    &copies[..]
+                };
                 let apart = |gap: f64| near.iter().all(|b| a.apart(b, gap));
                 if apart(self.need) {
                     continue;
@@ -1084,6 +1769,7 @@ impl<'a> Pack<'a> {
         }
         for &(i, j, more) in &close {
             self.extra[i * n + j] += more;
+            self.most_extra = self.most_extra.max(self.extra[i * n + j]);
             self.extra[j * n + i] = self.extra[i * n + j];
         }
         close.is_empty()
@@ -1097,12 +1783,15 @@ impl<'a> Pack<'a> {
             let g = self.need;
             b[0] + x >= a[1] + g || b[1] + x <= a[0] - g || b[2] >= a[3] + g || b[3] <= a[2] - g
         };
-        if !self.cell {
-            return if i == j || apart(b, 0.) {
-                Vec::new()
-            } else {
-                vec![*q]
-            };
+        if self.layout != Layout::Cell {
+            let mut found = Vec::new();
+            if i != j && !apart(b, 0.) {
+                found.push(*q);
+            }
+            if self.layout.twins() && !apart(&self.twin[j].1, 0.) {
+                found.push(self.twin[j].0);
+            }
+            return found;
         }
         let (twin, flip) = (turned(q, self.height), flipped(b, self.height));
         let mut found = Vec::new();
@@ -1119,7 +1808,7 @@ impl<'a> Pack<'a> {
     /// Does a frozen piece reach over the edge? Then an end is as short as it gets.
     fn blocked(&self) -> bool {
         let left = |i: usize| self.form(i).bounds(&self.pose[i])[0];
-        !self.cell && (self.free..self.kind.len()).any(|i| left(i) < 0.)
+        self.layout == Layout::End && (self.free..self.kind.len()).any(|i| left(i) < 0.)
     }
 
     /// Two different large pieces trade places.
@@ -1145,12 +1834,21 @@ impl<'a> Pack<'a> {
         }
     }
 
-    /// Shorten the cell, or push the edge of the sheet into a loose end.
+    /// Cut a cell or open strip, or push the sheet edge into a loose end.
     fn shorten(&mut self, by: f64) {
-        if self.cell {
+        if self.layout == Layout::Symmetric {
+            let cut = self.rng.unit() * 0.5 * self.length;
+            for p in &mut self.pose {
+                if p.x.abs() > cut {
+                    p.x -= p.x.signum() * 0.5 * by;
+                }
+            }
+        } else if self.layout != Layout::End {
             let cut = self.rng.unit() * self.length;
             for p in &mut self.pose {
-                p.x = p.x.rem_euclid(self.length);
+                if self.layout == Layout::Cell {
+                    p.x = p.x.rem_euclid(self.length);
+                }
                 if p.x > cut {
                     p.x -= by;
                 }
@@ -1167,19 +1865,42 @@ impl<'a> Pack<'a> {
         let total = clock.end.saturating_duration_since(begin).as_secs_f64();
         let passed = |share: f64| begin.elapsed().as_secs_f64() >= share * total;
         let mut best = (f64::INFINITY, Vec::new());
-        while !self.clean(PATIENCE, STRIKES, clock, team) {
-            // Only a random start gets here. Take what others have found by now,
-            // or give it more room.
+        loop {
+            // A crowded strip may keep improving without clearing. Save time
+            // for the next, wider attempt even if patience never runs out.
+            let clean = if self.open_target.is_some() {
+                let now = Instant::now();
+                let attempt = Clock {
+                    end: now + clock.end.saturating_duration_since(now) / 2,
+                    ..*clock
+                };
+                self.clean(PATIENCE * 2 / 5, 1, &attempt, team)
+            } else {
+                self.clean(PATIENCE, STRIKES, clock, team)
+            };
+            if clean {
+                break;
+            }
+            // Take what others have found by now, or give it more room.
             if team.is_some_and(|t| t.trade(&mut best)) {
                 (self.length, self.pose) = best;
                 break;
             }
-            if clock.out() || !self.cell {
+            if clock.out() || self.layout == Layout::End {
                 return None;
             }
-            self.length *= 1.05;
+            const GROW: f64 = 1.05;
+            self.length *= GROW;
+            // Spread the extra room through a crowded marker. Otherwise only
+            // pieces near the right edge benefit from a wider strip.
+            if self.open_target.is_some() {
+                for p in &mut self.pose {
+                    p.x *= GROW;
+                }
+            }
         }
         let mut best = (self.length, self.pose.clone());
+        let target = self.open_target.unwrap_or(0.);
         let mut pool: Vec<(f64, Vec<Pose>)> = Vec::new();
         let early = Clock {
             end: begin + Duration::from_secs_f64(EXPLORE * total),
@@ -1188,7 +1909,7 @@ impl<'a> Pack<'a> {
         // Large steps first, then small ones that may leave the best layout.
         let mut fast = true;
         self.shorten(0.01 * best.0);
-        while !passed(EXPLORE) && !clock.out() {
+        while best.0 > target && !passed(EXPLORE) && !clock.out() {
             if team.is_some_and(|t| t.trade(&mut best)) {
                 (fast, self.length) = (false, best.0);
                 self.pose.clone_from(&best.1);
@@ -1220,7 +1941,7 @@ impl<'a> Pack<'a> {
                 self.swap();
             }
         }
-        while !clock.out() {
+        while best.0 > target && !clock.out() {
             if let Some(team) = team {
                 team.trade(&mut best);
             }
@@ -1239,6 +1960,231 @@ impl<'a> Pack<'a> {
             team.trade(&mut best);
         }
         Some(best)
+    }
+}
+
+// Independent Part A evaluation for the bit-for-bit regression test.
+#[cfg(test)]
+impl Pack<'_> {
+    /// Zero if both pieces keep the gap, else the root of the overlap measure.
+    fn plain_touch(&self, a: &Form, p: &Pose, b: &Form, q: &Pose, gap: f64) -> f64 {
+        let (dx, dy) = (q.x - p.x, q.y - p.y);
+        let ((ps, pc), (qs, qc)) = (p.rot, q.rot);
+        let rot = ((pc * qs - ps * qc) as f32, (pc * qc + ps * qs) as f32);
+        let t = [(pc * dx + ps * dy) as f32, (pc * dy - ps * dx) as f32];
+        let gap = gap as f32;
+        let soft = SOFT * a.diameter.max(b.diameter);
+        let back = [(-qc * dx - qs * dy) as f32, (qs * dx - qc * dy) as f32];
+        let turn = (-rot.0, rot.1);
+        if a.clears(&b.rim, rot, t, gap) && b.clears(&a.rim, turn, back, gap) {
+            return 0.;
+        }
+        let sum = a.depth(b, rot, t, [0.5 * gap, soft], f32::INFINITY);
+        f64::from(std::f32::consts::PI * sum + soft * soft).sqrt()
+    }
+
+    /// Overlap of piece `i` at `p`, with box `a`, and every repeat of piece `j`,
+    /// which stands at `q` with box `b`.
+    #[inline]
+    fn plain_repeats(
+        &self,
+        i: usize,
+        (p, a): (&Pose, &Box4),
+        j: usize,
+        (q, b): (&Pose, &Box4),
+    ) -> f64 {
+        let gap = self.gap + self.extra[i * self.kind.len() + j];
+        if b[2] >= a[3] + gap || b[3] <= a[2] - gap {
+            return 0.;
+        }
+        if self.layout != Layout::Cell {
+            return match b[0] >= a[1] + gap || b[1] <= a[0] - gap {
+                true => 0.,
+                false => self.plain_touch(self.form(i), p, self.form(j), q, gap),
+            };
+        }
+        let mut k = ((a[0] - gap - b[1]) / self.length).ceil();
+        let last = (a[1] + gap - b[0]) / self.length;
+        let mut sum = 0.;
+        while k <= last {
+            // A piece does not touch itself.
+            if i != j || k != 0. || !std::ptr::eq(p, q) {
+                let at = moved(q, k * self.length, 0.);
+                sum += self.plain_touch(self.form(i), p, self.form(j), &at, gap);
+            }
+            k += 1.;
+        }
+        sum
+    }
+
+    /// Overlap of piece `i` at `p`, with box `a`, and piece `j` where it stands.
+    fn plain_pair(&self, i: usize, p: &Pose, a: &Box4, j: usize) -> f64 {
+        if i != j {
+            let (q, b) = (&self.pose[j], &self.bounds[j]);
+            let sum = self.plain_repeats(i, (p, a), j, (q, b));
+            return match self.layout.twins() {
+                true => sum + self.plain_repeats(i, (p, a), j, (&self.twin[j].0, &self.twin[j].1)),
+                false => sum,
+            };
+        }
+        if !self.layout.twins() {
+            return 0.;
+        }
+        let (twin, b) = (turned(p, self.height), flipped(a, self.height));
+        let image = self.plain_repeats(i, (p, a), i, (&twin, &b));
+        if self.layout == Layout::Cell {
+            0.5 * self.plain_repeats(i, (p, a), i, (p, a)) + image
+        } else {
+            image
+        }
+    }
+
+    /// Weighted overlap of piece `i` at `p`. Stops once it reaches `limit`.
+    fn plain_cost(&self, i: usize, p: &Pose, limit: f64) -> f64 {
+        let n = self.kind.len();
+        let b = shifted(&box_of(&self.form(i).hull, p.rot), p);
+        let mut sum = self.out_weight[i] * self.outside(i, &b);
+        let (weight, scale) = (&self.weight[i * n..][..n], &self.scale[i * n..][..n]);
+        for &j in &self.pair_order {
+            if sum >= limit {
+                break;
+            }
+            let j = j as usize;
+            let v = self.plain_pair(i, p, &b, j);
+            if v > 0. {
+                sum += v * weight[j] * scale[j];
+            }
+        }
+        sum
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn fast_cost_matches_plain_on_real_pieces() {
+    let mut rng = Rng::new(23);
+    for file in ["9968", "Z80252"] {
+        let json = std::fs::read_to_string(format!("data/final/{file}.json")).unwrap();
+        let order = hpfn_planner::parse_order(&json).unwrap().0;
+        let types = order
+            .pieces
+            .iter()
+            .filter(|p| p.size == 0)
+            .map(|p| crate::PieceType {
+                id: p.id.clone(),
+                qty: p.quantity,
+                verts: p.vertices.clone(),
+                radius: None,
+                rot: Rot::List(vec![0., 180.]),
+            })
+            .collect();
+        let inst = Instance::new(0., order.width, 0.002, types);
+        let shapes = prepare(&inst);
+        let clock = Clock {
+            end: Instant::now() + Duration::from_secs(4),
+            cancel: &AtomicBool::new(false),
+        };
+        let forms: Vec<_> = shapes
+            .iter()
+            .map(|shape| Form::new(shape, &[0., PI], clock).unwrap())
+            .collect();
+        let search = Search {
+            inst: &inst,
+            forms: &forms,
+            shapes: &shapes,
+            opts: &PeriodOptions::new(1, 0., 0.),
+        };
+        for layout in [Layout::Cell, Layout::Open, Layout::Symmetric, Layout::End] {
+            let mut stopped = 0;
+            for run in 0..50 {
+                // Include short periods with multiple repeats of the same piece.
+                let length = 450. + rng.unit() * 2400.;
+                let x0 = if layout == Layout::Symmetric {
+                    -0.5 * length
+                } else {
+                    0.
+                };
+                let set: Vec<_> = (0..forms.len())
+                    .map(|i| {
+                        (
+                            i,
+                            Pose::new(
+                                x0 + length * rng.unit(),
+                                inst.w * rng.unit(),
+                                PI * rng.below(2) as f64,
+                            ),
+                        )
+                    })
+                    .collect();
+                let n = set.len();
+                let free = if layout == Layout::End { n / 2 } else { n };
+                if run == 0 {
+                    // Compare complete moves as well as individual probes. Use a
+                    // fixed count so the wall clock cannot change the trajectory.
+                    let mut old = Pack::new(&search, set.clone(), free, layout, length, run);
+                    old.plain = true;
+                    let mut fast = Pack::new(&search, set.clone(), free, layout, length, run);
+                    let bits = |p: Pose| [p.x, p.y, p.a].map(f64::to_bits);
+                    for _ in 0..2 {
+                        assert_eq!(old.measure_all().to_bits(), fast.measure_all().to_bits());
+                        for i in 0..free {
+                            assert_eq!(old.relocate(i), fast.relocate(i));
+                            assert_eq!(bits(old.pose[i]), bits(fast.pose[i]));
+                        }
+                        old.reweigh();
+                        fast.reweigh();
+                        old.shorten(1.);
+                        fast.shorten(1.);
+                    }
+                }
+                let mut pack = Pack::new(&search, set, free, layout, length, run);
+                for k in 0..n * n {
+                    pack.weight[k] += 9. * rng.unit();
+                    pack.extra[k] = 0.3 * rng.unit();
+                    pack.most_extra = pack.most_extra.max(pack.extra[k]);
+                }
+                for _ in 0..10 {
+                    let i = rng.below(free);
+                    pack.order_pairs(i);
+                    let mut p = Pose::new(
+                        x0 + length * rng.unit(),
+                        inst.w * rng.unit(),
+                        PI * rng.below(2) as f64,
+                    );
+                    for step in 0..10 {
+                        if step == 2 {
+                            pack.begin_descent();
+                            pack.stride = 12.;
+                        }
+                        let angle = if run % 2 == 0 {
+                            p.a
+                        } else {
+                            p.a + 0.05 * rng.normal()
+                        };
+                        p = Pose::new(p.x + 12. * rng.normal(), p.y + 12. * rng.normal(), angle);
+                        let want = pack.plain_cost(i, &p, f64::INFINITY);
+                        assert_eq!(pack.cost(i, &p, f64::INFINITY).to_bits(), want.to_bits());
+                        let limit = match step % 4 {
+                            1 => want.next_up(),
+                            2 => want,
+                            _ => want * rng.unit(),
+                        };
+                        let old = pack.plain_cost(i, &p, limit);
+                        let got = pack.cost(i, &p, limit);
+                        if want >= limit {
+                            assert!(old >= limit && got >= limit, "{file} {old} {got} {limit}");
+                            stopped += 1;
+                        } else {
+                            assert_eq!(got.to_bits(), old.to_bits(), "{file} {got} {old}");
+                        }
+                    }
+                    pack.descent = 0;
+                    pack.pose[i] = p;
+                    pack.settle(i);
+                }
+            }
+            assert!(stopped > 0);
+        }
     }
 }
 
@@ -1383,6 +2329,120 @@ struct Search<'a> {
 }
 
 impl Search<'_> {
+    fn open(
+        &self,
+        kinds: &[usize],
+        start: Option<&[Pose]>,
+        seed: u64,
+        layout: Layout,
+        (first, clock): (Clock, Clock),
+        team: Option<&Team>,
+    ) -> Option<(f64, Vec<Pose>)> {
+        let area = self.inst.set_area() * if layout.twins() { 2. } else { 1. };
+        let height = self.inst.w;
+        let mut longest = 0_f64;
+        let mut set = Vec::with_capacity(kinds.len());
+        for (i, &t) in kinds.iter().enumerate() {
+            let form = &self.forms[t];
+            let p = if let Some(start) = start {
+                let p = start[i];
+                if !p.x.is_finite() || !p.y.is_finite() || !form.angles.contains(&p.a) {
+                    return None;
+                }
+                let b = form.bounds(&p);
+                longest = longest.max(if layout.twins() {
+                    2. * b[1].max(-b[0])
+                } else {
+                    // A start left of the sheet still needs room for the piece.
+                    b[1].max(b[1] - b[0])
+                });
+                p
+            } else {
+                for &a in &form.angles {
+                    let b = form.bounds(&Pose::new(0., 0., a));
+                    longest = longest.max(b[1] - b[0]);
+                }
+                Pose::new(0., 0., form.angles[0])
+            };
+            set.push((t, p));
+        }
+        let mut length = if start.is_some() {
+            longest
+        } else {
+            longest.max(area / (0.5 * height))
+        };
+        let mut small = Vec::new();
+        if start.is_none() && !first.out() {
+            let size = |i: usize| self.shapes[kinds[i]].area;
+            let cutoff = 0.1 * (0..set.len()).map(size).fold(0., f64::max);
+            let large: Vec<_> = (0..set.len()).filter(|&i| size(i) >= cutoff).collect();
+            small = (0..set.len()).filter(|&i| size(i) < cutoff).collect();
+            if !small.is_empty() {
+                let pieces = large.iter().map(|&i| set[i]).collect();
+                let mut pack = Pack::new(self, pieces, large.len(), layout, length, seed);
+                // One long piece can already be longer than that.
+                pack.open_target = Some((area / (0.86 * height)).max(longest));
+                for i in 0..large.len() {
+                    pack.pose[i] = pack.sample(i, None)?;
+                }
+                if let Some((len, poses)) = pack.compress(&first, None) {
+                    length = len.max(longest);
+                    for (i, p) in large.into_iter().zip(poses) {
+                        set[i].1 = p;
+                    }
+                } else {
+                    small.clear();
+                }
+            }
+        }
+        if clock.out() {
+            return None;
+        }
+        let mut pack = Pack::new(self, set, kinds.len(), layout, length, seed);
+        pack.open_target = Some(0.);
+        if start.is_none() && small.is_empty() {
+            for i in 0..kinds.len() {
+                pack.pose[i] = pack.sample(i, None)?;
+            }
+        } else if !small.is_empty() {
+            // Probe only against pieces already placed. Keep the slots in type order
+            // so a teammate can take over even if its first pass failed.
+            pack.pair_order.retain(|&i| !small.contains(&(i as usize)));
+            small.sort_by(|&a, &b| {
+                self.shapes[kinds[b]]
+                    .area
+                    .total_cmp(&self.shapes[kinds[a]].area)
+            });
+            for i in small {
+                if clock.out() {
+                    return None;
+                }
+                if layout.twins() {
+                    // The moving piece already has a partner, even in an empty strip.
+                    pack.pair_order.push(i as u32);
+                }
+                pack.index_pairs();
+                let mut best = f64::INFINITY;
+                for _ in 0..ANYWHERE {
+                    let p = pack.sample(i, None)?;
+                    let cost = pack.cost(i, &p, best);
+                    if cost < best {
+                        pack.pose[i] = p;
+                        best = cost;
+                        if best == 0. {
+                            break;
+                        }
+                    }
+                }
+                pack.settle(i);
+                if !layout.twins() {
+                    pack.pair_order.push(i as u32);
+                }
+            }
+        }
+        pack.compress(&clock, team)
+    }
+
     /// The densest cell of one run, by its period.
     fn cell(&self, seed: u64, clock: Clock, team: &Team) -> Option<(f64, Vec<(usize, Pose)>)> {
         let (inst, height) = (self.inst, self.inst.w);
@@ -1396,7 +2456,7 @@ impl Search<'_> {
             set.extend((0..piece.qty).map(|_| (t, Pose::new(0., 0.5 * height, angle))));
         }
         let (free, length) = (set.len(), 2. * inst.set_area() / (0.5 * height));
-        let mut pack = Pack::new(self, set, free, true, length, seed);
+        let mut pack = Pack::new(self, set, free, Layout::Cell, length, seed);
         for i in 0..free {
             if clock.out() {
                 return None;
@@ -1484,7 +2544,7 @@ impl Search<'_> {
         if placed.len() > MAX_END_PIECES {
             return None;
         }
-        let mut pack = Pack::new(self, placed, free, false, room, seed);
+        let mut pack = Pack::new(self, placed, free, Layout::End, room, seed);
         let (length, pose) = pack.compress(&clock, team)?;
         let packed = pack.kind.into_iter().zip(pose);
         Some(End {
@@ -1666,6 +2726,129 @@ fn preflight(inst: &Instance) -> Option<Prepared> {
 
 pub(crate) fn serves(inst: &Instance) -> bool {
     preflight(inst).is_some()
+}
+
+/// One non-repeating marker. Inputs and outputs use type order, including copies.
+pub(crate) fn strip(
+    inst: &Instance,
+    start: Option<&[Pose]>,
+    seed: u64,
+    threads: usize,
+    big_first: f64,
+    symmetric: bool,
+    clock: Clock,
+) -> Option<(f64, Vec<(usize, Pose)>)> {
+    let begin = Instant::now();
+    // The whole layout needs at least half of the time.
+    if clock.out()
+        || threads == 0
+        || !(0.0..=0.5).contains(&big_first)
+        || !inst.l.is_finite()
+        || !inst.w.is_finite()
+        || inst.w <= 0.
+        || !inst.gap.is_finite()
+        || inst.gap < 0.
+        || inst.types().is_empty()
+    {
+        return None;
+    }
+    let mut kinds = Vec::new();
+    for (t, piece) in inst.types().iter().enumerate() {
+        if piece.qty == 0 || piece.qty as usize > 400 - kinds.len() {
+            return None;
+        }
+        if let Some(r) = piece.radius {
+            if !r.is_finite() || r <= 0. {
+                return None;
+            }
+        } else if !(3..=MAX_CORNERS).contains(&piece.verts.len())
+            || !piece.verts.iter().flatten().all(|x| x.is_finite())
+            || geom::area(&piece.verts) <= 0.
+        {
+            return None;
+        }
+        kinds.extend(std::iter::repeat_n(t, piece.qty as usize));
+    }
+    if start.is_some_and(|s| s.len() != kinds.len()) || !(inst.set_area() / inst.w).is_finite() {
+        return None;
+    }
+    let shapes = prepare(inst);
+    let mut remaining = MAX_FIELD_NODES;
+    let mut evaluations = MAX_FIELD_EDGE_EVALS;
+    let mut angles = Vec::new();
+    for (shape, piece) in shapes.iter().zip(inst.types()) {
+        let Rot::List(list) = &piece.rot else {
+            return None;
+        };
+        let verts = Form::vertices(shape);
+        let [nx, ny] = Field::dimensions(geom::Bounds::of(verts.iter().copied()));
+        let nodes = nx.checked_mul(ny)?;
+        remaining = remaining.checked_sub(nodes)?;
+        evaluations = evaluations.checked_sub(nodes.checked_mul(verts.len())?)?;
+        // A single direction is enough. Sampling must always fit the height.
+        let mut usable = Vec::new();
+        for &degrees in list {
+            if clock.out() || !degrees.is_finite() {
+                return None;
+            }
+            let a = (degrees % 360.).to_radians().rem_euclid(TAU);
+            let rot = a.sin_cos();
+            let b = geom::Bounds::of(verts.iter().map(|&v| geom::rotate(v, rot)));
+            if b.size()[1] <= inst.w + EPS {
+                usable.push(a);
+            }
+        }
+        if usable.is_empty() {
+            return None;
+        }
+        angles.push(usable);
+    }
+    let build = |i: usize| Form::new(&shapes[i], &angles[i], clock);
+    let forms: Vec<_> = if threads == 1 {
+        (0..shapes.len()).map(build).collect::<Option<_>>()?
+    } else {
+        parallel(shapes.len(), threads, build)
+            .into_iter()
+            .map(Option::flatten)
+            .collect::<Option<_>>()?
+    };
+    let search = Search {
+        inst,
+        shapes: &shapes,
+        forms: &forms,
+        #[cfg(test)]
+        opts: &PeriodOptions::new(threads, 0., 0.),
+    };
+    let until = |share| begin + clock.end.saturating_duration_since(begin).mul_f64(share);
+    let first = Clock {
+        end: until(big_first),
+        ..clock
+    };
+    let team = (threads > 1).then(|| Team::new(until(ALONE)));
+    let run = |i: usize| {
+        search.open(
+            &kinds,
+            start,
+            seed.wrapping_add(i as u64),
+            if symmetric {
+                Layout::Symmetric
+            } else {
+                Layout::Open
+            },
+            (first, clock),
+            team.as_ref(),
+        )
+    };
+    let (length, poses) = if threads == 1 {
+        run(0)?
+    } else {
+        parallel(threads, threads, run)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .min_by(|a, b| a.0.total_cmp(&b.0))?
+    };
+    Some((length, kinds.into_iter().zip(poses).collect()))
 }
 
 pub(crate) fn find(
@@ -1892,6 +3075,175 @@ mod tests {
     }
 
     #[test]
+    fn symmetric_edges_own_image_and_cut() {
+        let inst = Instance::new(
+            300.,
+            100.,
+            0.002,
+            vec![rectangle(60., 40., Rot::List(vec![0., 180.]))],
+        );
+        let shapes = prepare(&inst);
+        let clock = Clock {
+            end: Instant::now() + Duration::from_secs(1),
+            cancel: &AtomicBool::new(false),
+        };
+        let forms = [Form::new(&shapes[0], &[0., PI], clock).unwrap()];
+        let search = Search {
+            inst: &inst,
+            shapes: &shapes,
+            forms: &forms,
+            opts: &options(),
+        };
+        let at = |x| Pose::new(x, 50., 0.);
+        let mut pack = Pack::new(&search, vec![(0, at(120.))], 1, Layout::Symmetric, 300., 1);
+        // At the edge the image touches only across a hypothetical periodic seam.
+        assert_eq!(pack.measure_all(), 0.);
+        assert!(pack.cost(0, &at(0.), f64::INFINITY) > 0.);
+        assert!(pack.cost(0, &at(-121.), f64::INFINITY) > 0.);
+        let set = [-150., 0., 150.].map(|x| (0, at(x)));
+        let mut pack = Pack::new(&search, set.to_vec(), 3, Layout::Symmetric, 300., 1);
+        pack.shorten(10.);
+        assert_eq!(pack.length, 290.);
+        assert_eq!(
+            pack.pose.iter().map(|p| p.x).collect::<Vec<_>>(),
+            [-145., 0., 145.]
+        );
+    }
+
+    #[test]
+    fn open_strip_tiles_eight_rectangles() {
+        let mut piece = rectangle(60., 100., Rot::List(vec![0.]));
+        piece.qty = 8;
+        let inst = Instance::new(1000., 100., 0.002, vec![piece]);
+        let clock = Clock {
+            end: Instant::now() + Duration::from_secs(2),
+            cancel: &AtomicBool::new(false),
+        };
+        let (length, placed) = strip(&inst, None, 1, 1, 0., false, clock).unwrap();
+        assert_eq!(placed.len(), 8);
+        assert!((0.95..=1.).contains(&(480. / length)), "{length}");
+        assert!(placed.iter().all(|(_, p)| p.a == 0.));
+        let mut x: Vec<_> = placed.iter().map(|(_, p)| p.x).collect();
+        x.sort_by(f64::total_cmp);
+        assert!(x.windows(2).all(|w| w[1] - w[0] >= 60. - 1e-9), "{x:?}");
+        assert!(x[7] - x[0] + 60. <= length + 1e-9);
+        assert!(placed.iter().all(|(_, p)| (p.y - 50.).abs() < 0.01));
+    }
+
+    #[test]
+    fn open_strip_returns_every_type_in_order() {
+        let inst = Instance::new(
+            500.,
+            100.,
+            0.002,
+            vec![
+                rectangle(8., 10., Rot::List(vec![180.])),
+                rectangle(120., 5., Rot::List(vec![90., 0.])),
+                rectangle(90., 90., Rot::List(vec![0., 180.])),
+            ],
+        );
+        let clock = Clock {
+            end: Instant::now() + Duration::from_millis(400),
+            cancel: &AtomicBool::new(false),
+        };
+        let (_, placed) = strip(&inst, None, 7, 2, 0.25, false, clock).unwrap();
+        assert_eq!(placed.iter().map(|p| p.0).collect::<Vec<_>>(), [0, 1, 2]);
+        assert_eq!(placed[0].1.a, PI);
+        assert_eq!(placed[1].1.a, 0.);
+        assert!([0., PI].contains(&placed[2].1.a));
+    }
+
+    #[test]
+    fn open_strip_grows_an_overlapping_start() {
+        let mut piece = rectangle(60., 100., Rot::List(vec![0.]));
+        piece.qty = 2;
+        let inst = Instance::new(500., 100., 0.002, vec![piece]);
+        let start = [Pose::new(30., 50., 0.), Pose::new(70., 50., 0.)];
+        let clock = Clock {
+            end: Instant::now() + Duration::from_millis(400),
+            cancel: &AtomicBool::new(false),
+        };
+        // Both pieces span the height. No separation can fit the initial 100 mm.
+        let (length, placed) = strip(&inst, Some(&start), 1, 1, 0., false, clock).unwrap();
+        assert!(length >= 120.002);
+        assert!((placed[0].1.x - placed[1].1.x).abs() >= 60.002);
+    }
+
+    #[test]
+    fn open_strip_accepts_four_hundred_start_poses() {
+        let mut piece = rectangle(10., 10., Rot::List(vec![0.]));
+        piece.qty = 400;
+        let inst = Instance::new(5000., 10., 0.002, vec![piece]);
+        let poses: Vec<_> = (0..400)
+            .map(|i| Pose::new(5. + 11. * f64::from(i), 5., 0.))
+            .collect();
+        let clock = Clock {
+            end: Instant::now() + Duration::from_millis(500),
+            cancel: &AtomicBool::new(false),
+        };
+        let (length, placed) = strip(&inst, Some(&poses), 1, 1, 0.25, false, clock).unwrap();
+        assert_eq!(placed.len(), 400);
+        assert!(length <= 4399.);
+    }
+
+    #[test]
+    fn open_strip_checks_height_and_cancellation() {
+        let mut inst = Instance::new(
+            500.,
+            100.,
+            0.,
+            vec![rectangle(20., 110., Rot::List(vec![0.]))],
+        );
+        let cancel = AtomicBool::new(false);
+        let start = Instant::now();
+        let clock = Clock {
+            end: start + Duration::from_secs(3),
+            cancel: &cancel,
+        };
+        assert!(strip(&inst, None, 1, 1, 0., false, clock).is_none());
+        inst.set_rotation(0, Rot::List(vec![90.]));
+        cancel.store(true, Ordering::Relaxed);
+        assert!(strip(&inst, None, 1, 2, 0., false, clock).is_none());
+        assert!(start.elapsed() < Duration::from_secs(1));
+    }
+
+    #[test]
+    fn stuck_pairs_never_overflow_their_weight() {
+        let mut piece = rectangle(60., 100., Rot::List(vec![0., 180.]));
+        piece.qty = 2;
+        let inst = Instance::new(900., 102., 1., vec![piece]);
+        let Prepared { shapes, angles } = preflight(&inst).unwrap();
+        let clock = Clock {
+            end: Instant::now() + Duration::from_secs(5),
+            cancel: &AtomicBool::new(false),
+        };
+        let forms = [Form::new(&shapes[0], &angles[0], clock).unwrap()];
+        let stage = Search {
+            inst: &inst,
+            shapes: &shapes,
+            forms: &forms,
+            opts: &options(),
+        };
+        // Two pieces of 60 mm in 100 mm: some overlap always stays.
+        let pieces = vec![(0, Pose::new(30., 51., 0.)), (0, Pose::new(70., 51., 0.))];
+        let mut pack = Pack::new(&stage, pieces, 2, Layout::Open, 100., 1);
+        pack.measure_all();
+        for _ in 0..5000 {
+            for i in 0..2 {
+                pack.relocate(i);
+            }
+            pack.reweigh();
+        }
+        assert!(
+            pack.weight
+                .iter()
+                .chain(&pack.out_weight)
+                .all(|w| w.is_finite())
+        );
+        assert!(pack.clash.iter().chain(&pack.out).any(|&v| v > 0.));
+    }
+
+    #[test]
     fn relocate_orders_every_pair_by_current_weight_and_scale() {
         for cell in [true, false] {
             for rot in [Rot::Free, Rot::List(vec![0., 180.])] {
@@ -1910,7 +3262,8 @@ mod tests {
                 };
                 let p = Pose::new(0., inst.w / 2., 0.);
                 let free = if cell { 4 } else { 2 };
-                let mut pack = Pack::new(&stage, vec![(0, p); 4], free, cell, 300., 1);
+                let layout = if cell { Layout::Cell } else { Layout::End };
+                let mut pack = Pack::new(&stage, vec![(0, p); 4], free, layout, 300., 1);
                 assert_eq!(pack.pair_order, [0, 1, 2, 3]);
                 // Products [6, 2, 9, 4] then [2, 8, 1, 6]. Weight alone ranks
                 // index 3 first in both rows. End pieces 2 and 3 are frozen.
@@ -1927,6 +3280,7 @@ mod tests {
                     assert!(term(if cell { i } else { free }) > 0.);
                     let outside = pack.out_weight[i] * pack.outside(i, &b);
                     let natural = outside + (0..pack.kind.len()).map(term).sum::<f64>();
+                    let heavy = term(2);
                     let full = pack.cost(i, &p, f64::INFINITY);
                     assert!((full - natural).abs() <= 1e-9 * natural);
                     for limit in [0., natural * 0.5, natural * 1.01] {
@@ -1934,8 +3288,8 @@ mod tests {
                     }
                     if i == 0 {
                         // A cutoff inside the first heavy pair proves cost uses the order.
-                        let limit = outside + term(2) / 2.;
-                        assert_eq!(pack.cost(i, &p, limit), outside + term(2));
+                        let limit = outside + heavy / 2.;
+                        assert_eq!(pack.cost(i, &p, limit), outside + heavy);
                     }
                 }
             }

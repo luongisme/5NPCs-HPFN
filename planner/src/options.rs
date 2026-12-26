@@ -306,7 +306,6 @@ impl Selection<'_> {
             .unwrap_or(best)
             .clone();
         let count = a.plan.lines.len();
-        let cap = a.fabric * 1.005 + 1e-9;
         // Seed B with every known exact cover before spending the remaining
         // budget. Compare marker count, then spreads, then fabric.
         let rank = |p: &PlanOption| {
@@ -321,30 +320,48 @@ impl Selection<'_> {
                 .then_with(|| x.fabric.total_cmp(&y.fabric))
         };
         let choices = known.into_iter().flatten().chain(small.as_ref());
-        let incumbent = choices
-            .clone()
-            .filter(|x| x.plan.lines.len() < count && x.fabric <= cap)
-            .min_by(compare);
-        let seconds = budget().seconds;
-        let fewer = if count > 1
-            && lib.iter().any(|m| m.ratio.iter().sum::<u32>() > 1)
-            && seconds > 0.
-            && !stopped()
-        {
-            let sparse = Sparse {
-                budget: cap,
-                max_markers: incumbent.map_or(count - 1, |p| p.plan.lines.len()),
-                max_plies: limits.max_plies,
+        // Fewer markers are worth a little fabric. Accept more only when that
+        // finds nothing, so that B still offers the choice its name promises.
+        let mut sparse = None;
+        // Every solved cover stays available to C, also when a known one wins.
+        let mut fewer = vec![];
+        let close = a.fabric * 1.005 + 1e-9;
+        for (cap, share) in [(close, 0.6), (a.fabric * 1.03 + 1e-9, 1.)] {
+            let incumbent = choices
+                .clone()
+                .filter(|x| x.plan.lines.len() < count && x.fabric <= cap)
+                .min_by(compare);
+            let seconds = share * budget().seconds;
+            let found = if count > 1
+                && lib.iter().any(|m| m.ratio.iter().sum::<u32>() > 1)
+                && seconds > 0.
+                && !stopped()
+            {
+                let limit = Sparse {
+                    budget: cap,
+                    max_markers: incumbent.map_or(count - 1, |p| p.plan.lines.len()),
+                    max_plies: limits.max_plies,
+                };
+                master::fewer(d, &cols, limit, seconds)
+                    .and_then(|c| gate(OptionId::B, c.plan(lib, limits)))
+            } else {
+                None
             };
-            master::fewer(d, &cols, sparse, seconds)
-                .and_then(|c| gate(OptionId::B, c.plan(lib, limits)))
-        } else {
-            None
-        };
-        let mut b = incumbent
-            .into_iter()
-            .chain(fewer.as_ref())
-            .min_by(compare)
+            // The wider pass can still find a cover the first one ran out of time
+            // for. Little fabric always goes before fewer spreads.
+            let all = || incumbent.into_iter().chain(found.as_ref());
+            sparse = all()
+                .filter(|x| x.fabric <= close)
+                .min_by(compare)
+                .or_else(|| all().min_by(compare))
+                .cloned();
+            fewer.extend(found);
+            if sparse.is_some() {
+                break;
+            }
+        }
+        let mut b = sparse
+            .as_ref()
             .or_else(|| {
                 choices
                     .clone()
@@ -359,7 +376,7 @@ impl Selection<'_> {
                 .into_iter()
                 .flatten()
                 .chain(small.as_ref())
-                .chain(fewer.as_ref())
+                .chain(&fewer)
                 .filter(|p| distinct(p))
                 .reduce(|x, y| if y.better(x) { y } else { x })
                 .cloned();

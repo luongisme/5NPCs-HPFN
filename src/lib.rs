@@ -8,6 +8,7 @@ pub mod io;
 pub mod lattice;
 pub mod nest;
 mod outline;
+pub mod pack;
 mod period;
 pub mod pitch;
 pub mod sheet;

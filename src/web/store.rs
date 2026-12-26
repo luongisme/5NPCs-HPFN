@@ -213,10 +213,20 @@ impl Choice {
         Ok(text)
     }
 
-    pub fn name(&self) -> &'static str {
+    /// B promises fewer markers than A. Limits can leave no such plan, and an
+    /// edited or pinned A can change the comparison: then B is only another plan.
+    pub fn name(&self, all: &[Choice]) -> &'static str {
+        let fewer = || {
+            self.same_as.as_deref() == Some("A")
+                || all
+                    .iter()
+                    .find(|c| c.key == "A")
+                    .is_some_and(|a| self.plan.lines.len() < a.plan.lines.len())
+        };
         match self.key.as_str() {
             "A" => "Tối ưu vải",
-            "B" => "Ít sơ đồ",
+            "B" if fewer() => "Ít sơ đồ",
+            "B" => "Phương án khác",
             "C" if self.reference => "Trừ lùi",
             "C" => "Phương án khác",
             _ => unreachable!(),

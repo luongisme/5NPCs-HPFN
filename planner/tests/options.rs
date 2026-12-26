@@ -251,6 +251,28 @@ fn above_half_percent_uses_half_sets() {
     assert_eq!(p.c.unwrap().same_as, None);
 }
 #[test]
+fn fewer_markers_may_cost_up_to_three_percent() {
+    let limits = Limits {
+        max_sets: Some(2),
+        ..Default::default()
+    };
+    let library = |pair| {
+        [
+            layout([1, 0], 100.),
+            layout([0, 1], 100.),
+            layout([2, 0], 200.1),
+            layout([1, 1], pair),
+        ]
+    };
+    let p = choices(&library(205.9), limits);
+    let b = p.b.unwrap();
+    assert_eq!(p.a.plan.lines.len(), 2);
+    assert_eq!(b.plan.lines.len(), 1);
+    assert_eq!(b.fabric, 205.9 * 8.);
+    let p = choices(&library(206.1), limits);
+    assert_eq!(p.b.unwrap().plan.lines.len(), 2);
+}
+#[test]
 fn half_sets_and_missing_chain() {
     let lib = [
         layout([1, 0], 100.),
