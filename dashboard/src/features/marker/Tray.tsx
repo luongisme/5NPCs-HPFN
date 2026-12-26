@@ -1,29 +1,33 @@
-import type { RefObject } from "react"
+import { useMemo, type RefObject } from "react"
 import { Button } from "./ui"
 import { bounds } from "./geometry"
 import { sizes, type Size } from "../../lib/plan"
-import { pieceList, pieceNames, pieces } from "../../demo/order228"
+import { orderOf, pieces } from "../../demo/orders"
 import { sizeColors } from "./colors"
 import { outline } from "./FabricPiece"
 import { dragPieces, over, track, type Surfaces } from "./pointer"
 import { activeMarker, fillTray, getState, isBusy, placeOne, pullFromTray, useEditor } from "./store"
 
-const samples = pieceNames.map(name => {
-  const { points } = pieceList.find(p => p.name === name && p.size === "M")!, box = bounds(points)
-  const w = box.right - box.left, h = box.bottom - box.top, scale = Math.max(w / 92, h / 30)
-  return { name, scale, path: outline(points), viewBox: `${box.left - (96 * scale - w) / 2} ${box.top - (32 * scale - h) / 2} ${96 * scale} ${32 * scale}` }
-})
+/** Hình cỡ M của từng loại chi tiết, thu vừa ô 96×32. */
+function samplesOf(code: string) {
+  const { pieceNames, pieceList } = orderOf(code)
+  return pieceNames.map(name => {
+    const { points } = pieceList.find(p => p.name === name && p.size === "M")!, box = bounds(points)
+    const w = box.right - box.left, h = box.bottom - box.top, scale = Math.max(w / 92, h / 30)
+    return { name, scale, path: outline(points), viewBox: `${box.left - (96 * scale - w) / 2} ${box.top - (32 * scale - h) / 2} ${96 * scale} ${32 * scale}` }
+  })
+}
 
 /** Khay chi tiết: mỗi ô cỡ ghi đã đặt / cần đặt. Bấm để đặt vào chỗ trống, hoặc kéo xuống vải. */
 export function Tray({ surfaces }: { surfaces: Surfaces }) {
-  const { items, job } = useEditor(activeMarker), selection = useEditor(s => s.selection), busy = useEditor(isBusy)
+  const { code, items, job } = useEditor(activeMarker), selection = useEditor(s => s.selection), busy = useEditor(isBusy)
   const count = new Map<string, { placed: number; total: number; selected: boolean }>()
   for (const item of items) {
     const { name, size } = pieces.get(item.piece)!, key = `${name}|${size}`
     const c = count.get(key) ?? { placed: 0, total: 0, selected: false }
     count.set(key, { placed: c.placed + Number(item.placed), total: c.total + 1, selected: c.selected || selection.has(item.id) })
   }
-  const left = items.filter(i => !i.placed).length
+  const left = items.filter(i => !i.placed).length, samples = useMemo(() => samplesOf(code), [code])
 
   function press(e: React.PointerEvent, name: string, size: Size) {
     if (e.button || isBusy(getState())) return

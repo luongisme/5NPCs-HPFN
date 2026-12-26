@@ -3,7 +3,7 @@ import { Lock, LockOpen, Inbox } from "lucide-react"
 import { Button, Choices, Notice, NumberField, Row, Tabs } from "./ui"
 import { cm, num } from "./format"
 import { isValid, shapeOf, type Direction, type Problems, type Settings } from "./layout"
-import { pieces } from "../../demo/order228"
+import { pieces } from "../../demo/orders"
 import { activeMarker, changeSettings, run, setState, useEditor } from "./store"
 
 const tabs = [["piece", "Chi tiết"], ["fabric", "Vải"], ["run", "Tối ưu"]] as const

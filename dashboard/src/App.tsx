@@ -25,9 +25,11 @@ function parseHash(): { page: Page; planId: string | null } {
       return { page: "xep", planId: raw.slice(4) };
     }
   }
-  if (raw === "lich-su" || raw === "ket-qua" || raw === "don-hang" || raw === "xep" || raw === "giac") {
+  if (raw === "lich-su" || raw === "ket-qua" || raw === "don-hang" || raw === "xep") {
     return { page: raw, planId: null };
   }
+  // The marker page reads the rest of its own hash, such as #giac/danh-sach.
+  if (raw.split("/")[0] === "giac") return { page: "giac", planId: null };
   return { page: "xep", planId: null };
 }
 

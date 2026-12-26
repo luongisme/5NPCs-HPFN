@@ -1,7 +1,7 @@
 import type { ReactNode } from "react"
 import { cm, meters, num, percent } from "./format"
 import { efficiencyOf, lengthOf, problemCount, setsPerPly, usableWidth, type Problems } from "./layout"
-import { pieces } from "../../demo/order228"
+import { pieces } from "../../demo/orders"
 import { activeMarker, tablesOf, useEditor } from "./store"
 
 export function Kpis({ problems }: { problems: Problems }) {

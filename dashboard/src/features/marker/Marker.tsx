@@ -4,7 +4,7 @@ import { Button, Dialog } from "./ui"
 import { percent } from "./format"
 import { findProblems } from "./layout"
 import { sizes } from "../../lib/plan"
-import { pieces } from "../../demo/order228"
+import { pieces } from "../../demo/orders"
 import { sizeColors } from "./colors"
 import { Fabric } from "./Fabric"
 import { Inspector } from "./Inspector"
@@ -76,7 +76,7 @@ function Progress() {
       <div className="h-full bg-accent" style={{ width: `${job.time / job.limit * 100}%` }} />
     </div>
     {best && <span>Tốt nhất {percent(best)}</span>}
-    <Button onClick={stopJob}><Square className="size-3.5 fill-current" aria-hidden="true" />Dừng, giữ kết quả</Button>
+    <Button onClick={() => stopJob()}><Square className="size-3.5 fill-current" aria-hidden="true" />Dừng, giữ kết quả</Button>
   </div>
 }
 

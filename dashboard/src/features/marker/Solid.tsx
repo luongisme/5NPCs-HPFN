@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { lengthOf, usableWidth } from "./layout"
-import { pieces } from "../../demo/order228"
+import { pieces } from "../../demo/orders"
 import { track } from "./pointer"
 import { createScene, type Scene } from "./scene"
 import { activeMarker, tablesOf, useEditor } from "./store"

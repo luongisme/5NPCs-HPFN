@@ -1,12 +1,13 @@
 import { beforeEach, expect, test } from "vitest"
-import { ordered, pieces, recorded } from "../../demo/order228"
+import { orderOf, pieces } from "../../demo/orders"
 import { findProblems, isValid, lengthOf, pliesLimit } from "./layout"
 import {
-  activeMarker, changeSettings, choosePlan, dragBy, drop, firstState, getState, nest, planMetrics, redo, run, select,
-  setState, startDrag, tablesOf, tick, undo,
+  activeMarker, addMarker, changeSettings, choosePlan, dragBy, drop, firstState, getState, nest, planMetrics, redo, reopen,
+  review, run, runQueue, saveHand, select, setState, startDrag, statusOf, stopJob, tablesOf, tick, undo,
 } from "./store"
 
 const marker = () => activeMarker(getState())
+const statuses = () => getState().markers.map(statusOf)
 const length = () => lengthOf(pieces, marker().items)
 beforeEach(() => setState(firstState()))
 
@@ -18,13 +19,13 @@ test("mọi sơ đồ ghi sẵn đều hợp lệ và đủ chi tiết", () => {
 })
 
 test("hai phương án cắt đúng số lượng đặt, mỗi bàn không quá 80 lớp", () => {
-  const { markers } = getState()
+  const { markers } = getState(), { ordered, recorded, cutting } = orderOf("228")
   for (const plan of ["A", "B"] as const) {
     for (const size of ["S", "M", "L", "XL"] as const) {
-      expect(recorded.plans[plan].reduce((sum, [i, plies]) => sum + recorded.markers[i].ratio[size] * plies, 0)).toBe(ordered[size])
+      expect(cutting!.plans[plan].reduce((sum, [i, plies]) => sum + recorded[i].ratio[size] * plies, 0)).toBe(ordered[size])
     }
   }
-  const [a, b] = (["A", "B"] as const).map(plan => planMetrics(markers, plan, markers[0].settings))
+  const [a, b] = (["A", "B"] as const).map(plan => planMetrics(markers, "228", plan, markers[0].settings))
   expect(a).toMatchObject({ sheets: 6, tables: 8, sets: 810 })
   expect(b).toMatchObject({ sheets: 3, tables: 5, sets: 810 })
   expect(a.fabric).toBeCloseTo(705.7, 1)
@@ -84,4 +85,68 @@ test("đổi cài đặt vải thì nhắc giác lại, đổi mục tiêu thì 
   changeSettings({ direction: 2 })
   expect(marker().stale).toBe(true)
   expect(isValid(findProblems(pieces, marker().items, marker().settings))).toBe(false)
+})
+
+test("đơn V3207-BLUE đủ số lượng đặt, đổi phương án của 228 không đụng tới nó", () => {
+  const mine = () => getState().markers.filter(m => m.code === "V3207-BLUE"), { ordered } = orderOf("V3207-BLUE")
+  for (const size of ["S", "M", "L", "XL"] as const) {
+    expect(mine().reduce((sum, m) => sum + m.ratio[size] * m.plies, 0)).toBe(ordered[size])
+  }
+  choosePlan("B")
+  expect(mine().map(m => m.plies)).toEqual([100, 40])
+})
+
+test("hàng chờ chạy lần lượt từng sơ đồ, dừng thì tới sơ đồ kế", () => {
+  expect(statuses().slice(3, 6)).toEqual(["queued", "queued", "queued"])
+  runQueue()
+  expect(statuses().slice(3, 6)).toEqual(["running", "queued", "queued"])
+  tick(100)
+  expect(statuses().slice(3, 6)).toEqual(["done", "running", "queued"])
+  tick(20)
+  stopJob("m5")
+  expect(getState().markers[4].runs.at(-1)).toMatchObject({ kind: "auto", seconds: 20 })
+  expect(statuses().slice(3, 6)).toEqual(["done", "done", "running"])
+  expect(marker().id).toBe("m1")
+})
+
+test("sửa sơ đồ đang chờ chạy thì nó rời hàng chờ", () => {
+  setState({ id: "m5" })
+  select([marker().items[0].id])
+  run("turn")
+  expect(marker()).toMatchObject({ queued: false, dirty: true })
+})
+
+test("gửi duyệt, duyệt, rồi lưu bản khác thì phải duyệt lại", () => {
+  expect(statusOf(marker())).toBe("done")
+  review(false)
+  expect(statusOf(marker())).toBe("review")
+  review(true)
+  expect(statusOf(marker())).toBe("approved")
+  run("compact")
+  saveHand()
+  expect(statusOf(marker())).toBe("done")
+  undo()
+  reopen()
+  expect(statusOf(marker())).toBe("done")
+})
+
+test("không duyệt bản chưa lưu hoặc đã đổi cài đặt vải", () => {
+  select([marker().items[0].id])
+  run("tray")
+  review(true)
+  expect(marker().review).toBeNull()
+  undo()
+  changeSettings({ gap: 2 })
+  review(true)
+  expect(marker().review).toBeNull()
+})
+
+test("sơ đồ tự tạo bắt đầu trống và giác tạm được", async () => {
+  const id = addMarker("V3207-BLUE", { S: 0, M: 1, L: 0, XL: 0 }, 10)
+  setState({ id })
+  expect(marker()).toMatchObject({ code: "V3207-BLUE", name: "SD-03", plies: 10 })
+  expect(statusOf(marker())).toBe("new")
+  await nest()
+  expect(marker().runs[0]).toMatchObject({ kind: "auto", placed: 18 })
+  expect(isValid(findProblems(pieces, marker().items, marker().settings))).toBe(true)
 })

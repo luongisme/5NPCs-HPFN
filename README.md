@@ -2,7 +2,7 @@
 
 Website cho bài chung kết IT Hackathon 2026: nhập đơn hàng theo cỡ, so sánh các phương án cắt, xem sơ đồ giác. Repo này chỉ chứa giao diện. Lõi HPFN nằm ở repo `con-meo-xep-quan`.
 
-Có 5 trang. Xếp sơ đồ, Lịch sử, Kết quả đo, Đơn hàng & tiền vải chạy với `hpfn-web`. Giác sơ đồ (2D, 3D, phương án cắt) đang chạy bằng số liệu ghi sẵn của đơn 228.
+Có 5 trang. Xếp sơ đồ, Lịch sử, Kết quả đo, Đơn hàng & tiền vải chạy với `hpfn-web`. Giác sơ đồ (danh sách sơ đồ, 2D, 3D, phương án cắt) đang chạy bằng số liệu ghi sẵn của đơn 228 và V3207-BLUE.
 
 ## Chạy
 
@@ -22,7 +22,7 @@ Mở http://localhost:5173. `.\check.ps1` chạy test, kiểm kiểu và dựng 
 |---|---|
 | `dashboard/` | Mã nguồn website (React, Vite, TypeScript, Tailwind) |
 | `dashboard/src/features/` | Mỗi trang một thư mục: `nest`, `marker`, `history`, `measured`, `cost` |
-| `dashboard/src/demo/` | Các lần giác thật của đơn 228, ghi lại để trang Giác sơ đồ phát lại |
+| `dashboard/src/demo/` | Đơn mẫu và các sơ đồ thật đã ghi lại cho trang Giác sơ đồ |
 | `dashboard/src/components/` | Thành phần dùng chung |
 | `dashboard/src/lib/` | Kiểu dữ liệu, tính toán, định dạng số, kèm test |
 | `dashboard/src/styles/tokens.css` | Màu, chữ và kiểu nền, có giao diện sáng và tối |
@@ -44,12 +44,21 @@ Máy chủ không lưu lịch sử của lệnh `/nest`, nên các lần chạy 
 
 ## Trang Giác sơ đồ
 
-Mã nằm trọn trong `dashboard/src/features/marker/`: `store.ts` giữ trạng thái và mọi thao tác sửa, `Fabric.tsx` vẽ 2D, `scene.ts` vẽ 3D bằng WebGL2, `layout.ts` và `geometry.ts` kiểm tra chồng lấn, khổ và chiều vải. Độ dài tính bằng mm, vị trí mảnh dùng cùng quy ước `angle`, `tx`, `ty` với API.
+Mã nằm trọn trong `dashboard/src/features/marker/`: `store.ts` giữ trạng thái và mọi thao tác sửa, `Fabric.tsx` vẽ 2D, `scene.ts` vẽ 3D bằng WebGL2, `layout.ts` và `geometry.ts` kiểm tra chồng lấn, khổ và chiều vải. `MarkerList.tsx` là danh sách sơ đồ gom theo mã hàng. Độ dài tính bằng mm, vị trí mảnh dùng cùng quy ước `angle`, `tx`, `ty` với API.
 
-Trang này chưa gọi máy chủ. Nút Giác tự động phát lại bản ghi trong `dashboard/src/demo/228-runs.json`; đổi khổ vải, khoảng cách hoặc chiều vải thì xếp tạm vào chỗ trống. Khi nối máy chủ, thay chỗ dùng `recorded` trong `store.ts`.
+| Địa chỉ | Mở |
+|---|---|
+| `#giac` | Sơ đồ đang làm |
+| `#giac/danh-sach` | Danh sách sơ đồ |
+| `#giac/m2` | Một sơ đồ |
+| `#giac/m2/ca-ma` | Cả mã hàng của sơ đồ đó, có hàng tab để chuyển qua lại |
+
+Trang này chưa gọi máy chủ, nên tải lại trang là về trạng thái mẫu. Dữ liệu mẫu nằm ở `dashboard/src/demo/orders.ts`: đơn 228 có bản ghi các lần giác (`228-runs.json`) để nút Giác tự động phát lại, V3207-BLUE chỉ có hai sơ đồ đã giác xong. Sơ đồ không có bản ghi, hoặc đã đổi khổ vải, khoảng cách, chiều vải thì xếp tạm vào chỗ trống. Khi nối máy chủ, thay chỗ dùng `recorded` trong `store.ts`.
+
+Mỗi lần duyệt gắn với một lần chạy: lưu bản chỉnh tay hoặc giác lại thì sơ đồ về "Đã giác" và phải duyệt lại.
 
 ## Nghiệm thu
 
 Chạy `hpfn-web` ở cổng 8090, rồi trong `dashboard` chạy `npm run e2e`. Playwright dùng Chrome có sẵn trên máy và kiểm lại file JSON xuất ra theo đề: đủ số lượng từng cỡ, đủ mảnh, không biến dạng, đúng chiều, nằm trong khổ. Bài này chưa tự kiểm chồng lấn; phần đó dựa vào máy chủ. `check.ps1` không chạy các bài này.
 
-File `228.json` lấy từ [bộ đề của BTC](https://github.com/miqua2308/dataset-FinalHackathon).
+File `228.json` lấy từ [bộ đề của BTC](https://github.com/miqua2308/dataset-FinalHackathon). `dashboard/src/demo/V3207-BLUE.json` được dựng lại từ một kết quả mẫu của đội, không phải file gốc của đề.

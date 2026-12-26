@@ -5,8 +5,8 @@ import {
   defaults, efficiencyOf, emptyItems, findProblems, findSpot, isValid, lengthOf, nextId, shapeOf, slideDistance,
   turn, usableWidth, type Item, type Settings,
 } from "./layout"
-import { type Point, type Ratio, type Size, sizes } from "../../lib/plan"
-import { ordered, pieceList, pieces, recorded, recordedWidth, type RecordedPlacement } from "../../demo/order228"
+import type { Point, Ratio, Size } from "../../lib/plan"
+import { orderOf, orders, pieces, type RecordedPlacement } from "../../demo/orders"
 
 export type Curve = [seconds: number, efficiency: number][]
 export type Run = {
@@ -27,9 +27,12 @@ export type Snapshot = { items: Item[]; run: number | null; dirty: boolean }
 export type Job = { time: number; speed: number; limit: number; frame: number; curve: Curve; before: Snapshot }
 export type Marker = Snapshot & {
   id: string
+  /** Mã hàng, và tên sơ đồ trong mã đó. */
+  code: string
   name: string
-  /** Vị trí trong bộ đã ghi sẵn. */
-  recording: number
+  team: string
+  /** Vị trí trong bộ đã ghi sẵn của mã hàng, null là sơ đồ tự tạo. */
+  recording: number | null
   ratio: Ratio
   plies: number
   settings: Settings
@@ -39,7 +42,14 @@ export type Marker = Snapshot & {
   undo: Snapshot[]
   redo: Snapshot[]
   job: Job | null
+  /** Đang tìm chỗ trống cho các chi tiết còn trong khay. */
+  filling: boolean
+  /** Đang chờ tới lượt giác. */
+  queued: boolean
+  /** Lần chạy đã gửi duyệt hoặc đã duyệt. Chọn lần chạy khác thì phải duyệt lại. */
+  review: { run: number; approved: boolean } | null
 }
+export type Status = "new" | "queued" | "running" | "done" | "review" | "approved"
 export type Tool = "select" | "ruler"
 export type Command = "butt" | "turn" | "group" | "lock" | "tray" | "compact"
 export type State = {
@@ -58,15 +68,17 @@ export type State = {
   grain: boolean
   /** Bước nhích bằng phím mũi tên, mm. */
   nudge: number
-  filling: boolean
   toast: string | null
+  /** Bộ lọc và các mã đang mở ra trong danh sách, giữ lại khi mở một sơ đồ rồi quay về. */
+  list: { query: string; status: Status | null; open: ReadonlySet<string> }
 }
 
 const pick = ({ items, run, dirty }: Marker): Snapshot => ({ items, run, dirty })
 const historyLimit = 80
 
 /* ---------- lần chạy ---------- */
-function placeRecorded(items: Item[], placements: RecordedPlacement[]): Item[] {
+function placeRecorded(code: string, items: Item[], placements: RecordedPlacement[]): Item[] {
+  const { pieceList } = orderOf(code)
   const waiting = Map.groupBy(placements, ([piece]) => pieceList[piece].key)
   return items.map(item => {
     const spot = waiting.get(item.piece)?.shift()
@@ -85,24 +97,41 @@ function addRun(marker: Marker, kind: Run["kind"], seconds: number, items: Item[
 export const runName = ({ kind, number }: Run) =>
   kind === "plan" ? "Bản phương án" : kind === "hand" ? `Chỉnh tay ${number}` : `Lần ${number}`
 
+const sameCode = (markers: Marker[], code: string) => markers.filter(m => m.code === code)
+
+function newMarker(markers: Marker[], code: string, ratio: Ratio, plies: number): Marker {
+  const { pieces, width } = orderOf(code), mates = sameCode(markers, code)
+  return {
+    id: `m${markers.length + 1}`, code, name: `SD-${String(mates.length + 1).padStart(2, "0")}`, team: mates[0]?.team ?? "Tổ sơ đồ 1",
+    recording: null, ratio, plies, settings: { ...defaults, width, goal: markers.length ? 84 : defaults.goal },
+    items: emptyItems(pieces, ratio), run: null, dirty: false, runs: [], stale: false, undo: [], redo: [],
+    job: null, filling: false, queued: false, review: null,
+  }
+}
+
 function firstMarkers(): Marker[] {
-  return recorded.markers.map(({ ratio, draft, planned }, i) => {
-    const items = emptyItems(pieces, ratio)
-    const empty: Marker = {
-      id: `m${i + 1}`, name: `SD-0${i + 1}`, recording: i, ratio, items, run: null, dirty: false, stale: false,
-      plies: recorded.plans.A.find(([marker]) => marker === i)?.[1] ?? 0,
-      settings: { ...defaults, width: recordedWidth, goal: i ? 84 : defaults.goal },
-      runs: [], undo: [], redo: [], job: null,
-    }
-    const tried = draft ? addRun(empty, "auto", 15, placeRecorded(items, draft)) : empty
-    return addRun(tried, "plan", 0, placeRecorded(items, planned))
+  const markers: Marker[] = []
+  for (const { code, recorded, cutting } of orders) recorded.forEach(({ ratio, plies = 0, draft, planned }, recording) => {
+    const planPlies = cutting?.plans.A.find(([marker]) => marker === recording)?.[1]
+    const empty = { ...newMarker(markers, code, ratio, planPlies ?? plies), recording }
+    const tried = draft ? addRun(empty, "auto", 15, placeRecorded(code, empty.items, draft)) : empty
+    markers.push(addRun(tried, "plan", 0, placeRecorded(code, empty.items, planned)))
   })
+  // Trạng thái mẫu để danh sách có đủ các bước từ chờ chạy tới đã duyệt.
+  const sample: Record<string, (m: Marker) => Partial<Marker>> = {
+    m2: m => ({ review: { run: m.run!, approved: false } }),
+    m4: () => ({ queued: true, team: "Tổ sơ đồ 2" }), m5: () => ({ queued: true, team: "Tổ sơ đồ 2" }), m6: () => ({ queued: true, team: "Tổ sơ đồ 2" }),
+    m7: m => ({ review: { run: m.run!, approved: true } }),
+    m8: m => ({ review: { run: m.run!, approved: false } }),
+  }
+  return markers.map(m => ({ ...m, ...sample[m.id]?.(m) }))
 }
 
 /* ---------- kho trạng thái ---------- */
 export const firstState = (): State => ({
   markers: firstMarkers(), id: "m1", selection: new Set(), tool: "select", solid: false, tab: "piece", solidTab: "layers",
-  plan: "A", table: 0, layers: null, highlight: null, grain: true, nudge: 10, filling: false, toast: null,
+  plan: "A", table: 0, layers: null, highlight: null, grain: true, nudge: 10, toast: null,
+  list: { query: "", status: null, open: new Set() },
 })
 let state = firstState()
 const listeners = new Set<() => void>()
@@ -117,7 +146,8 @@ export const useEditor = <T,>(select: (state: State) => T) => useSyncExternalSto
 
 export const activeMarker = (s: State) => s.markers.find(m => m.id === s.id)!
 const active = () => activeMarker(state)
-export const isBusy = (s: State) => s.filling || !!activeMarker(s).job
+export const isRunning = (m: Marker) => m.filling || !!m.job
+export const isBusy = (s: State) => isRunning(activeMarker(s))
 
 function patch(change: (marker: Marker) => Marker, id = state.id, rest: Partial<State> = {}) {
   setState({ ...rest, markers: state.markers.map(m => m.id === id ? change(m) : m) })
@@ -135,9 +165,9 @@ const limitText = (s: Settings) => `${num(s.maxLength / 1000, s.maxLength % 1000
 const remember = (marker: Marker, before = pick(marker)): Marker =>
   ({ ...marker, undo: [...marker.undo, before].slice(-historyLimit), redo: [] })
 
-/** Ghi một bước sửa. `before` là trạng thái trước khi kéo, vì lúc kéo chi tiết đã dời rồi. */
+/** Ghi một bước sửa; sơ đồ đang chờ chạy thì thôi chờ, để lần giác không đè lên bản sửa tay. `before` là trạng thái trước khi kéo, vì lúc kéo chi tiết đã dời rồi. */
 function commit(items: Item[], rest: Partial<State> = {}, before?: Snapshot) {
-  patch(m => ({ ...remember(m, before), items, dirty: true }), state.id, rest)
+  patch(m => ({ ...remember(m, before), items, dirty: true, queued: false }), state.id, rest)
 }
 function travel(from: "undo" | "redo", to: "undo" | "redo") {
   const last = active()[from].at(-1)
@@ -155,24 +185,25 @@ export const showSolid = (solid: boolean) => setState({ solid, tool: "select" })
 
 /** Chọn phương án: cùng một sơ đồ có số lớp khác nhau giữa hai phương án. */
 export function choosePlan(plan: PlanKey) {
-  const plies = new Map(recorded.plans[plan])
-  const markers = state.markers.map(m => ({ ...m, plies: plies.get(m.recording) ?? m.plies }))
+  const { code, recording } = active(), plies = new Map<number | null, number>(orderOf(code).cutting?.plans[plan])
+  const markers = state.markers.map(m => m.code === code ? { ...m, plies: plies.get(m.recording) ?? m.plies } : m)
   setState({ plan, markers, table: 0, layers: null })
-  if (!plies.has(active().recording)) openMarker(markers[0].id)
+  if (!plies.has(recording)) openMarker(sameCode(markers, code)[0].id)
 }
 
-/** Các sơ đồ của một phương án; mỗi sơ đồ lấy bản ngắn nhất đã có. */
-export function planSheets(markers: Marker[], plan: PlanKey) {
-  return recorded.plans[plan].map(([recording, plies]) => {
-    const marker = markers.find(m => m.recording === recording)!
-    const lengths = marker.runs.filter(r => r.placed === r.items.length && r.width === recordedWidth).map(r => r.length)
+/** Các sơ đồ trong một phương án của mã hàng; mỗi sơ đồ lấy bản ngắn nhất đã có. */
+export function planSheets(markers: Marker[], code: string, plan: PlanKey) {
+  const { cutting, width } = orderOf(code)
+  return (cutting?.plans[plan] ?? []).map(([recording, plies]) => {
+    const marker = markers.find(m => m.code === code && m.recording === recording)!
+    const lengths = marker.runs.filter(r => r.placed === r.items.length && r.width === width).map(r => r.length)
     return { marker: marker.id, ratio: marker.ratio, plies, length: Math.min(...lengths) }
   })
 }
-export function planMetrics(markers: Marker[], plan: PlanKey, { maxPlies, endLoss }: Settings) {
-  return measure(planSheets(markers, plan), pieces, recordedWidth, maxPlies, endLoss)
+export function planMetrics(markers: Marker[], code: string, plan: PlanKey, { maxPlies, endLoss }: Settings) {
+  const { pieces, width } = orderOf(code)
+  return measure(planSheets(markers, code, plan), pieces, width, maxPlies, endLoss)
 }
-export const orderTotal = sizes.reduce((sum, size) => sum + ordered[size], 0)
 export const tablesOf = (m: Marker) => splitPlies(m.plies, m.settings.maxPlies)
 
 /* ---------- chọn ---------- */
@@ -205,7 +236,7 @@ const roomRight = (moving: Item[]) =>
 
 export function dragBy({ moving, room }: Drag, dx: number, dy: number) {
   const items = replace(moving.map(i => ({ ...i, tx: i.tx + Math.min(dx, room), ty: i.ty + dy })))
-  patch(m => ({ ...m, items }))
+  patch(m => ({ ...m, items, queued: false }))
 }
 export function dropInTray({ before, moving }: Drag) {
   commit(replace(moving.map(i => ({ ...i, placed: false, group: 0 }))), { selection: new Set() }, before)
@@ -267,9 +298,9 @@ async function fill(id: string) {
 export async function fillTray() {
   if (isBusy(state) || active().items.every(i => i.placed)) return
   const { id } = state
-  patch(m => ({ ...remember(m), dirty: true }), id, { filling: true })
+  patch(m => ({ ...remember(m), dirty: true, queued: false, filling: true }), id)
   await fill(id)
-  setState({ filling: false })
+  patch(m => ({ ...m, filling: false }), id)
 }
 
 /* ---------- công cụ ---------- */
@@ -353,42 +384,83 @@ export function saveHand() {
   toast(`Đã lưu ${runName(active().runs.at(-1)!).toLowerCase()}.`)
 }
 
+/* ---------- duyệt ---------- */
+export function statusOf(m: Marker): Status {
+  if (isRunning(m)) return "running"
+  if (m.queued) return "queued"
+  if (m.run === null) return "new"
+  if (m.review?.run === m.run && !m.stale) return m.review.approved ? "approved" : "review"
+  return "done"
+}
+/** Gửi duyệt hoặc duyệt lần chạy đang xem. Chỉ nhận sơ đồ đã lưu, hợp lệ và đủ chi tiết. */
+export function review(approved: boolean) {
+  const { run, dirty, stale, items, settings, name, code } = active()
+  if (isBusy(state) || run === null) return
+  if (dirty) return toast("Lưu bản chỉnh tay trước khi duyệt.")
+  if (stale) return toast("Cài đặt vải đã đổi. Giác lại trước khi duyệt.")
+  if (items.some(i => !i.placed) || !isValid(findProblems(pieces, items, settings))) return toast("Sơ đồ chưa đủ chi tiết hoặc chưa hợp lệ.")
+  patch(m => ({ ...m, review: { run, approved } }))
+  toast(approved ? `Đã duyệt ${name} của mã ${code}.` : `Đã gửi duyệt ${name} của mã ${code}.`)
+}
+export const reopen = () => patch(m => ({ ...m, review: null }))
+
+/* ---------- danh sách ---------- */
+/** Thêm một sơ đồ trống vào mã hàng, trả về id của nó. */
+export function addMarker(code: string, ratio: Ratio, plies: number) {
+  const marker = newMarker(state.markers, code, ratio, plies)
+  setState({ markers: [...state.markers, marker], list: { ...state.list, open: new Set([...state.list.open, code]) } })
+  return marker.id
+}
+
+/* ---------- giác tự động ---------- */
 /** Bộ ghi sẵn chỉ đúng với khổ, khoảng cách và chiều vải lúc ghi. */
-const canReplay = ({ settings }: Marker) =>
-  usableWidth(settings) === recordedWidth && !settings.gap && settings.direction === 0
+const framesOf = ({ code, recording, settings }: Marker) => {
+  const { recorded, width } = orderOf(code)
+  if (recording === null || usableWidth(settings) !== width || settings.gap || settings.direction) return
+  return recorded[recording].frames
+}
 
 let timer: ReturnType<typeof setInterval> | undefined
-/** Giác tự động. Bản mẫu phát lại lần giác đã ghi; cài đặt khác lúc ghi thì xếp tạm vào chỗ trống. */
-export async function nest() {
-  if (isBusy(state)) return
-  const { id } = state, marker = active(), { settings } = marker
-  if (canReplay(marker)) {
+/** Giác tự động. Bản mẫu phát lại lần giác đã ghi; không có bản ghi thì xếp tạm vào chỗ trống. */
+export async function nest(id = state.id, pace?: number) {
+  const marker = state.markers.find(m => m.id === id)!, { settings } = marker
+  if (isRunning(marker)) return
+  const rest: Partial<State> = id === state.id ? { selection: new Set() } : {}
+  if (framesOf(marker)) {
     if (marker.items.some(i => i.locked)) toast("Bản mẫu phát lại kết quả ghi sẵn nên chưa giữ các chi tiết đã khóa.")
     const limit = settings.quick ? Math.min(5, settings.maxSeconds) : settings.maxSeconds
-    const speed = settings.quick ? 1 : Math.max(1, settings.maxSeconds / 12)
-    patch(m => ({ ...remember(m), job: { time: 0, speed, limit, frame: -1, curve: [], before: pick(m) } }), id, { selection: new Set() })
+    const speed = pace ?? (settings.quick ? 1 : Math.max(1, settings.maxSeconds / 12))
+    patch(m => ({ ...remember(m), queued: false, job: { time: 0, speed, limit, frame: -1, curve: [], before: pick(m) } }), id, rest)
     if (!timer) timer = setInterval(() => tick(0.08), 80)
     return
   }
-  toast("Chưa có lần giác ghi sẵn cho cài đặt này. Bản mẫu xếp tạm vào chỗ trống, hiệu suất sẽ thấp hơn lõi thật.")
+  toast("Chưa có lần giác ghi sẵn cho sơ đồ hoặc cài đặt này. Bản mẫu xếp tạm vào chỗ trống, hiệu suất sẽ thấp hơn lõi thật.")
   const started = Date.now()
-  patch(m => ({ ...remember(m), items: emptyItems(pieces, m.ratio) }), id, { filling: true, selection: new Set() })
+  patch(m => ({ ...remember(m), items: emptyItems(orderOf(m.code).pieces, m.ratio), queued: false, filling: true }), id, rest)
   await fill(id)
-  patch(m => addRun(m, "auto", Math.max(1, Math.round((Date.now() - started) / 1000)), m.items), id, { filling: false })
+  patch(m => addRun({ ...m, filling: false }, "auto", Math.max(1, Math.round((Date.now() - started) / 1000)), m.items), id)
+  runQueue()
+}
+/** Khi không còn sơ đồ nào đang giác thì chạy sơ đồ chờ đầu tiên, đúng tốc độ lúc ghi. */
+export function runQueue() {
+  const next = state.markers.find(m => m.queued)
+  if (next && !state.markers.some(isRunning)) nest(next.id, 1)
 }
 
 /** Tiến mọi lần phát lại thêm `seconds` giây thật. */
 export function tick(seconds: number) {
-  for (const { id, job } of state.markers) if (job) patch(m => advance(m, seconds), id)
+  const running = state.markers.filter(m => m.job)
+  for (const { id } of running) patch(m => advance(m, seconds), id)
+  if (state.markers.filter(m => m.job).length < running.length) runQueue()
   if (!state.markers.some(m => m.job)) { clearInterval(timer); timer = undefined }
 }
 function advance(marker: Marker, seconds: number): Marker {
-  const { settings, recording } = marker, { frames } = recorded.markers[recording]
+  const { settings, code } = marker, { frames } = orderOf(code).recorded[marker.recording!]
   const job = { ...marker.job!, time: Math.min(marker.job!.limit, marker.job!.time + seconds * marker.job!.speed) }
   let { items } = marker
-  while (job.frame + 1 < frames.length && frames[job.frame + 1].at <= job.time) {
+  while (frames && job.frame + 1 < frames.length && frames[job.frame + 1].at <= job.time) {
     const { at, placements } = frames[++job.frame]
-    items = placeRecorded(items, placements)
+    items = placeRecorded(code, items, placements)
     job.curve = [...job.curve, [at, efficiencyOf(pieces, items, lengthOf(pieces, items), usableWidth(settings))]]
   }
   const next = { ...marker, items, job }
@@ -400,4 +472,8 @@ function finish(marker: Marker): Marker {
   if (job.frame < 0) return { ...idle, ...job.before, undo: marker.undo.slice(0, -1) }
   return addRun(idle, "auto", Math.max(1, Math.round(job.time)), marker.items, job.curve)
 }
-export const stopJob = () => { if (active().job) patch(finish) }
+export function stopJob(id = state.id) {
+  if (!state.markers.find(m => m.id === id)?.job) return
+  patch(finish, id)
+  runQueue()
+}

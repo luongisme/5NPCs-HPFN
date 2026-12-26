@@ -1,23 +1,25 @@
-import { useState, type ReactNode } from "react"
+import { useMemo, useState, type ReactNode } from "react"
 import { Button, Dialog, Row } from "./ui"
 import { planNames, sizeAreas, splitPlies, type Metrics, type PlanKey } from "./cutplan"
 import { num, percent, ratioText } from "./format"
-import { usableWidth, type Settings } from "./layout"
+import { setsPerPly, usableWidth, type Settings } from "./layout"
 import { sizes } from "../../lib/plan"
-import { pieces, recorded, recordedWidth } from "../../demo/order228"
+import { orderOf } from "../../demo/orders"
 import { sizeColors } from "./colors"
-import { activeMarker, choosePlan, openMarker, orderTotal, planMetrics, planSheets, useEditor } from "./store"
+import { activeMarker, choosePlan, openMarker, planMetrics, planSheets, useEditor } from "./store"
 
 const keys = Object.keys(planNames) as PlanKey[]
 
 /** Hai phương án cắt cho cả đơn; bấm một bàn trải để mở sơ đồ của bàn đó. */
 export function CutPlans() {
-  const { settings } = useEditor(activeMarker), markers = useEditor(s => s.markers), plan = useEditor(s => s.plan)
+  const { code, settings } = useEditor(activeMarker), markers = useEditor(s => s.markers), plan = useEditor(s => s.plan)
   const [details, setDetails] = useState(false)
-  if (usableWidth(settings) !== recordedWidth || settings.gap || settings.direction) {
+  const { cutting, ordered, width } = orderOf(code)
+  if (!cutting) return <p className="mt-2 text-muted">Mã hàng này chưa có phương án ghi sẵn.</p>
+  if (usableWidth(settings) !== width || settings.gap || settings.direction) {
     return <p className="mt-2 text-muted">Chưa có phương án ghi sẵn cho cài đặt vải này. Đổi lại khổ, khoảng cách và chiều vải ở chế độ 2D để xem.</p>
   }
-  const metrics = Object.fromEntries(keys.map(key => [key, planMetrics(markers, key, settings)])) as Record<PlanKey, Metrics>
+  const metrics = Object.fromEntries(keys.map(key => [key, planMetrics(markers, code, key, settings)])) as Record<PlanKey, Metrics>
   const now = metrics[plan]
   return <>
     <div className="flex flex-col gap-2 pt-0.5">
@@ -30,24 +32,23 @@ export function CutPlans() {
     <div>
       <Row label="Hiệu suất">{percent(now.efficiency)}</Row>
       <Row label="Vải thừa">{num(now.waste, 1)} m</Row>
-      <Row label="Đủ đơn">{num(now.sets)}/{num(orderTotal)} sp</Row>
-      <Row label="Thời gian xử lý">{recorded.seconds} giây</Row>
+      <Row label="Đủ đơn">{num(now.sets)}/{num(setsPerPly(ordered))} sp</Row>
+      <Row label="Thời gian xử lý">{cutting.seconds} giây</Row>
     </div>
     <div>
       <strong className="text-xs">Bàn trải, cao theo số lớp</strong>
-      <Spreads settings={settings} />
+      <Spreads code={code} settings={settings} />
     </div>
     <Button onClick={() => setDetails(true)}>Chi tiết các phương án</Button>
-    {details && <Details metrics={metrics} onClose={() => setDetails(false)} />}
+    {details && <Details code={code} metrics={metrics} onClose={() => setDetails(false)} />}
   </>
 }
 
-const areas = sizeAreas(pieces)
-
 /** Mỗi cột là một bàn: rộng theo chiều dài sơ đồ, cao theo số lớp, dải màu theo diện tích từng cỡ. */
-function Spreads({ settings }: { settings: Settings }) {
+function Spreads({ code, settings }: { code: string; settings: Settings }) {
+  const order = orderOf(code), areas = useMemo(() => sizeAreas(order.pieces), [order])
   const markers = useEditor(s => s.markers), plan = useEditor(s => s.plan), id = useEditor(s => s.id), table = useEditor(s => s.table)
-  const columns = planSheets(markers, plan).flatMap(sheet =>
+  const columns = planSheets(markers, code, plan).flatMap(sheet =>
     splitPlies(sheet.plies, settings.maxPlies).map((plies, index) => ({ ...sheet, plies, index })))
   const width = 236, height = 78, gap = 5, top = 16
   const scale = (width - 2 - gap * (columns.length - 1)) / columns.reduce((sum, c) => sum + c.length, 0)
@@ -65,7 +66,7 @@ function Spreads({ settings }: { settings: Settings }) {
         <title>{`Bàn ${n + 1}, ${plies} lớp, ${ratioText(ratio)}`}</title>
         <rect x={left} y={y} width={w} height={h} fill="var(--color-line)" />
         {sizes.map(size => {
-          const part = areas[size] * ratio[size] / recordedWidth * scale, start = band
+          const part = areas[size] * ratio[size] / order.width * scale, start = band
           band += part
           return part > 0 && <rect key={size} x={start} y={y} width={part} height={h} fill={sizeColors[size].fill} />
         })}
@@ -78,7 +79,7 @@ function Spreads({ settings }: { settings: Settings }) {
   </svg>
 }
 
-function Details({ metrics, onClose }: { metrics: Record<PlanKey, Metrics>; onClose: () => void }) {
+function Details({ code, metrics, onClose }: { code: string; metrics: Record<PlanKey, Metrics>; onClose: () => void }) {
   const markers = useEditor(s => s.markers)
   const rows: [string, (m: Metrics, key: PlanKey) => ReactNode][] = [
     ["Tổng vải, gồm đầu bàn", m => `${num(m.spread, 1)} m`],
@@ -90,9 +91,9 @@ function Details({ metrics, onClose }: { metrics: Record<PlanKey, Metrics>; onCl
     ["Số sơ đồ", m => m.sheets],
     ["Số bàn cắt", m => m.tables],
     ["Tổng số lớp", m => num(m.plies)],
-    ["Cỡ ghép và số lớp", (_, key) => planSheets(markers, key).map(s =>
+    ["Cỡ ghép và số lớp", (_, key) => planSheets(markers, code, key).map(s =>
       <div key={s.marker} className="whitespace-nowrap">{ratioText(s.ratio)}: {s.plies}</div>)],
-    ["Thời gian xử lý", () => `${recorded.seconds} giây`],
+    ["Thời gian xử lý", () => `${orderOf(code).cutting!.seconds} giây`],
   ]
   return <Dialog title="Chi tiết các phương án" onClose={onClose}>
     <div className="overflow-x-auto">

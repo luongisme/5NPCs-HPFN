@@ -2,7 +2,7 @@ import { Row, Tabs } from "./ui"
 import { cm, num } from "./format"
 import { lengthOf, setsPerPly } from "./layout"
 import { sizes } from "../../lib/plan"
-import { ordered, pieces } from "../../demo/order228"
+import { orderOf, pieces } from "../../demo/orders"
 import { sizeColors } from "./colors"
 import { CutPlans } from "./CutPlans"
 import { activeMarker, setState, tablesOf, useEditor } from "./store"
@@ -20,7 +20,7 @@ function Layers() {
   const marker = useEditor(activeMarker), table = useEditor(s => s.table), layers = useEditor(s => s.layers), highlight = useEditor(s => s.highlight)
   const tables = tablesOf(marker), full = tables[table]
   if (!full) return <p className="mt-2 text-muted">Sơ đồ này chưa có lớp vải nào trong phương án đang chọn.</p>
-  const { ratio, items, settings } = marker, shown = Math.min(layers ?? full, full), length = lengthOf(pieces, items)
+  const { ratio, items, settings } = marker, { ordered } = orderOf(marker.code), shown = Math.min(layers ?? full, full), length = lengthOf(pieces, items)
   const before = tables.slice(0, table).reduce((sum, n) => sum + n, 0)
   return <>
     <label className="flex flex-col gap-1 text-xs text-muted">Bàn cắt
