@@ -1,66 +1,210 @@
 @import "tailwindcss";
 
+@theme {
+  --font-sans: "Be Vietnam Pro", sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+
+  /* Names used by the marker page; they follow the theme below. */
+  --color-ink: var(--fg);
+  --color-muted: var(--fg-muted);
+  --color-surface: var(--surface);
+  --color-panel: var(--surface-muted);
+  --color-line: var(--border);
+  --color-control: var(--border-strong);
+  --color-accent: var(--primary);
+  --color-accent-strong: var(--primary-hover);
+  --color-accent-soft: var(--primary-soft);
+  --color-on-accent: var(--on-primary);
+  --color-good: var(--success);
+  --color-good-soft: var(--success-soft);
+  --color-warn: var(--accent);
+  --color-warn-soft: var(--accent-soft);
+  --color-bad: var(--danger);
+  --color-bad-soft: var(--danger-soft);
+  --color-bar: #071d3c;
+  --animate-panel: panel 0.2s ease-out;
+  @keyframes panel {
+    from {
+      opacity: 0;
+      transform: translateX(14px);
+    }
+  }
+}
+
 :root {
-  --bg: #f8fafc;
-  --surface: #ffffff;
-  --surface-muted: #f1f5f9;
-  --fg: #0f172a;
-  --fg-muted: #475569;
-  --fg-subtle: #64748b;
-  --border: #e2e8f0;
-  --border-strong: #cbd5e1;
-  --primary: #1e40af;
-  --primary-hover: #1d4ed8;
-  --primary-soft: #eff6ff;
+  --bg: #f3f5f7;
+  --surface: #fff;
+  --surface-muted: #eaf0f5;
+  --fg: #14283d;
+  --fg-muted: #506378;
+  --fg-subtle: #586e82;
+  --border: #d6dfe7;
+  --border-strong: #7b8c9f;
+  --primary: #124d7c;
+  --primary-hover: #0b3b65;
+  --primary-soft: #e5eff8;
   --on-primary: #ffffff;
-  --accent: #b45309;
-  --accent-soft: #fffbeb;
-  --success: #047857;
-  --success-soft: #ecfdf5;
-  --danger: #b91c1c;
-  --danger-soft: #fef2f2;
-  --grid-line: rgba(15,23,42,0.08);
+  --accent: #8a4a08;
+  --accent-soft: #fff3da;
+  --success: #13705a;
+  --success-soft: #e7f6ef;
+  --danger: #ad0303;
+  --danger-soft: #fff3f2;
+  --grid-line: #124d7c0f;
   --sheet-bg: #ffffff;
-  --ring: #1e40af;
+  --ring: #096ba9;
+  --sweep: #33729e;
+  --fl: 88%;
+  --st: 36%;
   --mono: "JetBrains Mono", monospace;
+  --brand: #042854;
+  --pattern: #dfebf5;
+  --end-line: #415970;
+  --measure: #006aa6;
+  --grain: #354c60;
+  --table-bed: #c1cfdc;
+  --shadow-edge: #afbdca;
+  --selection: #063f86;
   color-scheme: light;
 }
 
 [data-theme="dark"] {
-  --bg: #0b1120;
-  --surface: #111827;
-  --surface-muted: #1e293b;
-  --fg: #f1f5f9;
-  --fg-muted: #cbd5e1;
-  --fg-subtle: #94a3b8;
-  --border: #1e293b;
-  --border-strong: #334155;
-  --primary: #60a5fa;
-  --primary-hover: #93c5fd;
-  --primary-soft: rgba(96,165,250,0.14);
-  --on-primary: #0f172a;
-  --accent: #fbbf24;
-  --accent-soft: rgba(251,191,36,0.14);
-  --success: #34d399;
-  --success-soft: rgba(52,211,153,0.14);
-  --danger: #f87171;
-  --danger-soft: rgba(248,113,113,0.14);
-  --grid-line: rgba(148,163,184,0.14);
-  --sheet-bg: #0f172a;
-  --ring: #60a5fa;
+  --bg: #0b1522;
+  --surface: #152536;
+  --surface-muted: #1c3045;
+  --fg: #eef4fa;
+  --fg-muted: #b5c5d6;
+  --fg-subtle: #9db2c8;
+  --border: #334b61;
+  --border-strong: #687e94;
+  --primary: #a5cefa;
+  --primary-hover: #c0dffd;
+  --primary-soft: #234264;
+  --on-primary: #071d3c;
+  --accent: #f4c675;
+  --accent-soft: #45371e;
+  --success: #62d6ad;
+  --success-soft: #113e37;
+  --danger: #ff9696;
+  --danger-soft: #49232e;
+  --grid-line: #a5cefa14;
+  --sheet-bg: #111e30;
+  --ring: #99d6ff;
+  --sweep: #84c2fc;
+  --fl: 26%;
+  --st: 66%;
+  --brand: #e3f0ff;
+  --pattern: #243e59;
+  --end-line: #bdcfdf;
+  --measure: #71dcff;
+  --grain: #d3e2ed;
+  --table-bed: #3e5369;
+  --shadow-edge: #050e19;
+  --selection: #c7edff;
   color-scheme: dark;
 }
 
-html { -webkit-text-size-adjust: 100% }
-body {
-  font: 14px/1.55 "Be Vietnam Pro", sans-serif;
-  color: var(--fg);
-  background: var(--bg);
-  overflow-wrap: anywhere;
+@layer base {
+  * {
+    box-sizing: border-box;
+    min-width: 0;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    margin: 0;
+    font: 14px/1.5 "Be Vietnam Pro", sans-serif;
+    color: var(--fg);
+    background: var(--bg);
+    overflow-x: clip;
+  }
+
+  ::selection {
+    background: var(--primary);
+    color: var(--on-primary);
+  }
+
+  [hidden] {
+    display: none !important;
+  }
+
+  :focus-visible,
+  .upload-label:focus-within {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  button {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+
+  input::placeholder {
+    color: var(--fg-subtle);
+    opacity: 1;
+    font-family: "Be Vietnam Pro", sans-serif;
+    font-size: 13px;
+  }
+
+  @media (pointer: coarse) {
+    input:not([type="file"]),
+    select {
+      font-size: 16px;
+    }
+  }
 }
-[hidden] { display: none !important }
-:focus-visible, .upload:focus-within { outline: 2px solid var(--ring); outline-offset: 2px }
-section, form, fieldset, label, .stack { min-width: 0 }
+
+@layer components {
+  .workbench {
+    font-size: 13px;
+    line-height: 1.4;
+    font-variant-numeric: tabular-nums;
+
+    button:not(:disabled),
+    select {
+      cursor: pointer;
+    }
+    strong,
+    h1,
+    h2 {
+      font-weight: 600;
+    }
+    input[type="radio"],
+    input[type="checkbox"],
+    input[type="range"] {
+      accent-color: var(--primary);
+    }
+  }
+
+  .data-table {
+    width: 100%;
+    text-align: right;
+
+    th,
+    td {
+      padding: 5px 10px;
+      border-bottom: 1px solid var(--border);
+      font-weight: 400;
+    }
+    th:first-child,
+    td:first-child {
+      text-align: left;
+    }
+    thead th {
+      color: var(--fg-muted);
+      font-size: 12px;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+    tbody th {
+      font-weight: 600;
+    }
+  }
+}
+
 .wrap {
   --gutter: 32px;
   width: min(1280px + 2 * var(--gutter), 100%);
@@ -68,125 +212,98 @@ section, form, fieldset, label, .stack { min-width: 0 }
   padding-left: max(var(--gutter), env(safe-area-inset-left));
   padding-right: max(var(--gutter), env(safe-area-inset-right));
 }
-header { padding-top: env(safe-area-inset-top); background: var(--surface); border-bottom: 1px solid var(--border) }
-.topbar, nav, .heading { display: flex; align-items: center; gap: 16px }
-.topbar { min-height: 72px; gap: 32px }
-.brand { font-size: 22px; letter-spacing: .04em; font-weight: 600 }
-nav { gap: 8px; align-self: stretch }
-nav button {
-  border: 0;
-  border-bottom: 3px solid transparent;
-  border-radius: 0;
-  height: 100%;
-  padding: 8px 16px 5px;
-  color: var(--fg-muted);
-}
-nav button[aria-current] { color: var(--primary); border-bottom-color: currentColor }
-nav .lucide, .tab-short { display: none }
-.topbar > .actions { display: flex; gap: 8px; margin-left: auto }
-main { padding-block: 32px calc(48px + env(safe-area-inset-bottom)) }
-h1, h2, strong, th { font-weight: 600 }
-h1 { margin-bottom: 24px; font-size: 26px; line-height: 1.3; letter-spacing: -.025em }
-h2 { font-size: 17px; letter-spacing: -.015em }
-h2 + p { margin-top: 8px }
-p, dt, figcaption, .heading > span { color: var(--fg-muted) }
-.hint, [role="alert"] { font-size: 13px; margin-top: 8px }
-[role="alert"] { color: var(--danger); font-weight: 400 }
-.numeric, dd, input[type="number"], input[list], td, tbody th {
-  font-family: var(--mono);
-  font-variant-numeric: tabular-nums;
-  font-weight: 400;
-}
-.numeric { font-size: 13px }
-section { padding: 24px }
-.stack { display: grid; gap: 24px }
 
-button { -webkit-tap-highlight-color: transparent; touch-action: manipulation }
-button, .action, .upload {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  border: 1px solid var(--border-strong);
-  border-radius: 6px;
-  padding: 8px 16px;
-  min-height: 42px;
-  background: var(--surface);
-  color: var(--fg);
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-}
-button:enabled:hover, .action:hover, .upload:hover { background: var(--surface-muted) }
-button:disabled { opacity: .55; cursor: default }
-button.primary { color: var(--on-primary); background: var(--primary); border-color: transparent; min-height: 44px }
-button.primary:enabled:hover { background: var(--primary-hover) }
-.icon { width: 42px; flex: none; padding: 8px }
-.lucide { width: 18px; height: 18px; flex: none }
-label:not(.upload), legend { display: block; font-weight: 600; font-size: 13px }
-input:not([type=file]), select {
-  display: block;
-  width: 100%;
-  height: 42px;
-  min-width: 0;
-  background: var(--surface);
-  color: var(--fg);
-  border: 1px solid var(--border-strong);
-  border-radius: 6px;
-  padding: 8px;
-  font-size: 14px;
-  font-weight: 400;
-  margin-top: 8px;
-}
-input::placeholder { color: var(--fg-subtle); opacity: 1; font-family: "Be Vietnam Pro", sans-serif; font-size: 13px }
-input[aria-invalid="true"] { border-color: var(--danger) }
-.scroll { max-width: 100%; overflow-x: auto; margin-top: 16px }
-table { width: 100%; border-collapse: collapse; text-align: right; white-space: nowrap; font-size: 13px }
-th, td { padding: 12px 16px; border-bottom: 1px solid var(--border) }
-th:first-child { text-align: left }
-thead, tfoot { background: var(--surface-muted) }
-thead th { color: var(--fg-muted) }
-tbody tr:hover { background: var(--bg) }
-
-@media (pointer: coarse) {
-  button, .action, .upload, input, select { min-height: 44px }
-  .icon { width: 44px }
-  input:not([type=file]), select { font-size: 16px }
-}
-@media (max-width: 840px) {
-  .wrap { --gutter: 16px }
-  .topbar { gap: 16px }
-  nav button { padding-inline: 8px; font-size: 13px }
-  main { padding-block: 24px calc(24px + env(safe-area-inset-bottom)) }
-  section { padding: 16px }
-  .stack { gap: 16px }
-  h1 { font-size: 22px; margin-bottom: 16px }
-  th, td { padding: 8px }
-}
-@media (max-width: 640px) {
-  :root { --tab-bar-height: 64px }
-  .topbar { min-height: 60px }
-  nav {
-    position: fixed;
-    inset: auto 0 0;
-    z-index: 10;
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(0, 1fr);
-    gap: 0;
-    align-self: auto;
-    min-height: calc(var(--tab-bar-height) + env(safe-area-inset-bottom));
-    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-    background: var(--surface);
-    border-top: 1px solid var(--border);
+@media (max-width: 600px) {
+  .wrap {
+    --gutter: 16px;
   }
-  nav button { flex-direction: column; gap: 4px; border: 0; padding: 6px 2px; font-size: 12px }
-  nav .lucide, .tab-short { display: block }
-  .tab-full { display: none }
-  main { padding-bottom: calc(24px + var(--tab-bar-height) + env(safe-area-inset-bottom)) }
 }
+
+.paper {
+  background:
+    linear-gradient(var(--grid-line) 1px, transparent 1px) 0 0 / 24px 24px,
+    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px) 0 0 / 24px 24px,
+    var(--sheet-bg);
+  position: relative;
+}
+
+.marker-svg polygon {
+  vector-effect: non-scaling-stroke;
+}
+
+/* The outline of the selected piece shows focus; a box around its bounds would cover its neighbours. */
+.edit-piece {
+  outline: none;
+}
+
+.dim-line {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+}
+
+.dim-line::before,
+.dim-line::after {
+  content: "";
+  height: 1px;
+  flex: 1;
+  background: var(--border-strong);
+}
+
+@keyframes hpfn-drop {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+
+@keyframes hpfn-sweep {
+  from {
+    background-position-x: -30%;
+  }
+  to {
+    background-position-x: 130%;
+  }
+}
+
+.marker-drop {
+  animation: hpfn-drop 0.18s ease-out backwards;
+}
+
+.sweep {
+  position: absolute;
+  inset: 22px;
+  pointer-events: none;
+  background: linear-gradient(
+      90deg,
+      transparent,
+      color-mix(in srgb, var(--sweep) 30%, transparent) 80%,
+      var(--sweep) 98%,
+      transparent
+    )
+    no-repeat 0 0 / 16% 100%;
+  animation: hpfn-sweep 2.4s ease-in-out infinite;
+}
+
+@media (max-width: 600px) {
+  .sweep {
+    inset: 12px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important }
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+
+  .sweep {
+    display: none;
+  }
 }
 
 /* Only the visible chat consumes the space left by the header and mobile navigation. */
@@ -219,3 +336,40 @@ tbody tr:hover { background: var(--bg) }
 @media (any-pointer: coarse) {
   .npc-chat :is(button, select, summary, input:not([type=checkbox])) { min-height: 44px; min-width: 44px }
 }
+
+/* The chat was written on plain elements; these give it their look without touching the other pages. */
+.npc-chat {
+  overflow-wrap: anywhere;
+  & :is(p, dt, figcaption) { color: var(--fg-muted) }
+  & :is(h1, h2, strong, th) { font-weight: 600 }
+  & h2 { font-size: 17px; letter-spacing: -.015em }
+  & :is(.hint, [role="alert"]) { font-size: 13px; margin-top: 8px }
+  & [role="alert"] { color: var(--danger); font-weight: 400 }
+  & :is(.numeric, dd, input[type="number"], td, tbody th) { font-family: var(--mono); font-variant-numeric: tabular-nums; font-weight: 400 }
+  & .lucide { width: 18px; height: 18px; flex: none }
+  & :is(button, .action, .upload) {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    border: 1px solid var(--border-strong); border-radius: 6px; padding: 8px 16px; min-height: 42px;
+    background: var(--surface); color: var(--fg); font-size: 14px; font-weight: 600; cursor: pointer;
+  }
+  & :is(button:enabled, .action, .upload):hover { background: var(--surface-muted) }
+  & button.primary { color: var(--on-primary); background: var(--primary); border-color: transparent; min-height: 44px }
+  & button.primary:enabled:hover { background: var(--primary-hover) }
+  & label:not(.upload), & legend { display: block; font-weight: 600; font-size: 13px }
+  & :is(input:not([type=file]), select) {
+    display: block; width: 100%; height: 42px; background: var(--surface); color: var(--fg);
+    border: 1px solid var(--border-strong); border-radius: 6px; padding: 8px; font-size: 14px; font-weight: 400; margin-top: 8px;
+  }
+  & input[aria-invalid="true"] { border-color: var(--danger) }
+  & .scroll { max-width: 100%; overflow-x: auto; margin-top: 16px }
+  & table { width: 100%; border-collapse: collapse; text-align: right; white-space: nowrap; font-size: 13px }
+  & :is(th, td) { padding: 12px 16px; border-bottom: 1px solid var(--border) }
+  & th:first-child { text-align: left }
+  & :is(thead, tfoot) { background: var(--surface-muted) }
+  & thead th { color: var(--fg-muted) }
+}
+@media (pointer: coarse) { .npc-chat input:not([type=file]) { font-size: 16px } }
+@media (max-width: 840px) { .npc-chat :is(th, td) { padding: 8px } }
+.utility.bar-link { display: inline-flex; align-items: center; gap: 6px; width: auto; padding-inline: 10px; font-size: 13px; font-weight: 600; white-space: nowrap }
+.bar-link[aria-current] { background: rgb(255 255 255 / .16) }
+@media (max-width: 1500px) { .utility.bar-link { width: 32px; padding: 0; & span { display: none } } }

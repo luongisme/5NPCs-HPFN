@@ -16,7 +16,7 @@ export const reasons = {
   no_key: "Chưa cấu hình khóa API.", budget: "Đã hết hạn mức.", model: "Model AI này chưa có giá nên chưa bật.",
 }
 const planLabel = (plan: Plan) => [plan.order_name || "Đơn không tên", plan.name, states[plan.state]].join(" · ")
-type Props = { active: boolean, goTo: (tab: Tab) => void }
+type Props = { active: boolean, goTo: (tab: Tab, id?: string) => void }
 
 export function planActions(busy: boolean, plan: Plan | undefined, error: string, chatReady: boolean) {
   const canRun = !busy && !(plan && error)

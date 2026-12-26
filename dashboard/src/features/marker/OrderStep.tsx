@@ -1,0 +1,223 @@
+import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react"
+import { Bookmark, Check, ChevronDown, Play, TriangleAlert, Upload } from "lucide-react"
+import { Button, Field, NumberField } from "./ui"
+import { FabricPanel, SavePreset } from "./FabricPanel"
+import { pieceTint, sizeColors } from "./colors"
+import { num } from "./format"
+import { bounds, outline } from "./geometry"
+import { setsPerPly } from "./layout"
+import { checkPattern, kindsOf, type Check as PatternCheck } from "./pattern"
+import { markerHash, orderId } from "./place"
+import { addPreset, loadPresets, storePresets, type Preset } from "./presets"
+import { sameOrder } from "./pastOrders"
+import { activeWork, blockedReason, changeFabric, setMinutes, setAngle, importOrder, orderNow, rememberOrder, setOrdered, setSingle, toast, useEditor } from "./store"
+import { ConnectionError } from "./CutPlans"
+import { nest, startPlan } from "./server"
+import { parseOrder } from "../../lib/order"
+import { readTable, toOrdered } from "../../lib/orderTable"
+import { sizes as ladder, type Ratio } from "../../lib/plan"
+import { orderOf, type DemoOrder } from "../../demo/orders"
+
+/** Bước Đơn, rập, vải của một mã hàng. Nút của bước này nằm trên thanh các bước nên `header` nhận chúng vào. */
+export function OrderStep({ whole, askPrice, header }: { whole: boolean; askPrice: boolean; header: (buttons: ReactNode) => ReactNode }) {
+  const code = useEditor(s => s.code), settings = useEditor(s => s.settings[code]), ordered = useEditor(s => s.ordered[code]), price = useEditor(s => s.prices[code] ?? null)
+  const [presets, setPresets] = useState(loadPresets), [saving, setSaving] = useState(false), [dropping, setDropping] = useState(false)
+  const order = orderOf(code), work = useEditor(activeWork)
+  const { minutes } = settings
+  const forced = !settings.direction && Object.keys(settings.forced).length > 0
+  const { automatic, sets } = useEditor(s => s.single[code])
+  const genuine = new Set(order.source.map(p => p.size))
+  const checked = Object.fromEntries(Object.entries(ordered).filter(([size]) => order.pieceList.some(p => p.size === size)))
+  const checks = checkPattern(order.pieceList, checked, settings)
+  const blocked = useEditor(s => blockedReason("plan", s))
+  const ratio = Object.fromEntries(order.sizes.filter(s => ordered[s] > 0 && sets[s]).map(s => [s, sets[s]]))
+  const singleReason = useEditor(s => blockedReason("nest", s, code, automatic ? null : ratio))
+  function start(single: boolean) {
+    const reason = single ? singleReason : blocked
+    if (reason) return toast(reason)
+    rememberOrder(code)
+    location.hash = markerHash(orderId(code), { whole: true })
+    if (single) void nest(code, automatic ? null : ratio)
+    else void startPlan(code, minutes)
+  }
+
+  // Sửa đơn rồi rời bước này bằng đường nào thì đơn cũng vào lịch sử.
+  useEffect(() => {
+    const opened = orderNow(code)
+    return () => { if (!sameOrder(opened, orderNow(code))) rememberOrder(code) }
+  }, [code])
+  function keepPresets(next: Preset[], message: string, undo?: () => void) {
+    setPresets(next)
+    toast(storePresets(next) ? message : "Trình duyệt không cho lưu. Mẫu chỉ còn đến khi tải lại trang.", undo)
+  }
+  const drag = (over: boolean) => (e: DragEvent) => {
+    if (!e.dataTransfer.types.includes("Files")) return
+    e.preventDefault()
+    setDropping(over && !(e.type === "dragleave" && e.currentTarget.contains(e.relatedTarget as Node)))
+  }
+
+  return <>
+    {header(<div className="order-actions flex items-center gap-2">
+      <span role="status" className={`mr-1 flex items-center gap-1.5 max-sm:col-span-2 ${blocked ? "text-bad" : "text-good"}`}>
+        {blocked ? <TriangleAlert className="size-4" aria-hidden="true" /> : <Check className="size-4" aria-hidden="true" />}{blocked ?? "Đủ dữ liệu để giác"}
+      </span>
+      <Button kind="primary" disabled={!!blocked} onClick={() => start(false)}>
+        <Play className="size-3.5 fill-current" aria-hidden="true" />Lập kế hoạch cắt
+      </Button>
+    </div>)}
+    <div className="grid flex-1 text-sm md:grid-cols-[minmax(0,1fr)_300px] lg:grid-cols-[minmax(0,1fr)_338px]">
+      <div onDragOver={drag(true)} onDragLeave={drag(false)}
+        onDrop={e => { drag(false)(e); const [file] = e.dataTransfer.files; if (file) importFile(file, code, whole) }}
+        className={`flex min-w-0 flex-col gap-6 px-4 py-4 md:px-5 *:w-full *:max-w-260 ${dropping ? "bg-accent-soft outline-2 -outline-offset-8 outline-accent outline-dashed" : ""}`}>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+          <div className="mr-auto"><h1 className="text-[22px] leading-tight">Mã hàng {code}</h1><span className="text-muted">{order.name}</span></div>
+          {order.sample && <strong className="text-accent">Mẫu</strong>}
+          <Button disabled={!settings.width} onClick={() => setSaving(true)}><Bookmark className="size-4" aria-hidden="true" />Lưu mẫu vải</Button>
+          <FilePicker onPick={file => importFile(file, code, whole)} />
+        </div>
+        <ConnectionError />
+        <fieldset disabled={work.busy} className="min-w-0"><Amounts code={code} ordered={ordered} genuine={genuine} /></fieldset>
+        <section className="grid gap-3 border-t border-line pt-4">
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="w-46"><NumberField label="Thời gian lập kế hoạch" unit="phút" min={1} max={60} value={minutes} onChange={n => setMinutes(code, Math.round(n))} /></div>
+            {[1, 5].map(n => <Button key={n} aria-pressed={minutes === n} onClick={() => setMinutes(code, n)} className="aria-pressed:border-accent aria-pressed:text-accent">{n} phút</Button>)}
+          </div>
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="w-46"><NumberField label="Thời gian giác riêng" unit="giây" min={5} max={300} value={settings.maxSeconds}
+              onChange={n => changeFabric(code, { maxSeconds: Math.round(n) })} /></div>
+            <label className="flex min-h-9 items-center gap-2"><input type="checkbox" checked={automatic} onChange={e => setSingle(code, { automatic: e.target.checked })} />Máy gợi ý</label>
+            <Button disabled={!!singleReason} title={singleReason} onClick={() => start(true)}>Giác một sơ đồ</Button>
+          </div>
+          {forced && <p className="text-warn">Góc đã đặt chỉ áp dụng khi lập kế hoạch cho cả đơn.</p>}
+          {!automatic && <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {order.sizes.filter(s => ordered[s]).map(s => <NumberField key={s} label={`Số bộ cỡ ${s}`} unit="bộ" value={sets[s] ?? 0}
+              onChange={n => setSingle(code, { sets: { ...sets, [s]: Math.round(n) } })} />)}
+          </div>}
+        </section>
+        <Pattern order={order} checks={checks} />
+      </div>
+      <fieldset className="min-w-0" disabled={work.busy}><FabricPanel code={code} settings={settings} price={price} askPrice={askPrice} presets={presets} onChange={keepPresets} /></fieldset>
+    </div>
+    {saving && <SavePreset settings={settings} price={price} presets={presets} onClose={() => setSaving(false)}
+      onSave={(preset, replaced) => keepPresets(addPreset(presets, preset), `${replaced ? "Đã cập nhật" : "Đã lưu"} mẫu ${preset.title}.`)} />}
+  </>
+}
+
+/* ---------- nhập file ---------- */
+function FilePicker({ onPick }: { onPick: (file: File) => void }) {
+  const input = useRef<HTMLInputElement>(null)
+  return <>
+    <Button onClick={() => input.current!.click()}><Upload className="size-4" aria-hidden="true" />Nhập file</Button>
+    <input ref={input} type="file" accept=".json,.xlsx,.csv" aria-label="File đơn hàng" hidden
+      onChange={e => { const [file] = e.target.files!; e.target.value = ""; if (file) onPick(file) }} />
+  </>
+}
+
+let lastImport: symbol
+/** Chỉ tệp chọn sau cùng được đổi đơn, kể cả khi tệp trước đọc xong muộn hơn. */
+export async function importFile(file: File, code: string, whole: boolean) {
+  const ticket = lastImport = Symbol()
+  if (/\.json$/i.test(file.name)) {
+    const text = await file.text().catch(() => "")
+    if (ticket !== lastImport) return
+    const parsed = parseOrder(text)
+    if (!parsed.ok) return toast(`Không nhập được ${file.name}. ${parsed.errors[0]}`)
+    const { data, hasOrder, hasWidth } = parsed.value
+    if (!hasOrder) return toast(`${file.name} chưa có số lượng đặt.`)
+    if (data.pieces.every(p => data.estimated?.includes(p.size))) return toast("Đơn không có rập thật.")
+    const imported = importOrder(file.name.replace(/\.json$/i, ""), hasWidth ? data : { ...data, W: 0 })
+    rememberOrder(imported)
+    location.hash = markerHash(orderId(imported), { whole, step: "order" })
+    return
+  }
+  const table = await readTable(file).then(toOrdered).catch(() => null)
+  if (ticket !== lastImport) return
+  if (!table) return toast(`Không đọc được ${file.name}. File cần cột cỡ như ${ladder.join(", ")}.`)
+  const undo = setOrdered(code, { ...Object.fromEntries(orderOf(code).sizes.map(size => [size, 0])), ...table.ordered })
+  rememberOrder(code)
+  toast(`Đã nhập ${file.name}: ${num(setsPerPly(table.ordered))} sản phẩm${table.lines > 1 ? `, cộng từ ${table.lines} dòng` : ""}.`, undo)
+}
+
+/* ---------- số lượng đặt ---------- */
+function Amounts({ code, ordered, genuine }: { code: string; ordered: Ratio; genuine: Set<string> }) {
+  const { sizes, ordered: original } = orderOf(code)
+  const available = [...new Set([...ladder, ...Object.keys(original)])].filter(s => !sizes.includes(s))
+  function remove(size: string) {
+    const { [size]: _, ...rest } = ordered
+    setOrdered(code, rest)
+  }
+  return <section aria-labelledby="order-title">
+    <div className="mb-3 flex items-baseline justify-between gap-4">
+      <h2 id="order-title" className="text-[15px]">Đơn hàng</h2>
+      <span className="text-muted">Tổng <strong className="text-xl text-ink">{num(setsPerPly(ordered))}</strong> sản phẩm</span>
+    </div>
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      {sizes.map(size => <div key={size} className="min-w-0">
+        <Field swatch={sizeColors[size]} large label={`Cỡ ${size}`}>
+          <Amount value={ordered[size]} onChange={value => setOrdered(code, { ...ordered, [size]: value })} />
+        </Field>
+        <div className="flex flex-wrap justify-between gap-1 text-xs">
+          {!genuine.has(size) && <span className="text-warn">rập ước tính</span>}
+          {(!ordered[size] || !Object.hasOwn(original, size)) && <button type="button" className="ml-auto py-1 font-semibold text-accent"
+            aria-label={`Xóa cỡ ${size}`} onClick={() => remove(size)}>Xóa</button>}
+        </div>
+      </div>)}
+      {!!available.length && <label className="flex min-w-0 flex-col gap-1 text-muted">Thêm cỡ
+        <select className="min-h-11 rounded border border-control bg-surface px-2 text-ink" value=""
+          onChange={e => setOrdered(code, { ...ordered, [e.target.value]: 0 })}>
+          <option disabled value="">Chọn cỡ</option>
+          {available.map(size => <option key={size}>{size}</option>)}
+        </select>
+      </label>}
+    </div>
+  </section>
+}
+
+/** Ô số lượng: gõ tới đâu tổng đổi tới đó, rời ô thì viết lại có dấu chấm hàng nghìn. */
+function Amount({ value, onChange }: { value: number; onChange: (value: number) => void }) {
+  const [draft, setDraft] = useState<string | null>(null)
+  return <input inputMode="numeric" autoComplete="off" value={draft ?? num(value)} className="w-full min-w-0 font-semibold outline-none"
+    onChange={e => { setDraft(e.target.value); onChange(Math.min(999_999, Number(e.target.value.split(",")[0].replace(/\D/g, "")))) }}
+    onBlur={() => setDraft(null)} />
+}
+
+/* ---------- rập ---------- */
+function Pattern({ order, checks }: { order: DemoOrder; checks: PatternCheck[] }) {
+  const { direction, forced } = useEditor(s => s.settings[order.code])
+  const busy = useEditor(activeWork).busy
+  const [asked, setAsked] = useState(false), bad = checks.filter(c => !c.ok), open = asked || bad.length > 0, { size, kinds, perSet } = kindsOf(order.pieceList)
+  return <section aria-labelledby="pattern-title">
+    <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
+      <div><h2 id="pattern-title" className="text-[15px]">Rập</h2><span className="text-[13px] text-muted">Mỗi sản phẩm {perSet} mảnh, hình vẽ cỡ {size}</span></div>
+      <button type="button" aria-expanded={open} aria-controls="pattern-checks" onClick={() => setAsked(!asked)}
+        className={`flex min-h-8.5 items-center gap-1.75 rounded px-3 font-semibold ${bad.length ? "bg-bad-soft text-bad" : "bg-good-soft text-good"}`}>
+        {bad.length ? <TriangleAlert className="size-4" aria-hidden="true" /> : <Check className="size-4" aria-hidden="true" />}
+        {bad.length > 1 ? `${bad.length} lỗi rập` : bad[0]?.title ?? "Rập hợp lệ"}
+        <ChevronDown className={`size-4 ${open ? "rotate-180" : ""}`} aria-hidden="true" />
+      </button>
+    </div>
+    <ul id="pattern-checks" hidden={!open} className="mt-3 grid gap-x-6 gap-y-3 sm:grid-cols-2 xl:grid-cols-4">
+      {checks.map(({ ok, title, note }) => <li key={title} className="flex gap-2">
+        {ok ? <Check className="mt-0.5 size-4 shrink-0 text-good" aria-hidden="true" /> : <TriangleAlert className="mt-0.5 size-4 shrink-0 text-bad" aria-hidden="true" />}
+        <span><strong>{title}</strong><br /><span className="text-[13px] text-muted">{note}</span></span>
+      </li>)}
+    </ul>
+    <ul className="mt-3.5 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+      {kinds.map(({ name, quantity, piece: { points } }) => {
+        const ids = [...new Set(order.pieceList.filter(p => p.name === name).map(p => p.id))]
+        const { left, top, right, bottom } = bounds(points)
+        return <li key={name} className="flex min-w-0 flex-col gap-2 rounded border border-line p-3">
+          <svg aria-hidden="true" viewBox={`${left} ${top} ${right - left} ${bottom - top}`} className="block h-[clamp(48px,10dvh,80px)] w-full"><path transform={`translate(0 ${top + bottom}) scale(1 -1)`} d={outline(points)} fill={pieceTint} stroke="var(--primary)" vectorEffect="non-scaling-stroke" /></svg>
+          <span className="flex justify-between gap-2"><span className="wrap-anywhere">{name}</span><strong>×{quantity}</strong></span>
+          {!direction && ids.map(id => <label key={id} className="mt-auto grid gap-1 text-xs text-muted">Góc {id}
+            <select disabled={busy} className="min-h-9 min-w-0 rounded border border-control bg-surface px-1 text-ink"
+              value={Object.hasOwn(forced, id) ? forced[id] : ""}
+              onChange={e => setAngle(order.code, id, e.target.value === "" ? undefined : e.target.value === "0" ? 0 : 180)}>
+              <option value="">Tự động</option><option value="0">0°</option><option value="180">180°</option>
+            </select>
+          </label>)}
+        </li>
+      })}
+    </ul>
+  </section>
+}

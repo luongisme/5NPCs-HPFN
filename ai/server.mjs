@@ -1,6 +1,7 @@
 import http from 'node:http'
 import https from 'node:https'
 import { fileURLToPath } from 'node:url'
+import { createGzip } from 'node:zlib'
 import { pricedModel, provider } from './openai.mjs'
 import { understand, understanding, validSettings } from './understand.mjs'
 import { choose } from './choose.mjs'
@@ -60,14 +61,29 @@ async function readBody(req) {
   return body
 }
 
+// The engine sends plain files. Compress text and let browsers keep hashed files, so the page opens fast over a slow link.
+function delivery(req, { statusCode, headers, rawHeaders }) {
+  const type = headers['content-type'] ?? '', extra = []
+  if (req.method !== 'GET' || statusCode !== 200) return { headers: rawHeaders }
+  if (/\/assets\/[^/]+-[\w-]{8}\.\w+$/.test(req.url)) extra.push('cache-control', 'public, max-age=31536000, immutable')
+  else if (type.startsWith('text/html')) extra.push('cache-control', 'no-cache')
+  const zip = /^(text\/|application\/(json|javascript)|image\/svg)/.test(type) && Number(headers['content-length'] ?? 0) > 1024
+    && !headers['content-encoding'] && /\bgzip\b/.test(req.headers['accept-encoding'] ?? '')
+  const kept = zip ? rawHeaders.filter((_, i) => !/^(content-length|accept-ranges)$/i.test(rawHeaders[i - i % 2])) : rawHeaders
+  if (zip) extra.push('content-encoding', 'gzip', 'vary', 'accept-encoding')
+  return { headers: [...kept, ...extra], zip }
+}
+
 function proxy(req, res, target, unavailable) {
   const transport = target.protocol === 'https:' ? https : http
   const upstream = transport.request(target, {
     method: req.method, path: req.url, headers: req.headers,
   }, response => {
     response.on('error', unavailable)
-    res.writeHead(response.statusCode, response.rawHeaders)
-    response.pipe(res)
+    const { headers, zip } = delivery(req, response)
+    res.writeHead(response.statusCode, headers)
+    if (zip) response.pipe(createGzip()).pipe(res)
+    else response.pipe(res)
   })
   upstream.on('error', unavailable)
   req.on('error', () => upstream.destroy())
@@ -188,7 +204,8 @@ export function createApp(config = {}) {
     }
     const error = (status, code) => send(status, { error: errors[code], code })
     try {
-      if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/i.test(req.headers.host)) fail(403, 'forbidden')
+      const host = req.headers.host?.toLowerCase()
+      if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host) && !(options.publicHost && host === options.publicHost.toLowerCase())) fail(403, 'forbidden')
       if (!req.url.startsWith(prefix)) {
         return proxy(req, res, target, () => error(502, 'engine_down'))
       }
@@ -240,6 +257,7 @@ export function createApp(config = {}) {
 if (import.meta.main) {
   const env = process.env
   const app = createApp({
+    publicHost: env.PUBLIC_HOST,
     apiKey: env.OPENAI_API_KEY || '', model: env.OPENAI_MODEL || defaults.model,
     engineUrl: env.ENGINE_URL || defaults.engineUrl, baseUrl: env.OPENAI_BASE_URL || defaults.baseUrl,
     maxQuestion: Number(env.AI_MAX_USD_PER_QUESTION ?? defaults.maxQuestion),

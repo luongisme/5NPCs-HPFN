@@ -60,14 +60,15 @@ function Fields({ values, before, sourceMode, oneWay, change }: {
       return <div key={key} className="min-w-0">
         <label>{labels[key]}
           {previous(key)}
-          <input inputMode={key === "table_len" ? "decimal" : "numeric"} placeholder="Tự động"
+          <input inputMode={key === "table_len" ? "decimal" : "numeric"}
+            placeholder={key === "table_len" ? "Tối đa 8" : key === "max_plies" ? "Tối đa 80" : "Tự động"}
             value={values[key]} aria-invalid={invalid}
             onChange={e => change({ ...values, [key]: e.target.value })} />
         </label>
-        {invalid && <p role="alert">{key === "table_len" ? "Nhập chiều dài lớn hơn 0, tối đa 100 m."
-          : key === "max_plies" ? "Nhập từ 1 đến 1.000 lớp." : "Nhập từ 1 đến 100 bộ."}</p>}
-        <button className="mt-1 border-0! px-1! text-(--primary)!" aria-label={labels[key] + " tự động"}
-          disabled={!values[key]} onClick={() => change({ ...values, [key]: "" })}>Tự động</button>
+        {invalid && <p role="alert">{key === "table_len" ? "Nhập chiều dài lớn hơn 0, tối đa 8 m."
+          : key === "max_plies" ? "Nhập từ 1 đến 80 lớp." : "Nhập từ 1 đến 100 bộ."}</p>}
+        {key === "max_sets" && <button className="mt-1 border-0! px-1! text-(--primary)!" aria-label={labels[key] + " tự động"}
+          disabled={!values[key]} onClick={() => change({ ...values, [key]: "" })}>Tự động</button>}
       </div>
     })}
   </div>

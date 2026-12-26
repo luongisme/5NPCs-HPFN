@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { vi } from './numbers.mjs'
 import { centimetres, goalConclusion, goalLimit, validGoal } from './goal.mjs'
-import { differences, modeWarning, validSettings } from './understand.mjs'
+import { caps, differences, modeWarning, validSettings } from './understand.mjs'
 
 const UNCLEAR_DENOMINATOR = 200n // 1/200 = 0.5%
 export const validId = id => typeof id === 'string' && /^[a-f0-9]{16}$/i.test(id)
@@ -197,7 +197,9 @@ export function createRuns(engine, pollMs, signal, { goalRunningMs, goalQueuedMs
   async function startPlan(it, { plan_id, order_id, order_name, minutes = 1 }) {
     it.state = 'queued'
     const path = plan_id ? `/plans/${plan_id}/rerun` : '/plans'
-    const body = { ...it.settings, max_minutes: minutes }
+    // Last guard: an automatic or older limit never reaches the engine above the organisers' caps.
+    const { limits } = it.settings, cap = key => Math.min(limits[key] ?? caps[key], caps[key])
+    const body = { ...it.settings, limits: { ...limits, table_len: cap('table_len'), max_plies: cap('max_plies') }, max_minutes: minutes }
     if (!plan_id) {
       body.order_id = order_id
       if (order_name) body.order_name = order_name.trim()

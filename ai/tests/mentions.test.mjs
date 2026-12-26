@@ -234,10 +234,10 @@ test('source words use original case, spaces and at most 40 characters', async (
 })
 
 test('the quote comes from the selected occurrence even after normalization', async () => {
-  const r = await reply('So sánh 25 MÉT và 5 mét', [], {
-    limits: { table_len: 3000 }, intent: 'compare', scenarios: [[table('25 mét')], [table('5 mét')]],
+  const r = await reply('So sánh 2,5 MÉT và 5 mét', [], {
+    limits: { table_len: 3000 }, intent: 'compare', scenarios: [[table('2,5 mét')], [table('5 mét')]],
   })
-  assert.match(r.message, /25 m \(“25 MÉT”\).*5 m \(“5 mét”\)/)
+  assert.match(r.message, /2,5 m \(“2,5 MÉT”\).*5 m \(“5 mét”\)/)
 })
 
 test('comparison message identifies only kept user changes', async () => {
@@ -429,15 +429,17 @@ test('separate scenarios can share an operand', async () => {
 })
 
 test('clear also expands a partial quote of the current value', async () => {
-  const r = await reply('Bỏ giới hạn bàn 25 mét', [table('5 mét', 'clear')], { limits: { table_len: 25000 } })
-  assert.equal(r.base.limits.table_len, null)
-  assert.match(r.message, /“25 mét”/)
+  const r = await reply('Bỏ giới hạn bàn 7,5 mét', [table('5 mét', 'clear')], { limits: { table_len: 7500 } })
+  assert.equal(r.base.limits.table_len, 8000)
+  assert.match(r.message, /“7,5 mét”/)
+  const top = await reply('Bỏ giới hạn bàn 8 mét', [table('8 mét', 'clear')], { limits: { table_len: 8000 } })
+  assert.equal(top.message, 'Bàn cắt đã ở mức tối đa 8 m, mình không bỏ giới hạn này được.')
 })
 
 test('a partial or long quote preserves the complete operand', async () => {
-  for (const quote of ['5 mét', '2', 'Bàn 2', 'Bàn ' + 'rất '.repeat(12) + '25 mét']) {
-    const r = await reply(quote.length > 40 ? quote : 'Bàn 25 mét', [table(quote)])
-    assert.match(r.message, /“[^”]*25 mét”/)
+  for (const quote of ['5 mét', '2', 'Bàn 2', 'Bàn ' + 'rất '.repeat(12) + '2,5 mét']) {
+    const r = await reply(quote.length > 40 ? quote : 'Bàn 2,5 mét', [table(quote)])
+    assert.match(r.message, /“[^”]*2,5 mét”/)
   }
 })
 

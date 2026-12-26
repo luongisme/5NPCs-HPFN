@@ -598,9 +598,9 @@ test('keep the first three distinct changes, skipping duplicates and no-ops', as
 
 test('two overlapping table quotes retain both distinct settings', async t => {
   const f = await fixture(t)
-  f.output = answer([], [[change('25 mét')], [change('5 mét')]])
-  const r = await f.ask('So sánh bàn 25 mét với bàn 5 mét', { draft: settings({ table_len: 6000 }) })
-  assert.deepEqual(r.scenarios.map(s => s.settings.limits.table_len), [25000, 5000])
+  f.output = answer([], [[change('2,5 mét')], [change('5 mét')]])
+  const r = await f.ask('So sánh bàn 2,5 mét với bàn 5 mét', { draft: settings({ table_len: 6000 }) })
+  assert.deepEqual(r.scenarios.map(s => s.settings.limits.table_len), [2500, 5000])
 })
 
 for (const field of ['intent', 'ask', 'reason', 'tab', 'field', 'op', 'mode', 'quote']) {
@@ -637,7 +637,7 @@ test('a grounded quote appears as source text only in the preview message', asyn
 test('partial quote uses whole source number', async t => {
   const f = await fixture(t)
   f.output = answer([change('5 mét')])
-  assert.equal((await f.ask('25 mét')).base.limits.table_len, 25000)
+  assert.equal((await f.ask('2,5 mét')).base.limits.table_len, 2500)
 })
 
 test('clarification retains both source values and unit', async t => {
@@ -700,15 +700,37 @@ test('automatic plan limit remains null until addition uses proposed', async t =
   const f = await fixture(t)
   f.plan.limits = settings({ table_len: null }).limits
   f.output = answer([change('2 m', 'add')])
+  assert.equal((await f.ask('thêm 2 m')).message, 'Bàn cắt 10 m vượt mức tối đa 8 m. Bàn cắt dài bao nhiêu mét?')
+  f.plan.proposed.table_len = 5000
   const r = await f.ask('thêm 2 m')
   assert.equal(r.current.limits.table_len, null)
-  assert.equal(r.base.limits.table_len, 10000)
-  assert.deepEqual(r.notes, [{ target: 'base', field: 'table_len', text: 'Bàn cắt đang tự động. Dùng đề xuất 8 m để tính.' }])
+  assert.equal(r.base.limits.table_len, 7000)
+  assert.deepEqual(r.notes, [{ target: 'base', field: 'table_len', text: 'Bàn cắt đang tự động. Dùng đề xuất 5 m để tính.' }])
+})
+
+test('new proposals stop at 8 m and 80 plies, an older plan above them stays readable', async t => {
+  const f = await fixture(t)
+  f.output = answer([change('9 mét')])
+  assert.equal((await f.ask('bàn 9 mét')).message, 'Bàn cắt 9 m vượt mức tối đa 8 m. Bàn cắt dài bao nhiêu mét?')
+  f.output = answer([change('100 lớp', 'set', 'max_plies')])
+  assert.equal((await f.ask('trải 100 lớp')).message, 'Số lớp 100 vượt mức tối đa 80. Bạn muốn trải tối đa bao nhiêu lớp?')
+  f.output = answer([change('80 lớp', 'set', 'max_plies'), change('8 mét')])
+  assert.deepEqual((await f.ask('trải 80 lớp, bàn 8 mét')).base.limits, settings({ max_plies: 80, table_len: 8000 }).limits)
+  f.output = answer([], [], 'find')
+  const full = { ...settings({ table_len: 8000, max_sets: null }), mode: 'free' }
+  assert.match((await f.ask('tìm cách giảm vải', { draft: full })).message, /mức tối đa hoặc đang tự động/)
+  for (const table_len of [7500, 8000, 10000]) {
+    const r = await f.ask('tìm cách giảm vải', { draft: settings({ table_len }) })
+    assert.equal(r.current.limits.table_len, table_len)
+    assert.ok(r.scenarios.length >= 2)
+    for (const s of r.scenarios) assert.ok(s.settings.limits.table_len <= Math.max(8000, table_len), s.label)
+  }
 })
 
 test('calculation notes follow retained scenario IDs, even for identical calculations', async t => {
   const f = await fixture(t)
   f.plan.limits = settings({ table_len: null }).limits
+  f.plan.proposed.table_len = 5000
   const more = change('2 m', 'add')
   f.output = answer([], [[more], [more], [more, change('6 bộ', 'set', 'max_sets')]])
   const r = await f.ask('Thêm 2 m, 6 bộ')
@@ -1466,10 +1488,12 @@ test('goal fabric lock, automatic and out-of-range steps', async t => {
   const ask = draft => f.ask('Giảm 3%', { draft })
   const automatic = settings({ table_len: null, max_sets: null })
   assert.deepEqual((await ask(automatic)).scenarios.map(s => s.settings), [{ ...automatic, mode: 'set' }])
-  assert.equal((await ask({ ...automatic, mode: 'free' })).message, 'Các giới hạn đang để tự động hết rồi, mình không còn gì để nới.')
-  const edge = settings({ table_len: 99000, max_sets: null })
-  assert.deepEqual((await ask({ ...edge, mode: 'free' })).scenarios.map(s => s.settings.limits.table_len), [100000])
-  assert.equal((await ask(settings({ max_sets: 99 }))).scenarios.length, 1)
+  assert.equal((await ask({ ...automatic, mode: 'free' })).message, 'Các giới hạn đã ở mức tối đa hoặc đang tự động, mình không còn gì để nới. Bạn thử cho máy chạy lâu hơn nhé.')
+  const edge = settings({ table_len: 7500, max_sets: null })
+  assert.deepEqual((await ask({ ...edge, mode: 'free' })).scenarios.map(s => s.settings.limits.table_len), [8000])
+  const full = (await ask(settings({ max_sets: 99 }))).scenarios
+  assert.equal(full.length, 4)
+  assert.ok(full.every(s => s.settings.limits.max_sets <= 100 && s.settings.limits.table_len <= 8000))
   const proposal = await f.ask('Vải có tuyết, tìm cách xuống dưới 750 mét', { draft })
   f.totals = [767.81, 762.98, 765]
   const done = await f.finish({ ...runBody(), base: proposal.base, goal: proposal.goal, scenarios: proposal.scenarios })
@@ -1750,6 +1774,21 @@ for (const path of ['/api/ai/health', '/echo']) {
     })
     assert.equal(status, 403)
     assert.equal(f.paths.length, 0)
+  })
+}
+
+for (const [host, status] of [
+  ['Demo.Example.test', 200], ['demo.example.test:8096', 403], ['evil.demo.example.test', 403], ['demo.example.test.evil', 403], ['127.0.0.1', 200],
+]) {
+  test('public host: ' + host, async t => {
+    const f = await fixture(t, { publicHost: 'demo.example.test' })
+    const got = await new Promise((resolve, reject) => {
+      request(f.url + '/api/ai/health', { headers: { host } }, res => {
+        res.resume()
+        resolve(res.statusCode)
+      }).on('error', reject).end()
+    })
+    assert.equal(got, status)
   })
 }
 
@@ -2647,3 +2686,26 @@ for (const [totals, expected] of [
     assert.equal(r.rows[0].amount, totals[0] === null ? null : 65263850)
   })
 }
+
+test('text is compressed, hashed files are kept, everything else passes unchanged', async t => {
+  const long = '{"a":"' + 'x'.repeat(5000) + '"}'
+  const files = { '/': ['text/html', long], '/assets/index-ckLJScdV.js': ['text/javascript', long], '/small.json': ['application/json', '{}'],
+    '/assets/shot-Chd_Zp__.webp': ['image/webp', long] }
+  const engineUrl = await listen(t, createServer((req, res) => {
+    const [type, body] = files[req.url]
+    res.writeHead(200, { 'content-type': type, 'content-length': body.length, 'x-kept': '1' })
+    res.end(req.method === 'HEAD' ? undefined : body)
+  }))
+  const f = await fixture(t, { engineUrl })
+  const get = async (path, encoding = 'gzip', method = 'GET') => {
+    const r = await fetch(f.url + path, { method, headers: { 'accept-encoding': encoding } })
+    return [r.headers.get('content-encoding'), r.headers.get('cache-control'), r.headers.get('content-length'), r.headers.get('x-kept'), await r.text()]
+  }
+  const forever = 'public, max-age=31536000, immutable', size = String(long.length)
+  assert.deepEqual(await get('/'), ['gzip', 'no-cache', null, '1', long])
+  assert.deepEqual(await get('/assets/index-ckLJScdV.js'), ['gzip', forever, null, '1', long])
+  assert.deepEqual(await get('/assets/index-ckLJScdV.js', 'identity'), [null, forever, size, '1', long])
+  assert.deepEqual(await get('/assets/shot-Chd_Zp__.webp'), [null, forever, size, '1', long])
+  assert.deepEqual(await get('/small.json'), [null, null, '2', '1', '{}'])
+  assert.deepEqual(await get('/', 'gzip', 'HEAD'), [null, null, size, '1', ''])
+})

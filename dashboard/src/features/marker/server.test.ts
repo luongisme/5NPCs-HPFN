@@ -1,0 +1,1818 @@
+import { createElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import { importFile, OrderStep } from "./OrderStep"
+import { Fabric } from "./Fabric"
+import { normsCsv, usage } from "./usage"
+import { Inspector } from "./Inspector"
+import { SolidInspector } from "./SolidInspector"
+import { Progress } from "./CutPlans"
+import { appliedEfficiency, watchResults } from "./motion"
+import { findProblems } from "./layout"
+import { afterEach, beforeEach, expect, test, vi } from "vitest"
+import { orderOf, orders, pieces, samples } from "../../demo/orders"
+import { fromPlacements, toPlacements } from "./placements"
+import { saveEdit, renest } from "./editing"
+import { runLog } from "./runLog"
+import { Compare, Handover, ServerLinks } from "./Compare"
+import { historyAction, pinnedFirst, canContinue } from "./planHistory"
+import { lookAt } from "./scene"
+import { listPlans, pinPlan, type PlanRow, type Key, type PlanStatus, type OptionDetail } from "../../lib/api"
+import {
+  activeMarker, changeFabric, changeSettings, firstState, getState, importOrder, isBusy, nudge, openMarker, openOrder, selectedRun,
+  run, setAngle, undo, select, setLimits, setMinutes, setOrdered, setSingle, setState, tablesOf,
+} from "./store"
+import { choosePlan, dismissPlan, nest, readyOrder, restorePlan, resumePlan, startPlan, stopJob } from "./server"
+import { sizeColors } from "./colors"
+
+const code = "228", plan = "d9e05754ec6d73d7"
+const proposed = { max_plies: 80, max_sets: 4, table_len: 8000 }
+const row = { plan_id: plan, mode: "free", state: "done", best: "A", pinned: false, max_minutes: 1, limits: { ...proposed, max_sets: null } } as PlanRow
+// GET /plans/d9e05754ec6d73d7/options/A, 27-12-2026. Chỉ giữ vị trí đầu.
+const metrics = { avg_m: 1.0657924375, efficiency: 83.74802104959576, markers: 3, minutes: 1.001436845,
+  per_size_m: [{ m: 0.7472672499999999, size: "XS" }, { m: 1.0786297500000002, size: "XL" }, { m: 1.358643, size: "XXXL" }],
+  spreads: 3, total_m: 255.79018500000004, waste_m: 41.570967023400065 }
+const placement = { angle: 0 as const, copy: 0, locked: false, piece_id: "BK", set_id: 1, size: "XXXL", tx: 612.731, ty: 184.815 }
+const sheet = { efficiency: 82.3151314436537, length_m: 2.717286, marker_id: 1,
+  placements: [{ ...placement, size: "S" }], ratio: [{ size: "S", sets: 2 }], spreads: [60, 40] }
+const detail = (key: Key = "A", tx = placement.tx): OptionDetail => ({
+  key, name: key, mode: "free", width: 1500, edited: false, proposed, metrics,
+  markers: [{ ...sheet, placements: [{ ...sheet.placements[0], tx }] }],
+})
+const status = (state: PlanStatus["state"] = "done", best: Key | null = "A"): PlanStatus => ({
+  state, best, step: state === "failed" ? "Không thể giác." : "Đang giác", queue_place: 2, elapsed_s: 42, proposed,
+  options: (["A", "B", "C"] as const).map(key => ({ key, name: key, valid: true, edited: false,
+    markers: 8, spreads: 9, total_m: 999, efficiency: key === "B" ? 71 : 90 })),
+})
+const order = () => ({ order_id: "base", width: 1500, table_len: null, warnings: [],
+  order: [{ size: "S", quantity: 245 }], pieces: orderOf(code).source })
+const created = { plan_id: plan }, nested = { nest_id: "n" }
+const result = { state: "done", marker: { ...sheet, spreads: [] }, elapsed_s: 8 }
+const fail = (n: number) => new Response(JSON.stringify({ error: "Lỗi " + n }), { status: n })
+const requests: { path: string; body?: Record<string, unknown> }[] = []
+const replies: unknown[] = []
+const marker = () => activeMarker(getState())
+const work = () => getState().work[code]
+beforeEach(() => {
+  vi.useFakeTimers()
+  for (const r of runLog.read()) runLog.remove(r.id)
+  orders.splice(0, orders.length, ...samples.map(o => ({ ...o, base: { ...o.base } })))
+  setState(firstState())
+  requests.length = replies.length = 0
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    requests.push({ path: url.replace("/api/final", ""), body: init.body && JSON.parse(String(init.body)) })
+    if (!replies.length) throw Error("Thiếu phản hồi")
+    const reply = await replies.shift()
+    if (reply instanceof Error) throw reply
+    return reply instanceof Response ? reply : Response.json(reply)
+  })
+})
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
+
+test("228 dùng đúng đơn gốc một lần, không phát lại, số liệu và hai bàn theo máy", async () => {
+  replies.push(order(), created, status(), detail())
+  await startPlan(code)
+  await readyOrder(code)
+  expect(requests.map(r => r.path)).toEqual(["/orders", "/plans", "/plans/" + plan, "/plans/" + plan + "/options/A"])
+  expect(requests[0].body).toMatchObject({ W: 1500, order: { S: 245, M: 245, L: 190, XL: 130 } })
+  expect(requests[1].body).toMatchObject({ mode: "free", limits: { ...proposed, max_sets: null }, max_minutes: 5 })
+  expect(work().detail?.metrics).toEqual(metrics)
+  expect(marker()).toMatchObject({ id: plan + "-1", plies: 100 })
+  expect(selectedRun(marker())).toMatchObject({ efficiency: sheet.efficiency, length: sheet.length_m * 1000 })
+  expect(marker().items[0]).toMatchObject({ tx: 612.731, ty: 184.815, angle: 0 })
+  expect(tablesOf(marker())).toEqual([60, 40])
+})
+
+test("145 cm, ba cỡ dương, hai cỡ ước tính và bộ nhớ đơn biến thể", async () => {
+  changeFabric(code, { width: 1450 })
+  setOrdered(code, { S: 0, XL: 120, XXXL: 60, XS: 60 })
+  const base = order(), extra = ["XS", "XXXL"].map(size => ({ ...base.pieces[0], size }))
+  replies.push(base, { ...base, order_id: "v", pieces: [...base.pieces, ...extra] })
+  expect((await readyOrder(code)).order_id).toBe("v")
+  expect((await readyOrder(code)).order_id).toBe("v")
+  expect(requests).toHaveLength(2)
+  expect(requests[0].body?.W).toBe(1500)
+  expect(requests[1]).toEqual({ path: "/orders/base/variant", body: { width: 1450, order: [
+    { size: "XS", quantity: 60 }, { size: "XL", quantity: 120 }, { size: "XXXL", quantity: 60 },
+  ] } })
+  expect(orderOf(code).pieceList.filter(p => p.estimated).map(p => p.size)).toEqual(["XS", "XXXL"])
+  expect(new Set(["XS", "XXXL", "3XL", "38", "40", "XL"].map(k => sizeColors[k].fill)).size).toBe(6)
+  const other = importOrder("khác", { W: 1410, order: { S: 9 }, pieces: base.pieces })
+  expect(other).toBe("khác")
+  replies.push(base)
+  await readyOrder(other)
+  expect(requests[2]).toEqual({ path: "/orders", body: { W: 1410, order: { S: 9 }, pieces: base.pieces } })
+})
+
+test.each([[1, "set"], [2, "one"]] as const)("chiều %i và giới hạn trống", async (direction, mode) => {
+  changeFabric(code, { direction })
+  setLimits(code, { table_len: null, max_plies: null, max_sets: 7 })
+  replies.push(order(), created, status("stopped", null))
+  await startPlan(code, 60)
+  expect(requests[1].body).toMatchObject({ mode, max_minutes: 60, limits: { table_len: null, max_plies: null, max_sets: 7 } })
+  expect(requests).toHaveLength(3)
+})
+
+test.each([["gợi ý", null, 1, 5], ["tự nhập", { S: 2, M: 0 }, 500, 300]] as const)("giác riêng %s và giác lại", async (_, ratio, seconds, expected) => {
+  setLimits(code, { max_sets: 4, table_len: null })
+  replies.push(order(), nested, result, nested, result)
+  await nest(code, ratio, seconds)
+  expect(requests[1].body).toEqual({ order_id: "base", mode: "free", max_sets: 4, ratio: ratio && sheet.ratio, table_len: null, seconds: expected })
+  expect(selectedRun(marker())!.settings.maxSeconds).toBe(expected)
+  expect(marker().settings.maxSeconds).toBe(getState().settings[code].maxSeconds)
+  expect(tablesOf(marker())).toEqual([])
+  await nest()
+  expect(requests[3].body?.ratio).toEqual(sheet.ratio)
+  expect(runLog.read().filter(r => r.kind !== "draft")).toHaveLength(2)
+})
+
+test.each(["variant", "plans", "nest"])("404 khi tạo %s tải lại gốc và tạo biến thể đúng một lần", async kind => {
+  changeFabric(code, { width: 1450 })
+  const v = { ...order(), order_id: "v" }
+  replies.push(order(), ...kind === "variant" ? [] : [v], fail(404), { ...order(), order_id: "new" }, v)
+  if (kind === "plans") { replies.push(created, status(), detail()); await startPlan(code) }
+  else if (kind === "nest") { replies.push(nested, result); await nest(code, null) }
+  else await readyOrder(code)
+  expect(requests.filter(r => r.path === "/orders")).toHaveLength(2)
+  expect(requests.filter(r => r.path.endsWith("/variant")).map(r => r.path)).toEqual(["/orders/base/variant", "/orders/new/variant"])
+  if (kind !== "variant") expect(requests.filter(r => r.path === "/" + kind)).toHaveLength(2)
+})
+
+test.each(["plan", "option", "nest"])("404 khi đọc %s không tải lại", async kind => {
+  replies.push(order(), kind === "nest" ? nested : created, ...kind === "option" ? [status()] : [], fail(404))
+  if (kind === "nest") await nest(code, null)
+  else await startPlan(code)
+  expect(work().error).toBe("Lỗi 404")
+  expect(requests.filter(r => r.path === "/orders")).toHaveLength(1)
+})
+
+test.each([0, 400, 404, 429, "failed"])("lỗi %s giữ sơ đồ trước", async error => {
+  replies.push(order(), nested, result)
+  await nest(code, null)
+  const before = marker()
+  if (error === "failed") replies.push(created, { ...status("failed", null), options: [] })
+  else if (error === 404) replies.push(fail(404), order(), fail(404))
+  else replies.push(error ? fail(Number(error)) : Error())
+  await startPlan(code)
+  expect(work().error).toBe(error === "failed" ? "Không thể giác." : error ? "Lỗi " + error : "Không kết nối được máy chủ.")
+  expect(marker().items).toBe(before.items)
+  expect(isBusy(getState())).toBe(false)
+})
+
+test("một vòng lặp, không có phương án thì không đọc, theo best dù đã chọn khác, dừng giữ kết quả", async () => {
+  replies.push(order(), created, { ...status("queued", null), options: [] }, status("running", "B"), detail("B"))
+  await startPlan(code)
+  expect(requests).toHaveLength(3)
+  expect(work().curve).toEqual([])
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(work().detail?.key).toBe("B")
+  const before = marker().items
+  select([before[0].id])
+  run("tray")
+  expect(marker().items).toBe(before)
+  replies.push(detail("C"), {}, status("stopped", "B"), detail("C"))
+  await choosePlan("C")
+  await stopJob()
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(work().curve.at(-1)).toEqual([42, 71])
+  expect(work().detail?.key).toBe("C")
+  expect(requests.filter(r => r.path === "/plans/" + plan)).toHaveLength(3)
+  expect(isBusy(getState())).toBe(false)
+})
+
+test("lựa chọn đến muộn không ghi đè cùng mã sơ đồ", async () => {
+  const late = Promise.withResolvers<OptionDetail>()
+  replies.push(order(), created, status(), detail(), late.promise, detail("C", 300))
+  await startPlan(code)
+  const b = choosePlan("B")
+  await choosePlan("C")
+  late.resolve(detail("B", 200))
+  await b
+  expect(marker().items[0].tx).toBe(300)
+  expect(work().detail?.key).toBe("C")
+})
+
+test("mở mã khác không ngắt lượt chạy hoặc chuyển trang", async () => {
+  replies.push(order(), created, status("running", null), status(), detail())
+  await startPlan(code)
+  openOrder("V3207-BLUE")
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(getState().code).toBe("V3207-BLUE")
+  expect(getState().markers[0].id).toBe(plan + "-1")
+})
+
+test("đơn cũ trả lời muộn không thay biến thể mới", async () => {
+  const late = Promise.withResolvers<ReturnType<typeof order>>()
+  replies.push(order(), late.promise, { ...order(), order_id: "latest" })
+  changeFabric(code, { width: 1400 })
+  const first = readyOrder(code).catch(() => null)
+  await vi.advanceTimersByTimeAsync(0)
+  changeFabric(code, { width: 1600 })
+  await readyOrder(code)
+  late.resolve(order())
+  await first
+  expect((await readyOrder(code)).order_id).toBe("latest")
+})
+
+test.each([1, 7, 99])("tải lại sơ đồ %i theo phương án tốt nhất, thiếu thì lấy đầu tiên", async n => {
+  const b = detail("B")
+  replies.push(order(), [row], status("done", "B"), { ...b, markers: [sheet, { ...sheet, marker_id: 7 }] })
+  await restorePlan(plan, n)
+  expect(marker().id).toBe(plan + "-" + (n === 7 ? 7 : 1))
+  expect(requests.map(r => r.path)).toEqual(["/plans/" + plan + "/order", "/plans?sort=new", "/plans/" + plan, "/plans/" + plan + "/options/B"])
+})
+
+test("mở lại kế hoạch lấy tên đơn đã lưu, không lấy mã kế hoạch", async () => {
+  replies.push(order(), [{ ...row, order_name: "V3207" }], status(), detail())
+  await restorePlan(plan, 1)
+  expect(getState().code).toBe("V3207")
+})
+
+test("chặn gửi trùng khi kế hoạch đang gửi", async () => {
+  const late = Promise.withResolvers<typeof created>()
+  replies.push(order(), late.promise, status(), detail())
+  const first = startPlan(code)
+  await vi.advanceTimersByTimeAsync(0)
+  await startPlan(code)
+  late.resolve(created)
+  await first
+  expect(marker().id).toBe(plan + "-1")
+  expect(requests.filter(r => r.path === "/orders")).toHaveLength(1)
+  expect(requests.filter(r => r.path === "/plans")).toHaveLength(1)
+})
+
+test("thay số lượng giữa hai lượt đọc không nhận sơ đồ của đơn cũ", async () => {
+  const late = Promise.withResolvers<OptionDetail>()
+  replies.push(order(), created, status(), late.promise)
+  const first = startPlan(code)
+  await vi.advanceTimersByTimeAsync(0)
+  setOrdered(code, { S: 9 })
+  late.resolve(detail())
+  await first
+  expect(marker()).toBeUndefined()
+  expect(work().busy).toBe(false)
+})
+
+test("phương án vắng mặt không được gọi, đổi kế hoạch không giữ lựa chọn cũ", async () => {
+  const s = status()
+  replies.push(order(), created, { ...s, options: s.options.slice(0, 2) }, detail(), detail("B"), { plan_id: "p2" }, status(), detail())
+  await startPlan(code)
+  await choosePlan("C")
+  expect(requests.some(r => r.path.endsWith("/C"))).toBe(false)
+  await choosePlan("B")
+  await startPlan(code)
+  expect(work().detail?.key).toBe("A")
+  expect(marker().id).toBe("p2-1")
+})
+
+test("mở cùng kế hoạch đang chạy không tạo vòng đọc thứ hai", async () => {
+  replies.push(order(), [row], status("running", null), status(), detail())
+  await Promise.all([restorePlan(plan, 1), restorePlan(plan, 1)])
+  await restorePlan(plan, 1)
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(requests.filter(r => r.path.endsWith("/order"))).toHaveLength(1)
+  expect(requests.filter(r => r.path.endsWith(plan))).toHaveLength(2)
+})
+
+test("mở đơn có cỡ ước tính dùng lại mã đã lưu, không tải rập ước tính", async () => {
+  const base = order()
+  replies.push({ ...base, warnings: ["Cỡ XS được ước tính từ các cỡ trong đơn. Cần rập thật trước khi cắt."],
+    order: [...base.order, { size: "XS", quantity: 8 }], pieces: [...base.pieces, { ...base.pieces[0], size: "XS" }] },
+    [row], status(), detail(), nested, result)
+  await restorePlan(plan, 1)
+  await nest()
+  expect(requests.slice(4).map(r => r.path)).toEqual(["/nest", "/nest/n"])
+  expect(orderOf(getState().code).source.some(p => p.size === "XS")).toBe(false)
+})
+
+test("giới hạn máy đề xuất không thay giá trị trống gửi lên", async () => {
+  setLimits(code, { table_len: null, max_plies: null, max_sets: null })
+  replies.push(order(), created, status(), detail())
+  await startPlan(code)
+  expect(getState().limits[code]).toEqual({ max_plies: null, max_sets: null, table_len: null })
+  expect(marker().settings.maxLength).toBe(8000)
+  expect(marker().settings.maxPlies).toBe(80)
+})
+
+test("giác tự động không gán bàn của bản kế hoạch cho kết quả giác riêng", async () => {
+  replies.push(order(), created, status(), detail(), nested, result)
+  await startPlan(code)
+  await nest()
+  expect(tablesOf(marker())).toEqual([])
+  expect(runLog.read().filter(r => r.kind !== "draft")).toHaveLength(2)
+  undo()
+  expect(tablesOf(marker())).toEqual([60, 40])
+})
+
+test("giới hạn nhập tay không vượt 80 lớp và bàn 8 m, xóa trống trở về mức tối đa", async () => {
+  const { capLimit } = await import("./layout")
+  expect([100, 80, 45, null].map(v => capLimit("max_plies", v))).toEqual([80, 80, 45, 80])
+  expect([10000, 8000, 6200, null].map(v => capLimit("table_len", v))).toEqual([8000, 8000, 6200, 8000])
+  expect([200, null].map(v => capLimit("max_sets", v))).toEqual([200, null])
+  const html = renderToStaticMarkup(createElement(OrderStep, { whole: false, askPrice: false, header: buttons => buttons }))
+  for (const text of ['max="80"', 'max="8"', "Tối đa 80 lớp và bàn dài 8 m."]) expect(html).toContain(text)
+})
+
+test("đơn chưa có sơ đồ, thêm cỡ ước tính, chỉnh khổ và xóa giới hạn", () => {
+  changeFabric(code, { width: 1450 })
+  setLimits(code, { max_plies: null, table_len: null })
+  setOrdered(code, { S: 0, XS: 7, XL: 5 })
+  const html = renderToStaticMarkup(createElement(OrderStep, { whole: false, askPrice: false, header: buttons => buttons }))
+  for (const text of ["Thêm cỡ", "Cỡ XS", "Xóa cỡ XS", "Xóa cỡ S", "rập ước tính", "Theo file: 150 cm", "Bộ tối đa / sơ đồ",
+    "Lập kế hoạch cắt", "Giác một sơ đồ", "Máy gợi ý", "Mẫu"]) expect(html).toContain(text)
+  expect(html.match(/placeholder="Máy đề xuất"/g)).toHaveLength(3)
+  expect(html).not.toContain("Xóa cỡ XL")
+  expect(html).not.toContain("Thiếu cỡ")
+})
+
+test.each(["2D", "3D"])("%s dùng thẻ từ trạng thái và chỉ số chi tiết từ máy", async mode => {
+  replies.push(order(), created, status(), detail())
+  await startPlan(code)
+  const problems = findProblems(pieces, marker().items, marker().settings)
+  const html = renderToStaticMarkup(mode === "2D" ? createElement(Inspector, { problems }) : createElement(SolidInspector))
+  for (const text of ["Phương án", "A · A", "B · B", "C · C", "90,00 %", "999,000 m", "8 sơ đồ", "9 bàn",
+    "83,75 %", "255,790 m", "Bàn 1 · 60 lớp", "Bàn 2 · 40 lớp"]) expect(html).toContain(text)
+})
+
+test("hàng chờ không có best hiển thị gạch ngang", async () => {
+  replies.push(order(), created, status("queued", null))
+  await startPlan(code)
+  const html = renderToStaticMarkup(createElement(Progress))
+  expect(html).toContain("Vị trí chờ 2")
+  expect(html).toContain("Tốt nhất –")
+  expect(html).toContain("Dừng, giữ kết quả")
+})
+
+test("chọn lại kế hoạch cũ trong cùng phiên giữ phương án theo mã kế hoạch", async () => {
+  replies.push(order(), created, status(), detail(), detail("B"), { plan_id: "new" }, status(), detail(),
+    order(), [row], status(), detail("B"))
+  await startPlan(code)
+  await choosePlan("B")
+  await startPlan(code)
+  await restorePlan(plan, 1)
+  expect(requests.at(-1)?.path).toBe("/plans/" + plan + "/options/B")
+})
+
+test("máy từ chối giác riêng giữ nguyên bản trước", async () => {
+  replies.push(order(), nested, result, nested, { state: "failed", marker: null, error: "Vải quá hẹp." })
+  await nest(code, null)
+  const first = marker()
+  await nest()
+  expect(work().error).toBe("Vải quá hẹp.")
+  expect(marker()).toBe(first)
+})
+
+test.each(["failed", "404", "stopped"])("kế hoạch thay thế %s chưa có phương án giữ cả số liệu cũ", async reason => {
+  replies.push(order(), created, status(), detail(), { plan_id: "next" },
+    reason === "404" ? fail(404) : { ...status(reason === "failed" ? "failed" : "stopped", null), options: [] })
+  await startPlan(code)
+  const old = marker()
+  await startPlan(code)
+  expect(marker()).toBe(old)
+  expect(work().detail?.metrics).toEqual(metrics)
+  expect(work().planId).toBe(plan)
+  if (reason !== "stopped") expect(work().error).toBe(reason === "404" ? "Lỗi 404" : "Không thể giác.")
+})
+
+test("cỡ ước tính từ tệp không tham gia so rập hay tải lên", async () => {
+  const src = order().pieces
+  const extra = { ...src[0], size: "XS" }
+  const target = importOrder("mẫu", { W: 1500, order: { S: 1, XS: 3 }, pieces: [...src, extra], estimated: ["XS"] })
+  replies.push(order(), { ...order(), pieces: [extra] })
+  await readyOrder(target)
+  expect(requests[0].body?.pieces).toEqual(src)
+  expect(requests[1].path).toBe("/orders/base/variant")
+})
+
+test("phản hồi cuối của best không hủy lựa chọn mới đang tải", async () => {
+  const first = Promise.withResolvers<OptionDetail>(), newer = Promise.withResolvers<OptionDetail>()
+  replies.push(order(), created, status(), first.promise, newer.promise)
+  const pending = startPlan(code)
+  await vi.advanceTimersByTimeAsync(0)
+  const choice = choosePlan("C")
+  first.resolve(detail())
+  await pending
+  newer.resolve(detail("C", 444))
+  await choice
+  expect(work().detail?.key).toBe("C")
+  expect(marker().items[0].tx).toBe(444)
+})
+
+// POST /check, kế hoạch d9e05754ec6d73d7, sơ đồ 1, 27-12-2026
+const ok = { efficiency: 82.31513144365371, incomplete_sets: [], length_m: 2.717286, ok: true, problems: [] }
+const lock = () => { select([marker().items[0].id]); run("lock") }
+const exportsHtml = () => renderToStaticMarkup(createElement(Handover, { dirty: marker().dirty, run: selectedRun(marker())! }))
+
+test("vị trí khứ hồi kể cả bản sao đảo thứ tự, giữ mã rập gốc", () => {
+  const placed = [1, 0].flatMap(copy => [1, 2, 3].map(set_id => ({ ...placement, copy, set_id, size: set_id === 3 ? "M" : "S" })))
+  const items = fromPlacements(code, placed)
+  expect(toPlacements(items)).toEqual(placed)
+  expect(toPlacements(items.map((i, n) => n === 3 ? { ...i, placed: false } : i))).toEqual(placed.filter((_, n) => n !== 3))
+})
+
+test.each([400, 409])("PUT %i giữ bản chỉnh, số liệu và địa chỉ phía máy", async error => {
+  replies.push(order(), created, status(), detail(), ok, new Response(JSON.stringify({ error: "Sơ đồ 1 chồng lấn" }), { status: error }))
+  await startPlan(code)
+  const url = "/api/final/plans/" + plan + "/options/A/export"
+  expect(exportsHtml()).not.toContain(url)
+  expect(exportsHtml()).toContain("Đang kiểm tra phiên bản")
+  lock()
+  await vi.advanceTimersByTimeAsync(300)
+  await Promise.all([saveEdit(), saveEdit()])
+  expect(requests.filter(r => r.path.endsWith("/markers/1"))).toHaveLength(1)
+  expect(work().error).toBe("Sơ đồ 1 chồng lấn")
+  expect(work().detail?.metrics).toEqual(metrics)
+  expect(marker().dirty && marker().items[0].locked).toBe(true)
+  expect(exportsHtml()).not.toContain(url)
+  expect(exportsHtml()).toContain("Lưu bản chỉnh trước")
+})
+
+test("kiểm tra sau 300 ms, bỏ kết quả cũ, bản riêng chỉ lưu khi máy đồng ý", async () => {
+  const late = Promise.withResolvers<typeof ok>()
+  replies.push(order(), nested, result, late.promise, { ...ok, ok: false, incomplete_sets: [{ set_id: 2, size: "M", missing: ["FRP"] }] }, ok)
+  await nest(code, null)
+  lock()
+  await vi.advanceTimersByTimeAsync(299)
+  expect(requests.at(-1)?.path).toBe("/nest/n")
+  await vi.advanceTimersByTimeAsync(1)
+  run("lock")
+  nudge(1, 0)
+  await vi.advanceTimersByTimeAsync(300)
+  late.resolve(ok)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(requests.filter(r => r.path === "/check")).toHaveLength(2)
+  expect(renderToStaticMarkup(createElement(Inspector, { problems: findProblems(pieces, marker().items, marker().settings) }))).toContain("Bộ 2 (M) thiếu FRP")
+  await saveEdit()
+  expect(marker().dirty).toBe(true)
+  lock()
+  await vi.advanceTimersByTimeAsync(300)
+  await saveEdit()
+  expect(runLog.read().filter(r => r.kind !== "draft")).toHaveLength(2)
+  expect(exportsHtml()).toContain("Sơ đồ này (JSON)")
+  expect(exportsHtml()).not.toContain("/export")
+})
+
+test("giác lại giữ bàn, chặn sửa và lưu đúng phương án, hoàn tác sau PUT phải lưu lại", async () => {
+  const locked = { ...sheet.placements[0], locked: true }
+  const updated = { ...detail(), metrics: { ...metrics, total_m: 270 }, markers: [{ ...sheet, placements: [locked] }] }
+  replies.push(order(), created, status(), detail(), nested, { ...result, marker: { ...result.marker, placements: [locked] } }, ok, updated)
+  await startPlan(code)
+  lock()
+  const old = marker()
+  const pending = renest(400)
+  run("lock")
+  await renest()
+  await pending
+  expect(requests.filter(r => r.path === "/renest").map(r => r.body)).toEqual([{ plan_id: plan, placements: [locked], seconds: 300, ratio: sheet.ratio }])
+  expect(marker()).toMatchObject({ dirty: true, ratio: old.ratio, spreads: old.spreads, id: old.id })
+  await vi.advanceTimersByTimeAsync(300)
+  await saveEdit()
+  expect(work().detail?.metrics.total_m).toBe(270)
+  expect(work().status?.options[0].total_m).toBe(270)
+  expect(getState().choices[plan]).toBe("A")
+  expect(selectedRun(marker())).toMatchObject({ planId: plan, option: "A", kind: "hand" })
+  expect(marker().dirty).toBe(false)
+  undo()
+  expect(marker().dirty).toBe(true)
+})
+
+test.each([0, 1, 2] as const)("góc từng rập khi chiều %i", async direction => {
+  setAngle(code, "BK", 0)
+  changeFabric(code, { direction })
+  replies.push(order(), created, status(), { ...detail(), mode: ["free", "set", "one"][direction] })
+  await startPlan(code)
+  expect(requests[1].body?.angles).toEqual(direction ? [] : ["S","M","L","XL"].map(size => ({ id: "BK", size, angle: 0 })))
+  if (!direction) {
+    select([marker().items[0].id])
+    run("turn")
+    expect(marker().items[0].angle).toBe(0)
+    await nest(code, null)
+    expect(requests).toHaveLength(4)
+  }
+})
+
+test("trục y của máy hướng lên trên màn hình 3D", () => {
+  const a = lookAt({ yaw: 0, pitch: Math.PI / 3, zoom: 1 }, 3000, 1500, 10, 2)
+  expect(a[5]).toBeGreaterThan(0)
+})
+
+test.each(["width", "quantity", "direction", "limits", "angle"])("tách khỏi kế hoạch khi đổi %s", async field => {
+  replies.push(order(), created, status(), detail())
+  await startPlan(code)
+  if (field === "width") changeFabric(code, { width: 1440 })
+  if (field === "quantity") setOrdered(code, { M: 1, S: 1 })
+  if (field === "direction") changeFabric(code, { direction: 1 })
+  if (field === "limits") setLimits(code, { max_sets: 7 })
+  if (field === "angle") setAngle(code, "FRP", 180)
+  const variant = field === "width" || field === "quantity"
+  if (variant) replies.push({ ...order(), order_id: "variant" })
+  replies.push(ok, nested, result, ok)
+  lock()
+  await vi.advanceTimersByTimeAsync(300)
+  await renest(1)
+  await vi.advanceTimersByTimeAsync(300)
+  await saveEdit()
+  const calls = requests.filter(r => ["/check", "/renest"].includes(r.path))
+  expect(calls).toHaveLength(3)
+  for (const { body } of calls) {
+    expect(body).toMatchObject({ order_id: variant ? "variant" : "base", mode: field === "direction" ? "set" : "free" })
+    expect(body).not.toHaveProperty("plan_id")
+  }
+  expect(calls[1].body?.seconds).toBe(5)
+  expect(requests.some(r => r.path.includes("/markers/"))).toBe(false)
+})
+
+test("ghim giữ thứ tự và dùng đúng đường dẫn", async () => {
+  const pinned = { ...row, pinned: true }
+  replies.push([row, pinned, row, pinned], pinned)
+  expect(pinnedFirst(await listPlans())).toEqual([pinned, pinned, row, row])
+  await pinPlan(plan, true)
+  expect(requests).toEqual([{ path: "/plans?sort=new" }, { path: "/plans/" + plan, body: { pinned: true } }])
+})
+
+test.each(["queued", "running", "failed", "stopped", "done"] as const)("chạy tiếp %s cần phương án", state => {
+  expect(canContinue({ ...row, state }, false)).toBe(false)
+  expect(canContinue({ ...row, state }, true)).toBe(!["queued", "running"].includes(state))
+})
+
+test("chạy tiếp không gửi hai lần", async () => {
+  replies.push(created)
+  await Promise.all([historyAction(row, "continue"), historyAction(row, "continue")])
+  expect(requests.map(r => r.path)).toEqual(["/plans/" + plan + "/continue"])
+})
+
+test.each([0, 1, 2] as const)("chạy lại theo rập đơn gốc và thiết lập đang mở %i", async direction => {
+  changeFabric(code, { direction, minutes: 7 })
+  setLimits(code, { table_len: null, max_sets: null, max_plies: null })
+  setAngle(code, "R1", 180)
+  replies.push({ ...order(), pieces: ["S","M"].map(size => ({ size, id: "R1" })) }, { plan_id: "next" })
+  expect((await historyAction(row, "rerun"))?.plan_id).toBe("next")
+  expect(requests.at(-1)).toEqual({ path: "/plans/" + plan + "/rerun", body: {
+    mode: ["free", "set", "one"][direction], max_minutes: 7, limits: { table_len: null, max_sets: null, max_plies: null },
+    angles: direction ? [] : ["S","M"].map(size => ({ size, id: "R1", angle: 180 })),
+  } })
+})
+
+test("chi phí lấy tổng vải đã lưu, không tạo khổ thử", async () => {
+  const { default: Economics } = await import("./Economics")
+  replies.push(order(), created, status(), detail())
+  await startPlan(code)
+  const html = renderToStaticMarkup(createElement(Economics, { header: x => x }))
+  expect(html).toContain("255,790 m")
+  expect(html).toContain("Ước tính")
+  expect(html).not.toMatch(/145 cm|160 cm|minh họa|Số ví dụ/)
+})
+
+test("đổi đơn khi bản riêng đã được kiểm tra cần chờ kiểm tra mới", async () => {
+  replies.push(order(), nested, result, ok, { ...order(), order_id: "new" }, { ...ok, ok: false })
+  await nest(code, null)
+  lock()
+  await vi.advanceTimersByTimeAsync(300)
+  setOrdered(code, { S: 4 })
+  await saveEdit()
+  expect(marker().dirty).toBe(true)
+  await vi.advanceTimersByTimeAsync(300)
+  expect(requests.at(-1)?.body?.order_id).toBe("new")
+  expect(marker().validation?.result?.ok).toBe(false)
+})
+
+test("không giác lại khi còn chi tiết trong khay", async () => {
+  const d = detail()
+  d.markers[0].placements.push({ ...sheet.placements[0], set_id: 2 })
+  replies.push(order(), created, status(), d)
+  await startPlan(code)
+  lock()
+  select([marker().items[1].id])
+  run("tray")
+  await renest()
+  expect(requests.some(r => r.path === "/renest")).toBe(false)
+  expect(getState().toast?.text).toContain("khay")
+  expect(marker().items[0].locked).toBe(true)
+})
+
+test.each(["sai khóa", "thiếu", "lỗi"])("giác lại %s giữ bản trước", async kind => {
+  const data = { ...result, marker: { ...result.marker, placements: kind === "thiếu" ? [] : [{ ...placement, size: "S", tx: 0 }] } }
+  replies.push(order(), created, status(), detail(), nested, kind === "lỗi" ? fail(400) : data)
+  await startPlan(code)
+  lock()
+  const before = marker()
+  await renest()
+  expect(marker().items).toBe(before.items)
+  expect(work().error).toBeTruthy()
+  expect(work().busy).toBe(false)
+})
+
+test("mở lại kế hoạch của đơn chưa dùng thì vào chính đơn đó, đơn đã sửa thì giữ nguyên", () => {
+  const { code, base, ordered } = samples[0], file = { ...base, order: ordered }
+  expect(importOrder(code, file, true)).toBe(code)
+  changeFabric(code, { direction: 2 })
+  expect(importOrder(code, file, true)).toBe(code + " (2)")
+  expect(getState().settings[code].direction).toBe(2)
+})
+
+test("kế hoạch mở lại dùng giới hạn gốc, góc do máy kiểm tra", async () => {
+  replies.push(order(), status(), detail(), ok)
+  await restorePlan(plan, 1, row)
+  lock()
+  await vi.advanceTimersByTimeAsync(300)
+  expect(getState().limits[getState().code]).toEqual(row.limits)
+  expect(requests.at(-1)?.body).toEqual({ plan_id: plan, ratio: sheet.ratio, placements: [{ ...sheet.placements[0], locked: true }] })
+})
+
+test("không có JSON cho phương án chưa hợp lệ, báo cáo mở riêng", async () => {
+  const s = status()
+  s.options[0].valid = false
+  replies.push(order(), created, s, detail())
+  await startPlan(code)
+  const html = exportsHtml() + renderToStaticMarkup(createElement(ServerLinks, { plan, option: "A", valid: s.options[0].valid }))
+  expect(html).not.toContain("/export")
+  expect(html).toContain("/report")
+  expect(html).toContain('target="_blank"')
+  for (const label of ["PLT", "DXF", "SVG", "CSV", "Duyệt"]) expect(html).toContain(label)
+})
+
+test("góc cưỡng bức 180 độ cho cả hai cỡ, tắt khi đổi chế độ vải", async () => {
+  const src = order()
+  setAngle(code, "FRP", 180)
+  replies.push({ ...src, pieces: src.pieces.filter(p => p.size === "S" || p.size === "M") }, created, status(), detail())
+  await startPlan(code)
+  expect(requests[1].body?.angles).toEqual(["S", "M"].map(size => ({ size, id: "FRP", angle: 180 })))
+  const render = () => renderToStaticMarkup(createElement(OrderStep, { whole: false, askPrice: false, header: x => x }))
+  expect(render()).toContain("Góc FRP")
+  expect(render()).toContain("Góc đã đặt chỉ áp dụng")
+  for (const direction of [1, 2] as const) {
+    changeFabric(code, { direction })
+    expect(render()).not.toContain("Góc FRP")
+  }
+})
+
+test("đổi thứ tự khi giác lại, bảo toàn mã nội bộ và nhóm", () => {
+  const p = sheet.placements[0], start = [p, { ...p, copy: 1, locked: true }]
+  const items = fromPlacements(code, start).map(i => ({ ...i, group: 7 }))
+  const next = fromPlacements(code, [start[1], { ...p, tx: 101 }], items)
+  expect(next).toEqual([{ ...items[0], tx: 101 }, items[1]])
+  expect(() => fromPlacements(code, [p, p], items)).toThrow()
+})
+
+test("chiều dài, định mức, giới hạn lấy từ chi tiết, thiếu số không thay bằng không", async () => {
+  const d = detail()
+  d.proposed = { table_len: 6800, max_plies: null, max_sets: 3 }
+  replies.push(order(), created, status(), d)
+  await startPlan(code)
+  const html = renderToStaticMarkup(createElement(Inspector, { problems: findProblems(pieces, marker().items, marker().settings) }))
+  for (const text of ["2,717 m", "1,066 m/sp", "0,747 m/sp", "41,571 m", "1,00 phút", "6,800 m", ">–<"]) expect(html).toContain(text)
+  expect(html).not.toMatch(/8,000 m|mục tiêu|Khoảng cách|Biên mỗi bên/)
+})
+
+const orderHtml = () => renderToStaticMarkup(createElement(OrderStep, { whole: true, askPrice: false, header: x => x }))
+const problems = () => findProblems(pieces, marker().items, marker().settings)
+const inspector = () => renderToStaticMarkup(createElement(Inspector, { problems: problems() }))
+const two = (key: Key = "A") => ({ ...detail(key), markers: [sheet, { ...sheet, marker_id: 2 }] })
+const queued = { ...status("queued", null), options: [] }
+const field = (html: string, label: string) => {
+  const row = html.split("</label>").find(part => part.includes(label + "</span>"))
+  const value = row?.match(/<input [^>]*value="([^"]*)"/)?.[1]
+  if (!value) throw Error("Thiếu giá trị " + label)
+  return Number(value)
+}
+
+test.each([{ spreads: [] }, { spreads: [10] }])("R3.1 mỗi lần giác giữ số lớp riêng $spreads", async ({ spreads }) => {
+  vi.stubGlobal("location", { hash: "" })
+  await importFile(jsonFile("R1", 1500), code, true)
+  const sample = { ...sheet, length_m: 0.06, ratio: [{ size: "S", sets: 1 }], efficiency: 5.3333,
+    placements: [{ ...placement, size: "S", piece_id: "R1", angle: 180, tx: 60, ty: 80 }] }
+  replies.push({ ...order(), pieces: small.pieces, order: [{ size: "S", quantity: 100 }] }, created, status(),
+    { ...detail(), markers: [sample] }, nested, { ...result, marker: { ...sample, spreads } })
+  await startPlan(getState().code)
+  await nest()
+  const runs = runLog.read(), [chosen, other] = runs
+  expect(runs).toHaveLength(2)
+  expect(usage(other).total).toBe(6)
+  expect(usage(chosen).total).toBe(spreads.length ? 0.6 : undefined)
+  const html = renderToStaticMarkup(createElement(Compare))
+  expect(html).toContain("Tổng vải trải</th><td>–</td><td>–</td><td>–</td>")
+  expect(normsCsv(other)).toContain('"Vải cần (m)";"6,0"')
+  expect(normsCsv(chosen)).toContain('"Vải cần (m)";"' + (spreads.length ? "0,6" : "–") + '"')
+})
+
+test.each([0, 1, 2] as const)("R3.2 đổi thiết lập rồi chọn B, màn hình khớp yêu cầu chiều %i", async direction => {
+  vi.stubGlobal("location", { hash: "#giac/" + plan + "-1" })
+  changeFabric(code, { width: 1450, direction: direction === 0 ? 2 : 0 })
+  const old = { width: 1450, mode: direction === 0 ? "one" : "free" }
+  replies.push(order(), { ...order(), width: 1450 }, created, status(), { ...detail(), ...old }, { ...two("B"), ...old })
+  await startPlan(code)
+  changeFabric(code, { width: 1610, direction })
+  setOrdered(code, { S: 81 })
+  setLimits(code, { max_plies: 45, table_len: 6200, max_sets: 6 })
+  setMinutes(code, 9)
+  await choosePlan("B")
+  changeSettings({ maxSeconds: 37 })
+  openMarker(plan + "-2")
+  setState({ tab: "run" })
+  const html = inspector(), form = orderHtml()
+  expect(html).toContain("Theo cài đặt cũ: khổ 145 cm")
+  expect(html).toContain("161 cm")
+  const modes = ["Hai chiều", "Một chiều theo bó", "Một chiều cả sơ đồ"]
+  const selected = modes.findIndex(name => html.includes(">" + name + "</span>"))
+  expect(selected).toBe(direction)
+  const width = field(form, "Khổ vải") * 10, quantity = field(form, "Cỡ S")
+  const max_plies = field(form, "Số lớp mỗi bàn"), table_len = field(form, "Dài bàn tối đa") * 1000
+  const max_sets = field(form, "Bộ tối đa / sơ đồ"), max_minutes = field(form, "Thời gian lập kế hoạch")
+  const seconds = field(html, "Thời gian tối đa")
+  expect([width, quantity, max_plies, table_len, max_sets, max_minutes, seconds]).toEqual([1610, 81, 45, 6200, 6, 9, 37])
+  expect(field(form, "Thời gian giác riêng")).toBe(seconds)
+  replies.push({ ...order(), width: 1610, order_id: "v" }, nested, result, { plan_id: "next" }, queued)
+  await nest()
+  expect(inspector()).not.toContain("Theo cài đặt cũ")
+  undo()
+  expect(inspector()).toContain("Theo cài đặt cũ: khổ 145 cm")
+  setAngle(code, "BK", 180)
+  if (!direction) expect(orderHtml()).toContain('value="180" selected=""')
+  await startPlan(code)
+  const mode = ["free", "set", "one"][selected]
+  expect(requests[6].body).toEqual({ width, order: [{ size: "S", quantity }] })
+  expect(requests[7].body).toEqual({ order_id: "v", mode, seconds, table_len, max_sets, ratio: sheet.ratio })
+  expect(requests[9].body).toEqual({ order_id: "v", order_name: code, mode, max_minutes,
+    limits: { max_plies, max_sets, table_len },
+    angles: direction ? [] : order().pieces.filter(p => p.id === "BK").map(p => ({ size: p.size, id: "BK", angle: 180 })) })
+})
+
+test("R3.2 số giây theo đơn khi chuyển sơ đồ", async () => {
+  replies.push(order(), created, status(), two(), nested, result)
+  await startPlan(code)
+  changeSettings({ maxSeconds: 23 })
+  openMarker(plan + "-2")
+  await nest()
+  expect(requests[4].body?.seconds).toBe(23)
+  undo()
+  openMarker(plan + "-1")
+  changeSettings({ maxSeconds: 49 })
+  openMarker(plan + "-2")
+  expect(marker().settings.maxSeconds).toBe(49)
+})
+
+test("R3.2 thời gian đã gửi không đổi khi sửa trong lúc chờ", async () => {
+  const late = Promise.withResolvers<typeof created>()
+  replies.push(order(), late.promise, status(), detail(), detail("B"))
+  setMinutes(code, 4)
+  const pending = startPlan(code)
+  await vi.advanceTimersByTimeAsync(0)
+  setMinutes(code, 8)
+  late.resolve(created)
+  await pending
+  await choosePlan("B")
+  expect(requests[1].body?.max_minutes).toBe(4)
+  expect(marker().settings.minutes).toBe(8)
+  expect(selectedRun(marker())!.settings.minutes).toBe(4)
+  expect(inspector()).toContain("Theo cài đặt cũ")
+})
+
+test("R3.2 mở lại rồi đổi thời gian, B giữ thời gian của kế hoạch", async () => {
+  replies.push(order(), status(), detail(), detail("B"))
+  await restorePlan(plan, 1, row)
+  setMinutes(getState().code, 7)
+  await choosePlan("B")
+  expect(marker().settings.minutes).toBe(7)
+  expect(selectedRun(marker())!.settings.minutes).toBe(row.max_minutes)
+})
+
+test.each([false, true])("R3.2 chặn cỡ đã bỏ, có khóa %s", async locked => {
+  replies.push(order(), created, status(), detail())
+  await startPlan(code)
+  if (locked) lock()
+  setOrdered(code, { S: 0, M: 1 })
+  const before = marker()
+  if (locked) await renest()
+  else await nest()
+  expect(getState().toast?.text).toBe("Đơn không còn cỡ S, hãy lập kế hoạch mới")
+  expect(marker()).toBe(before)
+  expect(requests).toHaveLength(4)
+})
+
+// Mẫu POST /orders trong final-ui-api, chỉ thay khổ và số lượng theo từng ca.
+const small = { order: { S: 100 }, pieces: [{ size: "S", id: "R1", quantity: 1, vertices: [[0, 0], [60, 0], [60, 80], [0, 80]] }] }
+const jsonFile = (name: string, width?: number) => new File([JSON.stringify({ ...small, W: width })], name + ".json")
+
+test.each(["json", "csv", "lỗi"])("R3.3 bỏ lượt đọc chậm %s sau lần chọn cuối", async kind => {
+  vi.stubGlobal("location", { hash: "" })
+  const slow = Promise.withResolvers<string>(), file = new File([], kind === "csv" ? "cũ.csv" : "cũ.json")
+  vi.spyOn(file, "text").mockReturnValue(slow.promise)
+  const pending = importFile(file, code, true)
+  await importFile(jsonFile("mới", 1370), code, true)
+  const latest = getState(), hash = location.hash
+  slow.resolve(kind === "csv" ? "S,M\n3,5" : kind === "json" ? await jsonFile("cũ", 1610).text() : "!")
+  await pending
+  expect(getState() === latest).toBe(true)
+  expect(location.hash).toBe(hash)
+  expect(getState().settings[latest.code].width).toBe(1370)
+})
+
+test("R3.4 thiếu khổ, chặn cả hai lệnh đến khi nhập", async () => {
+  vi.stubGlobal("location", { hash: "" })
+  await importFile(jsonFile("không khổ"), code, true)
+  const name = getState().code, html = orderHtml()
+  expect(html).toContain("File không có khổ vải, hãy nhập")
+  expect(html.includes("Rập rộng hơn khổ vải")).toBe(false)
+  expect(html).toMatch(/Khổ vải<\/span>[^]*?<input [^>]*aria-invalid="true"[^>]*value=""/)
+  for (const label of ["Lập kế hoạch cắt", "Giác một sơ đồ"]) {
+    expect(html).toMatch(new RegExp('<button [^>]*disabled=""[^>]*>(?:<svg[^]*?</svg>)?' + label))
+  }
+  await startPlan(name)
+  await nest(name, null)
+  expect(requests).toHaveLength(0)
+  changeFabric(name, { width: 1430 })
+  expect(orderHtml()).not.toContain("File không có khổ")
+  replies.push({ ...order(), width: 1430 }, created, queued)
+  await startPlan(name)
+  expect(requests[0].body?.W).toBe(1430)
+  expect(requests[1].path).toBe("/plans")
+  changeFabric(name, { width: 1480 })
+  replies.push({ ...order(), width: 1480 })
+  await readyOrder(name)
+  expect(requests.at(-1)).toMatchObject({ path: "/orders/base/variant", body: { width: 1480 } })
+})
+
+test.each(["đang tải", "xếp hàng"])("R3.6 đổi sang sơ đồ 2 khi %s", async phase => {
+  const late = Promise.withResolvers<OptionDetail>()
+  replies.push(order(), [row], ...phase === "xếp hàng" ? [queued, status(), two()] : [status(), late.promise])
+  const first = restorePlan(plan, 1)
+  await vi.advanceTimersByTimeAsync(0)
+  const second = restorePlan(plan, 2)
+  late.resolve(two())
+  await Promise.all([first, second])
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(marker().id).toBe(plan + "-2")
+  expect(requests.filter(r => r.path.endsWith("/order"))).toHaveLength(1)
+})
+
+test("R3.7 chặn thay kế hoạch khi B đang tải, thất bại vẫn sửa và giác được", async () => {
+  const late = Promise.withResolvers<OptionDetail>()
+  replies.push(order(), created, status(), detail(), late.promise, { plan_id: "next" }, { ...queued, state: "failed" }, nested, result)
+  await startPlan(code)
+  const pending = choosePlan("B")
+  await startPlan(code)
+  expect(requests).toHaveLength(5)
+  late.resolve(detail("B"))
+  await pending
+  await startPlan(code)
+  expect(work().detail?.key).toBe("B")
+  expect(work().loading).toBeUndefined()
+  expect(getState().choices[plan]).toBe("B")
+  expect(isBusy(getState())).toBe(false)
+  select([marker().items[0].id])
+  nudge(1, 0)
+  expect(marker().dirty).toBe(true)
+  undo()
+  await nest()
+  expect(runLog.read().filter(r => r.kind !== "draft")).toHaveLength(3)
+})
+
+test.each(["thử lại", "bỏ", "sửa đơn"])("R3.8 mất kết nối, %s", async action => {
+  const failures = () => [Error(), fail(500), Error(), fail(503)]
+  replies.push(order(), created, ...failures(), queued, ...failures(), Error())
+  await startPlan(code)
+  await vi.advanceTimersByTimeAsync(8000)
+  expect(work().busy).toBe(true)
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(work().busy).toBe(false)
+  expect(requests).toHaveLength(12)
+  for (const html of [renderToStaticMarkup(createElement(Progress)), orderHtml()]) {
+    for (const text of ["Mất kết nối với máy tính toán", "Thử lại", "Bỏ theo dõi"]) expect(html).toContain(text)
+  }
+  if (action === "thử lại") {
+    replies.push(status(), detail())
+    await resumePlan()
+    expect(marker().id).toBe(plan + "-1")
+    expect(requests.slice(12).map(r => r.path)).toEqual(["/plans/" + plan, "/plans/" + plan + "/options/A"])
+  } else {
+    if (action === "bỏ") dismissPlan()
+    setOrdered(code, { S: 11 })
+    expect(getState().ordered[code]).toEqual({ S: 11 })
+    await resumePlan()
+    expect(work().error).toBeUndefined()
+    expect(requests).toHaveLength(12)
+  }
+})
+
+test("R3.8 quá tải khi đọc kế hoạch thay thế, bỏ theo dõi vẫn giữ bản cũ", async () => {
+  replies.push(order(), created, status(), detail(), { plan_id: "next" }, ...Array.from({ length: 5 }, () => fail(429)))
+  await startPlan(code)
+  const old = marker()
+  await startPlan(code)
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(work().error).toBe("Mất kết nối với máy tính toán")
+  dismissPlan()
+  expect(work().planId).toBe(plan)
+  expect(marker()).toBe(old)
+  expect(isBusy(getState())).toBe(false)
+})
+
+test("R3.8 mất kết nối sau kết quả đầu, giữ nút thử lại đến khi bỏ theo dõi", async () => {
+  replies.push(order(), created, status("running"), detail(), ...Array.from({ length: 5 }, () => Error()))
+  await startPlan(code)
+  await vi.advanceTimersByTimeAsync(5000)
+  const old = marker()
+  await choosePlan("B")
+  expect(requests).toHaveLength(9)
+  expect(renderToStaticMarkup(createElement(Progress))).toContain("Thử lại")
+  dismissPlan()
+  expect(work().error).toBeUndefined()
+  expect(marker()).toBe(old)
+  expect(work().detail?.key).toBe("A")
+})
+
+test.each([false, true])("R3.9 giữ tỉ lệ, gợi ý và giây sau 429, tự động %s", async automatic => {
+  setSingle(code, { sets: { S: 7 }, automatic })
+  changeFabric(code, { maxSeconds: 51 })
+  openOrder("V3207-BLUE")
+  expect(orderHtml()).not.toContain("Số bộ cỡ S")
+  openOrder(code)
+  replies.push(order(), fail(429))
+  await nest(code, automatic ? null : { S: 7 })
+  expect(requests[1].body).toMatchObject({ seconds: 51, ratio: automatic ? null : [{ size: "S", sets: 7 }] })
+  expect(work().error).toBe("Lỗi 429")
+  const html = orderHtml()
+  expect(html).toContain('value="51"')
+  expect(html.includes('checked=""/>Máy gợi ý')).toBe(automatic)
+  setSingle(code, { automatic: false })
+  expect(orderHtml()).toMatch(/Số bộ cỡ S<\/span>[^]*?<input [^>]*value="7"/)
+})
+
+test("R3.10 tên đơn 121 ký tự giữ đủ 120 ký tự Unicode khi gửi", async () => {
+  const name = "A".repeat(119) + "🧵B"
+  const key = importOrder(name, samples[0].base, true)
+  replies.push(order(), created, queued)
+  await startPlan(key)
+  expect(requests[1].body?.order_name).toBe(name.slice(0, -1))
+  expect(orderHtml()).toContain(name)
+})
+
+test("R3.11a lỗi chọn B trả đánh dấu về A", async () => {
+  replies.push(order(), created, status(), detail(), fail(400))
+  await startPlan(code)
+  await choosePlan("B")
+  expect(work().detail?.key).toBe("A")
+  expect(getState().choices[plan]).toBe("A")
+  expect(work().error).toBe("Lỗi 400")
+})
+
+test("R3.11b lỗi mở lại đến sau khi thay đơn cùng mã", async () => {
+  const late = Promise.withResolvers<Response>()
+  replies.push(late.promise)
+  const pending = restorePlan(plan, 1)
+  importOrder("đơn mới", { ...samples[0].base, W: 1420 })
+  late.resolve(fail(404))
+  await pending
+  expect(work().error).toBeUndefined()
+  expect(getState().settings["đơn mới"].width).toBe(1420)
+  expect(getState().settings[code].width).toBe(1500)
+})
+
+test("R3.11c chỉ đặt cỡ ước tính, tải một bộ thật rồi đổi đơn", async () => {
+  const src = order().pieces, extra = { ...src[0], size: "XS" }
+  const target = importOrder("mẫu", { W: 1500, order: { XS: 3 }, pieces: [...src, extra], estimated: ["XS"] })
+  replies.push(order(), { ...order(), pieces: [extra] })
+  await readyOrder(target)
+  expect(requests[0].body?.order).toEqual({ [src[0].size]: 1 })
+  expect(requests[0].body?.pieces).toEqual(src)
+  expect(requests[1]).toEqual({ path: "/orders/base/variant", body: { width: 1500, order: [{ size: "XS", quantity: 3 }] } })
+  expect(getState().ordered[target].XS).toBe(3)
+})
+
+test.each(["2D", "3D"])("R3.11d %s giữ chiều dài máy trả tới khi sửa", async mode => {
+  replies.push(order(), created, status(), detail())
+  await startPlan(code)
+  setState({ solidTab: "layers" })
+  const render = () => renderToStaticMarkup(mode === "3D" ? createElement(SolidInspector) : createElement(Fabric, {
+    problems: problems(), surfaces: { svg: { current: null }, tray: { current: null } }, zoom: 1, onZoom: () => {}, onMeasure: () => {},
+  }))
+  const label = mode === "3D" ? "163,0 m" : "Cuối sơ đồ 2,717 m"
+  expect(render().includes(label)).toBe(true)
+  select([marker().items[0].id])
+  nudge(1, 0)
+  expect(render()).not.toContain(label)
+})
+
+test("R6 chỉ báo khi làm mới cùng phương án, bỏ qua lần đầu và best khác", async () => {
+  const receive = vi.fn(), unwatch = watchResults(receive)
+  try {
+    const next = status("running")
+    next.options[0].efficiency = 95
+    const refreshed = detail("A", 400)
+    refreshed.markers[0].efficiency = 83.86
+    replies.push(order(), created, status("running"), detail(), next, refreshed, status("done", "B"), detail("B", 300))
+    await startPlan(code)
+    expect(receive).not.toHaveBeenCalled()
+    expect(appliedEfficiency.get(marker().items)?.value).toBe(sheet.efficiency)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(receive).toHaveBeenCalledWith({ id: marker().id, option: "A", items: marker().items, server: refreshed.markers[0] })
+    expect(appliedEfficiency.get(marker().items)?.value).toBe(83.86)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(marker().option).toBe("B")
+    replies.push(detail("A"))
+    await choosePlan("A")
+    expect(receive).toHaveBeenCalledOnce()
+  } finally { unwatch() }
+})
+
+test("R6 giác tự động và giác lại báo hiệu suất máy dù bản chỉnh chưa lưu", async () => {
+  replies.push(order(), nested, result, nested, result)
+  await nest(code, null)
+  setState({ solidTab: "layers" })
+  expect(renderToStaticMarkup(createElement(SolidInspector))).toMatch(/disabled=""[^>]*>Trải vải/)
+  const receive = vi.fn(), unwatch = watchResults(receive)
+  try {
+    await nest()
+    expect(receive).toHaveBeenCalledOnce()
+    expect(receive.mock.calls[0][0].items).toBe(marker().items)
+    lock()
+    const updated = { ...result.marker, efficiency: 84.33, placements: [{ ...sheet.placements[0], locked: true }] }
+    replies.push(nested, { ...result, marker: updated })
+    await renest()
+    expect(marker().dirty).toBe(true)
+    expect(appliedEfficiency.get(marker().items)?.value).toBe(84.33)
+    expect(receive).toHaveBeenCalledTimes(2)
+    expect(receive.mock.calls[1][0].server).toEqual(updated)
+  } finally { unwatch() }
+})
+
+const drafts = () => runLog.read().filter(r => r.kind === "draft")
+
+test("R4.1 bản nháp qua đổi phương án, kế hoạch mới, tiếp, chạy lại, thử lại, nhập, đổi đơn, tải lại và 409", async () => {
+  const original = detail()
+  original.markers[0].placements[0].ty = 0
+  replies.push(order(), created, status(), original)
+  await startPlan(code)
+  select([marker().items[0].id])
+  nudge(0, 1)
+  const draft = drafts()[0]
+  const check = () => expect(drafts().find(r => r.id === draft.id)?.items[0].ty).toBe(10)
+  check()
+  replies.push(detail("B"))
+  await choosePlan("B")
+  check()
+  replies.push({ plan_id: "second" }, status(), detail())
+  await startPlan(code)
+  check()
+  replies.push(created, order(), status(), original)
+  await historyAction(row, "continue")
+  await restorePlan(plan, 1, row, true)
+  check()
+  replies.push(order(), { plan_id: "third" }, order(), status(), detail())
+  const next = await historyAction(row, "rerun")
+  await restorePlan("third", 1, next)
+  check()
+  setState({ work: { ...getState().work, [getState().code]: { ...getState().work[getState().code], paused: {} } } })
+  replies.push(status(), detail())
+  await resumePlan()
+  check()
+  importOrder("Lot-B", samples[0].base)
+  check()
+  openOrder("V3207-BLUE")
+  check()
+  setState(firstState())
+  check()
+  replies.push(original, status(), fail(409))
+  const { openLogged, planOwner } = await import("./store")
+  await openLogged(draft)
+  expect(planOwner(marker())).toBe(plan)
+  await saveEdit()
+  expect(work().error).toBe("Lỗi 409")
+  check()
+  replies.push({ ...original, markers: [{ ...sheet, placements: toPlacements(marker().items) }] })
+  await saveEdit()
+  expect(runLog.get(draft.id)).toEqual(draft)
+  expect(selectedRun(marker())).toMatchObject({ kind: "hand", owner: marker().session })
+  expect(marker().run).not.toBe(draft.id)
+})
+
+test("R4.1 tự động và từng phương án có bản nháp riêng", async () => {
+  replies.push(order(), created, status(), detail(), nested, result, detail("B"), detail())
+  await startPlan(code)
+  lock()
+  await nest()
+  lock()
+  await choosePlan("B")
+  lock()
+  await choosePlan("A")
+  expect(marker().dirty).toBe(true)
+  const layouts = drafts().map(d => d.layout)
+  expect(new Set(layouts).size).toBe(3)
+})
+
+test("R4.2 Lot-A và Lot-B trùng rập, phân biệt tên, khổ và số lượng", async () => {
+  const lot = { ...samples[0].base, order: { S: 100 } }
+  const a = importOrder("Lot-A", lot)
+  replies.push(order(), created, status(), detail())
+  await startPlan(a)
+  lock()
+  const before = marker()
+  changeFabric(a, { direction: 2 })
+  const file = { ...lot, order: { S: 80 } }
+  const b = importOrder("Lot-B", file)
+  expect([a, b]).toEqual(["Lot-A", "Lot-B"])
+  expect(importOrder("Lot-B", lot)).toBe("Lot-B (2)")
+  expect(importOrder("Lot-B", { ...lot, W: 1490 })).toBe("Lot-B (3)")
+  expect(importOrder("Lot-B", structuredClone(file))).toBe(b)
+  replies.push(order(), { plan_id: "b" }, queued)
+  await startPlan(b)
+  expect(requests.at(-2)?.body?.order_name).toBe("Lot-B")
+  openOrder(a)
+  expect(marker().items).toBe(before.items)
+  expect(getState().settings[a].direction).toBe(2)
+  expect(drafts()[0].code).toBe(a)
+})
+
+test.each([200, 400, 409])("R4.6 lưu khi tạm dừng %i rồi chọn phương án", async http => {
+  replies.push(order(), created, status(), detail())
+  await startPlan(code)
+  setState({ work: { ...getState().work, [code]: { ...work(), paused: {}, error: "Mất kết nối" } } })
+  lock()
+  replies.push(http === 200 ? detail() : fail(http))
+  await saveEdit()
+  expect(marker().dirty).toBe(http !== 200)
+  const html = renderToStaticMarkup(createElement(Progress))
+  for (const text of ["Thử lại", "Bỏ theo dõi"]) expect(html).toContain(text)
+  expect(drafts().length).toBe(http === 200 ? 0 : 1)
+  dismissPlan()
+  replies.push(detail("B"))
+  await choosePlan("B")
+  expect(work().detail?.key).toBe("B")
+})
+
+test("R4.6 xóa dài bàn trở lại giới hạn đề xuất", async () => {
+  setLimits(code, { table_len: null })
+  replies.push(order(), created, status(), { ...detail(), proposed: { ...proposed, table_len: 6930 } })
+  await startPlan(code)
+  expect(marker().settings.maxLength).toBe(6930)
+  setLimits(code, { table_len: 5000 })
+  expect(marker().settings.maxLength).toBe(5000)
+  setLimits(code, { table_len: null })
+  expect(marker().settings.maxLength).toBe(6930)
+  expect(getState().limits[code].table_len).toBeNull()
+})
+
+test("R4.8 Đo chặn chọn, công cụ, hoàn tác, giác và phương án đến khi chọn V", async () => {
+  const { startTool } = await import("./tools")
+  replies.push(order(), created, status(), detail())
+  await startPlan(code)
+  lock()
+  const before = marker()
+  startTool("ruler")
+  expect(getState().selection.size).toBe(0)
+  select([before.items[0].id])
+  run("lock")
+  undo()
+  await nest()
+  await choosePlan("B")
+  expect(requests).toHaveLength(4)
+  expect(marker()).toBe(before)
+  expect(getState().selection.size).toBe(0)
+  startTool("select")
+  undo()
+  expect(marker().items[0].locked).toBe(false)
+})
+
+test("R4.9 XS, XXL, XXXL từ JSON đến kế hoạch và so sánh", async () => {
+  vi.stubGlobal("location", { hash: "" })
+  const sizes = ["XS", "XXL", "XXXL"], pieces = sizes.map(size => ({ ...small.pieces[0], size }))
+  await importFile(new File([JSON.stringify({ W: 1500, pieces, order: { XS: 2, XXL: 3, XXXL: 4 } })], "size.json"), code, true)
+  for (const size of sizes) expect(orderHtml()).toContain("Cỡ " + size)
+  const data = { ...sheet, ratio: sizes.map(size => ({ size, sets: 1 })),
+    placements: sizes.map((size, i) => ({ ...placement, piece_id: "R1", size, set_id: i + 1, tx: 60 * i, ty: 0 })) }
+  replies.push({ ...order(), pieces }, created, status(), { ...detail(), markers: [data] })
+  await startPlan("size")
+  expect(requests[0].body?.order).toEqual({ XS: 2, XXL: 3, XXXL: 4 })
+  const html = renderToStaticMarkup(createElement(Compare))
+  for (const size of sizes) expect(html).toContain(size + "×1")
+})
+
+test.each(["continue", "rerun"] as const)("R4.6 %s trả lời khi đã chuyển trang, chỉ mở từ thông báo", async action => {
+  vi.stubGlobal("location", { hash: "#giac" })
+  const { runHistory } = await import("./planHistory")
+  const late = Promise.withResolvers<typeof created>()
+  if (action === "rerun") replies.push(order())
+  replies.push(late.promise)
+  const close = vi.fn()
+  const pending = runHistory(row, action, close)
+  await vi.advanceTimersByTimeAsync(0)
+  if (action === "continue") openOrder("V3207-BLUE")
+  else location.hash = "#npc-bot"
+  late.resolve(created)
+  await pending
+  expect(close).not.toHaveBeenCalled()
+  expect(getState().toast?.action).toBe("Mở")
+  expect(location.hash).toBe(action === "continue" ? "#giac" : "#npc-bot")
+})
+
+test.each(["busy", "loading", "paused", "width", "size"])("R4.5 lý do chặn %s khớp nút và lệnh", async field => {
+  const { blockedReason } = await import("./store")
+  const { MarkerActions } = await import("./Marker")
+  replies.push(order(), created, status(), detail())
+  await startPlan(code)
+  if (field === "width") changeFabric(code, { width: 0 })
+  else if (field === "size") setOrdered(code, { M: 2 })
+  else setState({ work: { ...getState().work, [code]: { ...work(), [field]: true } } })
+  const reason = blockedReason("nest")
+  expect(reason).toBeTruthy()
+  expect(renderToStaticMarkup(createElement(MarkerActions))).toContain(reason)
+  await nest()
+  expect(getState().toast?.text).toBe(reason)
+  expect(requests).toHaveLength(4)
+})
+
+test.each(["khác", "lỗi", "đúng"])("R4.4 đối chiếu phiên bản %s trước khi xuất hoặc mở nháp", async kind => {
+  const { currentOption } = await import("./runLog")
+  const { openLogged, planOwner } = await import("./store")
+  replies.push(order(), created, status(), detail())
+  await startPlan(code)
+  lock()
+  const draft = drafts()[0]
+  const response = () => kind === "lỗi" ? fail(500) : kind === "khác" ? detail("A", 22) : detail()
+  replies.push(response(), response(), status())
+  expect(!!await currentOption(draft)).toBe(kind === "đúng")
+  await openLogged(draft)
+  expect(!!planOwner(marker())).toBe(kind === "đúng")
+  expect(marker().items[0].locked).toBe(true)
+})
+
+test("R4.7 logo, nhóm đã chạy có cả kế hoạch đang chạy, đã xong và nháp", async () => {
+  const { Logo } = await import("../../App")
+  const { LogList } = await import("./Runs")
+  const { entries } = await import("./comparison")
+  expect(renderToStaticMarkup(createElement(Logo))).toContain('href="/gioi-thieu/" aria-label="Về trang giới thiệu"')
+  replies.push(order(), created, status(), detail())
+  await startPlan(code)
+  lock()
+  const all = entries(runLog.read(), [{ ...row, order_name: "Đơn 1" }, { ...row, plan_id: "running", order_name: "Đơn 2", best: null, state: "running" }])
+  const html = renderToStaticMarkup(createElement(LogList, { all, limit: 100, more: vi.fn(), error: "" }))
+  for (const label of ["Đơn 1", "Đơn 2", "Đang chạy", "Mở bản nháp", "150 cm", "Hai chiều"]) expect(html).toContain(label)
+})
+
+test("R4.1 khôi phục rập ước tính, góc, nhóm, khóa và khay sau khi mất đơn đang mở", async () => {
+  const { openLogged } = await import("./store")
+  const src = order().pieces
+  const extra = { ...src.find(p => p.id === "BK")!, size: "XS" }
+  const target = importOrder("Ước tính", { W: 1420, order: { XS: 3 }, pieces: [...src, extra], estimated: ["XS"] })
+  setAngle(target, "BK", 0)
+  const data = { ...sheet, ratio: [{ size: "XS", sets: 3 }], placements: [1, 2, 3].map(set_id => ({ ...placement, set_id, size: "XS" })) }
+  replies.push(order(), { ...order(), pieces: [extra] }, created, status(), { ...detail(), width: 1420, markers: [data] })
+  await startPlan(target)
+  select(marker().items.slice(0, 2).map(i => i.id))
+  run("group")
+  run("lock")
+  select([marker().items[2].id])
+  run("tray")
+  const draft = structuredClone(drafts()[0])
+  orders.splice(0, orders.length, ...samples)
+  pieces.delete(draft.items[0].piece)
+  setState(firstState())
+  replies.push(fail(404))
+  await openLogged(draft)
+  expect(marker().items).toEqual(draft.items)
+  expect(marker().items[0].group).toBeGreaterThan(0)
+  expect(marker().items[0].locked).toBe(true)
+  expect(marker().items[2].placed).toBe(false)
+  expect(pieces.get(draft.items[0].piece)?.estimated).toBe(true)
+  expect(marker().settings).toMatchObject({ width: 1420, forced: { BK: 0 } })
+  expect(getState().ordered[target].XS).toBe(3)
+  expect(marker().detached).toBe(true)
+})
+
+test("R4.1 sửa sau hoàn tác chỉ cập nhật một bản nháp", async () => {
+  replies.push(order(), created, status(), detail())
+  await startPlan(code)
+  select([marker().items[0].id])
+  nudge(0, 1)
+  const draft = drafts()[0]
+  undo()
+  nudge(0, 2)
+  expect(drafts().map(r => r.id)).toEqual([draft.id])
+  expect(drafts()[0].items[0].ty).toBe(placement.ty + 20)
+})
+
+test("R4.3 so sánh sau khi đổi chiều lần thứ ba, không có sơ đồ mở", async () => {
+  replies.push(order(), nested, result, nested, result)
+  await nest(code, null)
+  changeFabric(code, { direction: 2 })
+  await nest()
+  changeFabric(code, { direction: 1, width: 1630 })
+  setState({ id: "", markers: [] })
+  const html = renderToStaticMarkup(createElement(Compare))
+  expect(html).toContain("Lần 1 · Hai chiều · khổ 150 cm")
+  expect(html).toContain("Lần 2 · Một chiều cả sơ đồ · khổ 150 cm")
+  expect(html).not.toContain("163 cm")
+})
+
+test("R4.4 xuất theo bản chọn, không lấy từ bản tự động đang mở", async () => {
+  const { Exports } = await import("./Compare")
+  const { entries } = await import("./comparison")
+  const { forServer } = await import("./exportMarker")
+  const { toContest } = await import("../../lib/exportFile")
+  replies.push(order(), created, status(), detail(), nested, result)
+  await startPlan(code)
+  await nest()
+  const [whole] = entries([], [{ ...row, best: "B" }])
+  const html = renderToStaticMarkup(createElement(Exports, { entry: whole }))
+  for (const suffix of ["export", "report"]) expect(html).toContain("/plans/" + plan + "/options/B/" + suffix)
+  expect(html).not.toContain("Sơ đồ này (JSON)")
+  const [auto] = entries([selectedRun(marker())!], [])
+  const single = renderToStaticMarkup(createElement(Exports, { entry: auto }))
+  expect(single).toContain("Sơ đồ này (JSON)")
+  expect(single).not.toContain("/options/")
+  const run = runLog.read().find(r => r.kind === "plan")!
+  const file = forServer(run)
+  const json = JSON.parse(toContest({ markers: [file.marker] }, file.pieces))
+  expect(json.markers[0].spreads).toEqual([60, 40])
+  expect(json.placements[0]).toMatchObject({ size: "S", piece_id: "BK", set_id: 1 })
+})
+
+test("R4.1 chọn lại bản kế hoạch sau khi giác tự động trả đúng vị trí gốc", async () => {
+  const { runHistory } = await import("./planHistory")
+  vi.stubGlobal("location", { hash: "#giac/danh-sach" })
+  replies.push(order(), created, status(), detail("A", 25), nested, result)
+  await startPlan(code)
+  await nest()
+  expect(marker().items[0].tx).toBe(placement.tx)
+  replies.push(status(), detail("A", 25))
+  await runHistory(row, "open", vi.fn())
+  await vi.advanceTimersByTimeAsync(0)
+  expect(marker().items[0].tx).toBe(25)
+})
+
+test("R4.1 giác lại phần chưa khóa có kết quả riêng, giữ quyền lưu bản chỉnh của kế hoạch", async () => {
+  const locked = { ...sheet.placements[0], locked: true }
+  replies.push(order(), created, status(), detail(), nested, { ...result, marker: { ...result.marker, placements: [locked] } })
+  await startPlan(code)
+  lock()
+  await renest()
+  const auto = runLog.read().find(r => r.kind === "auto")
+  expect(auto?.seconds).toBe(8)
+  expect(auto?.layout).not.toBe(marker().layout)
+  expect(auto?.planId).toBeUndefined()
+  expect(drafts()[0].planId).toBe(plan)
+})
+
+test("R4.2 cùng tên và rập thật, đổi rập ước tính phải tách đơn", () => {
+  const source = order().pieces
+  const file = { W: 1500, order: { XS: 2 }, estimated: ["XS"], pieces: [...source, { ...source[0], size: "XS" }] }
+  expect(importOrder("B", file)).toBe("B")
+  expect(importOrder("B", { ...file, pieces: [...source, { ...source[1], size: "XS" }] })).toBe("B (2)")
+  expect(importOrder("B", { ...file, pieces: [...file.pieces].reverse() })).toBe("B")
+})
+
+test("R4.6 sau lưu dùng đề xuất mới kể cả khi xóa giới hạn", async () => {
+  setLimits(code, { table_len: null })
+  replies.push(order(), created, status(), detail(), { ...detail(), proposed: { ...proposed, table_len: 3840 } })
+  await startPlan(code)
+  lock()
+  await saveEdit()
+  expect(marker().settings.maxLength).toBe(3840)
+  setLimits(code, { table_len: 4600 })
+  setLimits(code, { table_len: null })
+  expect(marker().settings.maxLength).toBe(3840)
+})
+
+test("R4.7 nhật ký chỉ hiện 100 bản mới nhất, mở rộng xem bản cũ", async () => {
+  const { LogList } = await import("./Runs")
+  const { entries } = await import("./comparison")
+  const all = entries([], Array.from({ length: 101 }, (_, i) =>
+    ({ ...row, plan_id: String(i), order_name: "Kế hoạch số " + i, created: new Date(i * 1000).toISOString() })))
+  const render = (limit: number) => renderToStaticMarkup(createElement(LogList, { all, limit, more: vi.fn(), error: "" }))
+  expect(render(100)).toContain("Xem thêm")
+  expect(render(100)).not.toContain("Kế hoạch số 0")
+  expect(render(200)).toContain("Kế hoạch số 0")
+  expect(render(200)).not.toContain("Xem thêm")
+})
+
+const atY = (ty: number) => {
+  const option = detail()
+  option.markers[0].placements[0].ty = ty
+  return option
+}
+
+test("R5.1 mở bản gốc 80 rồi khóa giữ cả bản nháp 120", async () => {
+  const { openLogged, redo } = await import("./store")
+  replies.push(order(), created, status(), atY(80))
+  await startPlan(code)
+  const source = selectedRun(marker())!
+  select([marker().items[0].id])
+  nudge(0, 4)
+  const prior = drafts()[0]
+  replies.push(atY(80), status())
+  await openLogged(source)
+  lock()
+  expect(runLog.get(prior.id)?.items[0].ty).toBe(120)
+  expect(drafts().map(r => r.items[0].ty)).toEqual([80, 120])
+  undo()
+  expect(marker().items[0].locked).toBe(false)
+  redo()
+  expect(marker().items[0].locked).toBe(true)
+  expect(drafts()).toHaveLength(2)
+})
+
+test("R5.3 mở bản cũ đồng bộ khổ, chiều, giới hạn, thời gian với biến thể gửi giác", async () => {
+  const { openLogged } = await import("./store")
+  vi.stubGlobal("location", { hash: "#giac" })
+  changeFabric(code, { width: 1430, direction: 2, maxSeconds: 33, minutes: 7 })
+  setLimits(code, { table_len: 6900, max_sets: 7, max_plies: 37 })
+  const variant = { ...order(), width: 1430, order_id: "v143" }
+  replies.push(order(), variant, nested, result, nested, result, variant, nested, result)
+  await nest(code, null)
+  const first = selectedRun(marker())!
+  changeFabric(code, { width: 1500, direction: 1, maxSeconds: 55, minutes: 11 })
+  setLimits(code, { table_len: 5800, max_sets: 3, max_plies: 29 })
+  await nest(code, null)
+  const sibling = marker()
+  await openLogged(first)
+  openMarker(sibling.id)
+  setState({ tab: "run" })
+  expect(marker().settings.width).toBe(1430)
+  expect(marker().settings).toEqual(first.settings)
+  expect(selectedRun(marker())?.settings.width).toBe(1500)
+  const html = inspector()
+  expect(html).toContain("Theo cài đặt cũ: khổ 150 cm")
+  expect(html).toContain("143 cm")
+  expect(html).toContain("Một chiều cả sơ đồ")
+  expect(field(html, "Thời gian tối đa")).toBe(33)
+  await nest()
+  expect(requests.at(-3)?.body?.width).toBe(1430)
+  expect(requests.at(-2)?.body).toMatchObject({ order_id: "v143", mode: "one", seconds: 33, table_len: 6900, max_sets: 7 })
+})
+
+test.each(["click", "focus", "visibilitychange", "error"] as const)("R5.4 kiểm tra lại lúc %s, lỗi cho thử lại", async trigger => {
+  const { watchExports } = await import("./Compare")
+  const win = new EventTarget(), doc = Object.assign(new EventTarget(), { visibilityState: "visible" })
+  vi.stubGlobal("window", win)
+  vi.stubGlobal("document", doc)
+  replies.push(order(), created, status(), detail(), status(), detail())
+  await startPlan(code)
+  const run = selectedRun(marker())!, download = vi.fn(), update = vi.fn()
+  const watcher = watchExports(run, update)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(update).toHaveBeenLastCalledWith("current")
+  replies.push(status(), trigger === "error" ? fail(503) : atY(112))
+  if (trigger === "focus") win.dispatchEvent(new Event("focus"))
+  else if (trigger === "visibilitychange") doc.dispatchEvent(new Event(trigger))
+  else await watcher.verify(download)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(update).toHaveBeenLastCalledWith(trigger === "error" ? "error" : "changed")
+  expect(download).not.toHaveBeenCalled()
+  replies.push(status(), detail())
+  await watcher.verify(download)
+  expect(requests.slice(-2).map(r => r.path)).toEqual(["/plans/" + plan, "/plans/" + plan + "/options/A"])
+  expect(download).toHaveBeenCalledOnce()
+  watcher.dispose()
+  win.dispatchEvent(new Event("focus"))
+  expect(update).toHaveBeenLastCalledWith("current")
+})
+
+test.each(["error", "changed", "report"] as const)("R7 trạng thái kế hoạch %s chặn tải", async version => {
+  const { watchExports } = await import("./Compare")
+  vi.stubGlobal("window", new EventTarget())
+  vi.stubGlobal("document", new EventTarget())
+  replies.push(order(), created, status(), detail(), status(), detail())
+  await startPlan(code)
+  const download = vi.fn(), update = vi.fn()
+  const watcher = watchExports(selectedRun(marker())!, update)
+  await vi.advanceTimersByTimeAsync(0)
+  const planStatus = status()
+  if (version === "error") replies.push(fail(503))
+  else if (version === "changed") replies.push({ ...planStatus, options: [] })
+  else replies.push({ ...planStatus, options: planStatus.options.map(o => ({ ...o, valid: false })) }, detail())
+  await watcher.verify(download)
+  expect(update).toHaveBeenLastCalledWith(version)
+  expect(download).not.toHaveBeenCalled()
+  watcher.dispose()
+})
+
+async function openSmallMarker() {
+  vi.stubGlobal("location", { hash: "#giac" })
+  await importFile(jsonFile("Lot", 1500), code, true)
+  const data = { ...sheet, length_m: 0.06, ratio: [{ size: "S", sets: 1 }], efficiency: 5.3333,
+    placements: [{ ...placement, size: "S", piece_id: "R1", angle: 180, tx: 60, ty: 80 }] }
+  replies.push({ ...order(), pieces: small.pieces }, created, status(), { ...detail(), markers: [data] })
+  await startPlan("Lot")
+  setState({ list: { ...getState().list, open: new Set(["Lot"]) } })
+}
+
+test("R5.5 hàng đơn dùng hình, hiệu suất và chiều dài của bản chỉnh", async () => {
+  const { MarkerList } = await import("./MarkerList")
+  await openSmallMarker()
+  const render = () => renderToStaticMarkup(createElement(MarkerList)).split('class="marker-row')[1].split("</tr>")[0]
+  expect(render()).toContain("5,33 %")
+  expect(render()).toContain("0,060 m")
+  select([marker().items[0].id])
+  nudge(10, 0)
+  const html = render()
+  expect(html).toContain("Có bản chỉnh chưa lưu")
+  expect(html).toContain("M160.0 80.0")
+  expect(html).toContain("2,00 %")
+  expect(html).toContain("0,160 m")
+})
+
+test("R5.6 lưu 90, hoàn tác, làm lại rồi đổi B về A giữ 90 sạch", async () => {
+  const { redo, openLogged } = await import("./store")
+  replies.push(order(), created, status(), atY(80), atY(90), detail("B"), atY(90))
+  await startPlan(code)
+  select([marker().items[0].id])
+  nudge(0, 1)
+  await saveEdit()
+  undo()
+  const draft = drafts()[0]
+  expect(draft.items[0].ty).toBe(80)
+  redo()
+  expect(marker().dirty).toBe(false)
+  await choosePlan("B")
+  await choosePlan("A")
+  expect(marker().items[0].ty).toBe(90)
+  expect(marker().dirty).toBe(false)
+  expect(runLog.get(draft.id)?.kind).toBe("draft")
+  replies.push(atY(90), status())
+  await openLogged(runLog.get(draft.id)!)
+  expect(marker().items[0].ty).toBe(80)
+  expect(marker().dirty).toBe(true)
+})
+
+test("R5.7 Lot-A (2) ghép đúng đơn khác chiều dù có bản khác mới hơn", async () => {
+  const { entries, initialPair } = await import("./comparison")
+  const file = { ...samples[0].base, order: { S: 9 } }
+  const first = importOrder("Lot-A", file)
+  replies.push(order(), nested, result, order(), nested, result, order(), nested, result)
+  await nest(first, null)
+  const original = selectedRun(marker())!
+  await nest(importOrder("Lot-B", { ...file, order: { S: 5 } }), null)
+  const wrong = selectedRun(marker())!
+  const target = importOrder("Lot-A", { ...file, pieces: [...file.pieces].reverse() }, true)
+  expect(target).toBe("Lot-A (2)")
+  changeFabric(target, { direction: 2 })
+  await nest(target, null)
+  const current = selectedRun(marker())!
+  const rows = entries([current, wrong, original], [])
+  expect(initialPair(rows, undefined, target).other?.code).toBe("Lot-A")
+  expect(current.orderIdentity).toBeDefined()
+  expect(current.orderIdentity).toEqual(original.orderIdentity)
+  expect(current.orderIdentity).not.toEqual(wrong.orderIdentity)
+})
+
+test("R7 mở nháp 90 sau khi giác riêng, sửa 120 rồi hoàn tác giác vẫn còn cả hai", async () => {
+  const { openLogged } = await import("./store")
+  const first = { ...result, marker: { ...atY(80).markers[0], spreads: [] } }
+  replies.push(order(), nested, first, nested, result)
+  await nest(code, null)
+  const original = marker()
+  select([original.items[0].id])
+  nudge(0, 1)
+  const draft = drafts()[0]
+  await nest()
+  await openLogged(draft)
+  expect(drafts()).toEqual([draft])
+  select([marker().items[0].id])
+  nudge(0, 3)
+  const second = marker()
+  openMarker(original.id)
+  undo()
+  expect(drafts().map(r => r.items[0].ty).sort((a, b) => a - b)).toEqual([90, 120])
+  expect(marker().session).toBe(original.session)
+  expect(second.session).not.toBe(original.session)
+  expect(runLog.get(draft.id)?.owner).toBe(original.session)
+  expect(runLog.get(second.draftId!)?.owner).toBe(second.session)
+})
+
+test("R7 lưu xong rồi sửa, hoàn tác và làm lại không ghi vào bản đã lưu", async () => {
+  const { redo } = await import("./store")
+  replies.push(order(), created, status(), atY(80), atY(90))
+  await startPlan(code)
+  select([marker().items[0].id])
+  nudge(0, 1)
+  const id = marker().draftId!
+  await saveEdit()
+  const saved = runLog.get(id)!
+  expect(saved).toMatchObject({ kind: "hand", owner: marker().session })
+  nudge(0, 3)
+  undo()
+  redo()
+  expect(runLog.get(id)).toEqual(saved)
+  expect(drafts().map(r => r.items[0].ty)).toEqual([120])
+  expect(marker().draftId).not.toBe(id)
+})
+
+test("R7 đổi phương án lọc trước khi chọn nháp mới nhất và mở phiên riêng", async () => {
+  replies.push(order(), created, status(), atY(80), detail("B"), atY(80))
+  await startPlan(code)
+  const original = marker().session
+  select([marker().items[0].id])
+  nudge(0, 1)
+  const d = drafts()[0]
+  const add = (id: string, ty: number, change = {}) =>
+    runLog.put({ ...d, id, items: [{ ...d.items[0], ty }], ...change }, id)
+  add("ok", 120)
+  add("skip", 130, { resume: false })
+  add("layout", 140, { layout: "khác" })
+  add("version", 150, { fingerprint: "khác" })
+  add("input", 160, { signature: "khác" })
+  const before = drafts()
+  expect(before.every((r, i) => !i || r.at < before[i - 1].at)).toBe(true)
+  await choosePlan("B")
+  await choosePlan("A")
+  expect(marker().items[0].ty).toBe(120)
+  expect(marker().session).not.toBe(original)
+  expect(marker().draftId).toBeUndefined()
+  expect(drafts()).toEqual(before)
+  select([marker().items[0].id])
+  nudge(0, 1)
+  expect(drafts().slice(1)).toEqual(before)
+})
+
+test.each([true, false])("R7 nhật ký tới muộn, đã sửa trước khi khôi phục = %s", async edited => {
+  replies.push(order(), created, status(), atY(80))
+  const loaded = Promise.withResolvers<void>()
+  const wait = vi.spyOn(runLog, "pendingLoad").mockReturnValue(loaded.promise)
+  try {
+    await startPlan(code)
+    const source = selectedRun(marker())!
+    if (edited) {
+      select([marker().items[0].id])
+      nudge(0, 1)
+    }
+    runLog.put({ ...source, kind: "draft", id: "late", items: [{ ...source.items[0], ty: 120 }] }, "old")
+    loaded.resolve()
+    await loaded.promise
+    expect(marker().items[0].ty).toBe(edited ? 90 : 120)
+    expect(marker().dirty).toBe(true)
+    expect(marker().draftId).not.toBe("late")
+  } finally { wait.mockRestore() }
+})
+
+test("R7 nhập lại đơn đang mở không mang mã nháp qua phiên mới", async () => {
+  replies.push(order(), nested, result)
+  await nest(code, null)
+  lock()
+  const before = marker(), old = drafts()[0]
+  importOrder(code, samples[0].base)
+  expect(marker().session).not.toBe(before.session)
+  expect(marker().draftId).toBeUndefined()
+  undo()
+  lock()
+  expect(runLog.get(old.id)).toEqual(old)
+  expect(marker().draftId).not.toBe(old.id)
+})
+
+test("R8 nhập lại tệp khi đang giác, kết quả về muộn không mang phiên cũ trở lại", async () => {
+  const first = { ...result, marker: { ...atY(80).markers[0], spreads: [] } }
+  replies.push(order(), nested, first, nested, first)
+  await nest(code, null)
+  select([marker().items[0].id])
+  nudge(0, 1)
+  const old = marker().session, running = nest()
+  importOrder(code, samples[0].base)
+  const fresh = marker().session
+  expect(fresh).not.toBe(old)
+  await running
+  expect(marker().session).toBe(fresh)
+  undo()
+  expect(marker().items[0].ty).toBe(90)
+  select([marker().items[0].id])
+  nudge(0, 3)
+  expect(drafts().map(r => r.items[0].ty).sort((a, b) => a - b)).toEqual([90, 120])
+})
+
+test("R8 hoàn tác bản đã lưu rồi đổi khổ, hiệu suất tính theo khổ mới", async () => {
+  const { Kpis } = await import("./Kpis")
+  const { MarkerList } = await import("./MarkerList")
+  await openSmallMarker()
+  replies.push(structuredClone(getState().work.Lot.detail))
+  select([marker().items[0].id])
+  lock()
+  await saveEdit()
+  undo()
+  const shown = () => {
+    const problems = findProblems(pieces, marker().items, marker().settings)
+    return [renderToStaticMarkup(createElement(Kpis, { problems })), renderToStaticMarkup(createElement(MarkerList))]
+  }
+  for (const html of shown()) expect(html).toContain("5,33 %")
+  changeFabric("Lot", { width: 1600 })
+  for (const html of shown()) expect(html).toContain("5,00 %")
+})
+
+test("R8 đổi thời gian giác trong lúc chờ nhật ký vẫn khôi phục bản nháp", async () => {
+  replies.push(order(), created, status(), atY(80))
+  const loaded = Promise.withResolvers<void>()
+  const wait = vi.spyOn(runLog, "pendingLoad").mockReturnValue(loaded.promise)
+  try {
+    await startPlan(code)
+    const source = selectedRun(marker())!
+    changeFabric(code, { maxSeconds: 55 })
+    runLog.put({ ...source, kind: "draft", id: "late", items: [{ ...source.items[0], ty: 120 }] }, "old")
+    loaded.resolve()
+    await loaded.promise
+    expect(marker().items[0].ty).toBe(120)
+    expect(marker().settings.maxSeconds).toBe(55)
+  } finally { wait.mockRestore() }
+})
+
+test("R9 nhãn tăng so với hình đang hiện, không so với bản đã hoàn tác", async () => {
+  const { gainOf } = await import("./motion")
+  const at = (efficiency: number, locked = false) => ({ ...result, marker: { ...result.marker, efficiency, placements: [{ ...sheet.placements[0], locked }] } })
+  const seen: string[] = [], unwatch = watchResults(r => { seen.push(gainOf(marker().items, r.items)) })
+  try {
+    replies.push(order(), nested, at(80), nested, at(78), nested, at(79), nested, at(79.5))
+    await nest(code, null)
+    await nest()
+    undo()
+    await nest()
+    await nest()
+    expect(seen).toEqual(["", "", "+0,50 điểm"])
+    lock()
+    replies.push(nested, at(79.8, true), nested, at(79.9, true))
+    await renest()
+    undo()
+    await renest()
+    expect(seen.slice(3)).toEqual(["+0,30 điểm", "+0,40 điểm"])
+    select([marker().items[0].id])
+    lock()
+    nudge(1, 0)
+    lock()
+    const moved = at(82, true)
+    moved.marker.placements[0].tx = marker().items[0].tx
+    replies.push(nested, moved)
+    await renest()
+    expect(seen.slice(5)).toEqual([""])
+  } finally { unwatch() }
+})
+
+test("R9 nhật ký tới muộn không đè lên thao tác hoàn tác", async () => {
+  replies.push(order(), created, status(), atY(80))
+  const loaded = Promise.withResolvers<void>()
+  const wait = vi.spyOn(runLog, "pendingLoad").mockReturnValue(loaded.promise)
+  try {
+    await startPlan(code)
+    const source = selectedRun(marker())!
+    select([marker().items[0].id])
+    nudge(0, 1)
+    undo()
+    runLog.put({ ...source, kind: "draft", id: "late", items: [{ ...source.items[0], ty: 120 }] }, "old")
+    loaded.resolve()
+    await loaded.promise
+    expect(marker().items[0].ty).toBe(80)
+    expect(marker().dirty).toBe(false)
+  } finally { wait.mockRestore() }
+})
+
+test("R9 mở nháp chậm không đè lên phương án vừa chọn", async () => {
+  const { openLogged } = await import("./store")
+  replies.push(order(), created, status(), atY(80))
+  await startPlan(code)
+  select([marker().items[0].id])
+  nudge(0, 1)
+  const draft = drafts()[0]
+  const waiting = Promise.withResolvers<unknown>()
+  replies.push(waiting.promise, detail("B"), status(), status())
+  const opening = openLogged(draft)
+  await choosePlan("B")
+  expect(marker().option).toBe("B")
+  waiting.resolve(atY(80))
+  await opening
+  expect(marker().option).toBe("B")
+})
+
+test("R10 máy tự đổi phương án không hủy lượt mở nháp, người dùng chọn thì hủy ngay", async () => {
+  const { openLogged } = await import("./store")
+  replies.push(order(), created, status(), atY(80))
+  await startPlan(code)
+  select([marker().items[0].id])
+  nudge(0, 1)
+  const draft = drafts()[0]
+  let waiting = Promise.withResolvers<unknown>()
+  replies.push(waiting.promise, status())
+  let opening = openLogged(draft)
+  setState({ markers: getState().markers.map(m => ({ ...m, option: "B" as const })) })
+  waiting.resolve(atY(80))
+  expect(await opening).toBeDefined()
+  expect(marker().items[0].ty).toBe(90)
+
+  waiting = Promise.withResolvers<unknown>()
+  const choice = Promise.withResolvers<unknown>()
+  replies.push(waiting.promise, choice.promise, status())
+  opening = openLogged(draft)
+  const choosing = choosePlan("B")
+  waiting.resolve(atY(80))
+  expect(await opening).toBeUndefined()
+  choice.resolve(detail("B"))
+  await choosing
+  expect(marker().option).toBe("B")
+})
+
+test("R7 trong lúc kéo, hiệu suất và chiều dài cùng theo hình", async () => {
+  const { dragBy, startDrag } = await import("./store")
+  const { Kpis } = await import("./Kpis")
+  const { MarkerList } = await import("./MarkerList")
+  await openSmallMarker()
+  select([marker().items[0].id])
+  dragBy(startDrag()!, 100, 0)
+  const problems = findProblems(pieces, marker().items, marker().settings)
+  for (const html of [renderToStaticMarkup(createElement(Kpis, { problems })), renderToStaticMarkup(createElement(MarkerList))]) {
+    expect(html).toContain("0,160")
+    expect(html).toContain("2,00 %")
+  }
+  expect(drafts()).toEqual([])
+})

@@ -13,7 +13,7 @@ const examples = [
 ]
 
 export type TopicActions = { busy: boolean, onTopic: (topic: Topic) => void }
-type Actions = TopicActions & { goTo: (tab: Tab) => void }
+type Actions = TopicActions & { goTo: (tab: Tab, id?: string) => void }
 
 export function TopicButtons({ items, busy, onTopic, followUp }: TopicActions & { items: Topic[], followUp?: boolean }) {
   return <div className={followUp ? "mt-2 flex flex-wrap items-center gap-2" : "mt-1 grid sm:grid-cols-2 sm:gap-x-4"}>

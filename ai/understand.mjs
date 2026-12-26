@@ -7,8 +7,11 @@ import { mixedOrder } from './order.mjs'
 const modes = ['one', 'set', 'free']
 const modeNames = { one: 'Tất cả 1 chiều', set: 'Mỗi bộ 1 chiều', free: 'Tự do (xoay 180°)' }
 const names = { table_len: 'Bàn cắt', max_sets: 'Số bộ', max_plies: 'Số lớp', mode: 'Chiều hướng giác' }
+// Old plans may hold more than today's limits, so reading them stays wide. New proposals stop at the organisers' caps.
 const maxima = { table_len: 100000, max_sets: 100, max_plies: 1000 }
+export const caps = { table_len: 8000, max_sets: 100, max_plies: 80 }
 const steps = { table_len: 1000, max_sets: 2 }
+const noMore = 'Các giới hạn đã ở mức tối đa hoặc đang tự động, mình không còn gì để nới. Bạn thử cho máy chạy lâu hơn nhé.'
 const questions = {
   which_limit: 'Bạn nói rõ hơn giúp mình: muốn đổi giới hạn nào, và thành bao nhiêu?',
   how_much: 'Bạn muốn thay đổi bao nhiêu?',
@@ -365,11 +368,15 @@ function interpret(result, current, plan, sources, index, tied, oneWay) {
       const old = start.limits[field]
       let value
       if (op === 'clear') {
-        settings.limits[field] = null
+        // The organisers' caps cannot be lifted: clearing a lower limit goes back up to the cap.
+        if (field !== 'max_sets' && old !== null && old >= caps[field]) {
+          return clarify(`${names[field]} đã ở mức tối đa ${display(field, caps[field])}, mình không bỏ giới hạn này được.`)
+        }
+        settings.limits[field] = field === 'max_sets' ? null : caps[field]
         continue
       } else if (op === 'relax') {
         if (old === null) continue
-        value = old + steps[field] * multiple
+        value = Math.max(old, Math.min(old + steps[field] * multiple, caps[field]))
       } else {
         const read = readings.get(change)
         value = read.value
@@ -380,8 +387,10 @@ function interpret(result, current, plan, sources, index, tied, oneWay) {
           value = op === 'add' ? startValue + value : startValue - value
         }
       }
-      if (!validNumber(field, value)) {
-        const message = `${names[field]} ${display(field, value)} không hợp lệ. ${questions[field]}`
+      const high = value > caps[field] && op !== 'relax'
+      if (high || !validNumber(field, value)) {
+        const why = high ? `vượt mức tối đa ${display(field, caps[field])}` : 'không hợp lệ'
+        const message = `${names[field]} ${display(field, value)} ${why}. ${questions[field]}`
         return clarify(numberQuestion(now, readings.get(change)?.mention, message))
       }
       settings.limits[field] = value
@@ -440,12 +449,12 @@ function interpret(result, current, plan, sources, index, tied, oneWay) {
     if (kept.length === (goal ? 4 : 3)) break
   }
   if (goal) {
-    if (!kept.length) return clarify('Các giới hạn đang để tự động hết rồi, mình không còn gì để nới.')
+    if (!kept.length) return clarify(noMore)
     return { ...empty, intent, one_way: fixedDirection, goal, message: goalMessage(goal, kept.length), current, base, scenarios: kept, notes }
   }
   const open = unaccounted(now, used, current, intent === 'compare' ? base : null)
   if (open) return clarify(numberQuestion(now, open))
-  if (comparing && !kept.length) return clarify(questions.which_limit)
+  if (comparing && !kept.length) return clarify(intent === 'find' ? noMore : questions.which_limit)
   const action = comparing ? `Mình đề xuất ${kept.length} phương án để chạy thử.` :
     'Bấm Chạy thử để phần mềm tính.'
   const message = summary.length ? `Mình hiểu: ${summary.join('. ')}. ${action}` : action

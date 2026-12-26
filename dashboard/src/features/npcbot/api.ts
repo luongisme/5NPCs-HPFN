@@ -1,4 +1,5 @@
 import { num } from "../../lib/format"
+import { capLimit, lengthLimit, pliesLimit } from "../marker/layout"
 
 export type Tab = "order" | "plans" | "marker"
 export type Mode = "one" | "set" | "free"
@@ -161,7 +162,7 @@ export function editTarget(draft: Draft, target: string, values: Edits) {
   return revise({ ...draft, scenarios, notes })
 }
 
-// Giữ chuỗi đang nhập (kể cả dấu phẩy cuối). Chỉ ô trống mới là tự động.
+// Giữ chuỗi đang nhập (kể cả dấu phẩy cuối). Ô trống: số bộ là tự động, bàn và số lớp là mức trần.
 export function editSettings({ mode, limits }: Settings): Edits {
   const { table_len, max_plies, max_sets } = limits
   return {
@@ -173,13 +174,13 @@ export function editSettings({ mode, limits }: Settings): Edits {
 }
 
 export function readLimit(key: Limit, text: string) {
-  if (!text.trim()) return null
+  if (!text.trim()) return capLimit(key, null)
   if (key === "table_len") {
     const mm = metresToMm(text)
-    return mm && mm > 0 && mm <= 100000 ? mm : NaN
+    return mm && mm > 0 && mm <= lengthLimit ? mm : NaN
   }
   const value = Number(text)
-  return /^\d+$/.test(text) && value > 0 && value <= (key === "max_plies" ? 1000 : 100) ? value : NaN
+  return /^\d+$/.test(text) && value > 0 && value <= (key === "max_plies" ? pliesLimit : 100) ? value : NaN
 }
 
 export function readSettings(edits: Edits, sourceMode: Mode): Settings | null {

@@ -7,6 +7,7 @@ out/
 /web/
 dashboard/node_modules/
 dashboard/.vite/
+dashboard/e2e-results/
 *.tmp
 **/__pycache__/
 *.py[cod]

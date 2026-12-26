@@ -136,7 +136,7 @@ function ResultTable({ caption, rows, headers, winner, badge, first = "Phương 
   </div>
 }
 
-type Navigation = { goTo: (tab: Tab) => void }
+type Navigation = { goTo: (tab: Tab, id?: string) => void }
 
 type RunActions = {
   onDone?: (id: string) => void, onMoney?: (id: string) => void, busy?: boolean
@@ -214,7 +214,7 @@ function Result({ id, minutes, base, goal, goTo, newest, number, onDone, onMoney
     }}>Nối lại</button>}
     {result && error !== missingRun && <>
       {result.state === "running" && <RunningItems goal={goal} items={result.items} />}
-      {result.state === "done" && <Completed result={result} goTo={goTo} busy={busy} onMoney={() => onMoney?.(id)} />}
+      {result.state === "done" && <Completed result={result} goTo={tab => goTo(tab, id)} busy={busy} onMoney={() => onMoney?.(id)} />}
     </>}
   </details>
 }

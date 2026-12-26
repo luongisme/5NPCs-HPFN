@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="vi"><head><meta charset="utf-8"><title>HPFN app prototype</title>
+<meta name="claude:search" content="Clickable prototype of HPFN, a garment cut-planning web app in Vietnamese. Load an order, set fabric and limits, run the nesting, view each marker and its spreads, drag pieces by hand, and browse history, measurements and fabric cost.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600&family=JetBrains+Mono&display=swap">
+<style>
+:root{color-scheme:light;--bg:#f8fafc;--surface:#fff;--soft:#f1f5f9;--fg:#0f172a;--muted:#475569;--border:#e2e8f0;--strong:#cbd5e1;--primary:#1e40af;--hover:#1d4ed8;--psoft:#eff6ff;--on:#fff;--ok:#047857;--oksoft:#ecfdf5;--bad:#b91c1c;--badsoft:#fef2f2;--grid:rgba(15,23,42,.08);--sweep:#14b8a6;--fl:88%;--st:36%}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0b1120;--surface:#111827;--soft:#1e293b;--fg:#f1f5f9;--muted:#cbd5e1;--border:#1e293b;--strong:#334155;--primary:#60a5fa;--hover:#93c5fd;--psoft:rgba(96,165,250,.14);--on:#0f172a;--ok:#34d399;--oksoft:rgba(52,211,153,.14);--bad:#f87171;--badsoft:rgba(248,113,113,.14);--grid:rgba(148,163,184,.14);--sweep:#5eead4;--fl:26%;--st:66%}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 "Be Vietnam Pro",sans-serif;overflow-x:clip}
+::selection{background:var(--primary);color:var(--on)}
+:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.wrap{max-width:1344px;margin:auto;padding-inline:32px}
+header{background:var(--surface);border-bottom:1px solid var(--border)}
+header .wrap{display:flex;align-items:center;gap:8px;min-height:68px}
+.brand{display:flex;gap:9px;align-items:center;font-size:21px;font-weight:600;letter-spacing:.04em;margin-right:auto}
+nav{display:flex;align-self:stretch;overflow-x:auto}
+nav button{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;color:var(--muted);padding:3px 14px 0;white-space:nowrap;flex:none}nav button:focus-visible{outline-offset:-3px}
+nav button[aria-current]{color:var(--primary);border-color:currentColor}
+button,.up{font:600 14px "Be Vietnam Pro",sans-serif;color:var(--fg);background:var(--surface);border:1px solid var(--strong);border-radius:6px;min-height:42px;padding:8px 14px;cursor:pointer;display:inline-flex;gap:8px;align-items:center;justify-content:center}
+button:hover:enabled,.up:hover{background:var(--soft)}button:disabled{opacity:.5;cursor:default}
+.pri{background:var(--primary);color:var(--on);border-color:transparent}.pri:hover:enabled{background:var(--hover)}
+.stop{color:var(--bad);border-color:var(--bad)}
+.ic{width:42px;padding:0}svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+main{padding-block:24px 56px}h1{font-size:25px;line-height:1.25;letter-spacing:-.025em;margin:0;font-weight:600}
+h2{font-size:15px;margin:0;font-weight:600}
+.top{display:flex;gap:12px;align-items:center;margin-bottom:18px;flex-wrap:wrap}.top h1{margin-right:auto}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) 348px;gap:20px;align-items:start}
+.stack{display:grid;gap:20px;grid-template-columns:minmax(0,1fr)}
+section{background:var(--surface);border:1px solid var(--border);border-radius:8px;overflow:hidden}
+.hd{display:flex;align-items:center;gap:10px;min-height:52px;padding:6px 16px;background:var(--soft);border-bottom:1px solid var(--border);flex-wrap:wrap}.hd h2{margin-right:auto}
+.bd{padding:16px}.num,td,input,.sp b{font-family:"JetBrains Mono",monospace;font-variant-numeric:tabular-nums}
+.num{font-size:13px;color:var(--muted)}
+.strip{display:grid;grid-template-columns:repeat(8,auto);justify-content:space-between;gap:12px 20px;padding:14px 18px;margin-bottom:20px}
+dl{margin:0}dt{font-size:13px;color:var(--muted)}dd{margin:0;font:17px "JetBrains Mono",monospace;white-space:nowrap}.hi{color:var(--primary)}
+.pat{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.card{border:1px solid var(--border);border-radius:6px;padding:8px;display:grid;gap:6px;font-size:13px}
+.card svg{height:92px;width:100%;fill:var(--psoft);stroke:var(--primary)}.card div{display:flex;justify-content:space-between}
+.card button{min-height:34px;font-size:13px}
+.paper{background:linear-gradient(var(--grid) 1px,transparent 1px) 0 0/24px 24px,linear-gradient(90deg,var(--grid) 1px,transparent 1px) 0 0/24px 24px,var(--surface);padding:22px;position:relative}
+.fit{margin:auto}.paper svg{display:block;width:100%;background:var(--surface);outline:1px solid var(--strong)}
+.dim{display:flex;justify-content:center;align-items:center;gap:10px;margin-bottom:8px}.dim:before,.dim:after{content:"";height:1px;flex:1;background:var(--strong)}
+polygon{vector-effect:non-scaling-stroke}.new{animation:drop .48s cubic-bezier(.22,.85,.35,1) backwards}@keyframes drop{from{opacity:0;transform:translateY(300px)}}
+.sweep{position:absolute;inset:22px;pointer-events:none;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--sweep) 30%,transparent) 80%,var(--sweep) 98%,transparent) no-repeat 0 0/16% 100%;animation:sw 2.4s ease-in-out infinite}@keyframes sw{from{background-position-x:-30%}to{background-position-x:130%}}
+.note{display:flex;flex-wrap:wrap;gap:8px 18px;padding:12px 16px;border-top:1px solid var(--border);font-size:13px;align-items:center}.note .key{margin-left:auto}
+.sq{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px;border:1px solid}
+.sps{display:flex;gap:8px;overflow-x:auto;align-items:end;padding:16px}
+.sp{flex-direction:column;gap:4px;padding:8px;border-color:transparent;background:none;justify-content:end;flex:none;font-weight:400;font-size:13px}
+.sp[aria-pressed=true]{border:2px solid var(--primary);background:var(--psoft);padding:7px}.sp i{display:flex;border:1px solid var(--strong)}.sp i u{display:block;height:100%}
+fieldset{border:0;padding:0;margin:0}legend,label,.lb{font-weight:600;font-size:13px;padding:0}
+form .bd{display:grid;gap:16px}
+.sw{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(max-content,1fr);gap:4px;background:var(--soft);padding:4px;border-radius:8px;margin-top:6px}
+.sw button{border-color:transparent;background:none;font-size:13px;padding:4px 6px;min-height:38px}
+[aria-pressed=true]:not(.sp){background:var(--psoft)!important;border-color:var(--primary)!important;color:var(--primary)}
+input,select{display:block;width:100%;height:42px;margin-top:6px;border:1px solid var(--strong);border-radius:6px;background:var(--surface);color:var(--fg);padding:8px;font-size:14px;font-weight:400}input[readonly]{background:var(--soft)}
+.g2,.g4{display:grid;grid-template-columns:1fr 1fr;gap:8px}.g4{grid-template-columns:repeat(4,1fr)}
+.src{float:right;color:var(--ok);font-weight:400}
+.rows>*{display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid var(--border)}.rows>:last-child{border:0}
+.plan{display:grid;gap:8px}.plan>button{justify-content:space-between;width:100%}
+.bar{height:8px;background:var(--strong);border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:var(--primary)}
+.pill{font-size:12px;font-weight:600;color:var(--ok);background:var(--oksoft);border-radius:99px;padding:3px 10px}
+.bad{color:var(--bad)}.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;white-space:nowrap;text-align:right;font-size:13px}th,td{padding:12px 14px;border-bottom:1px solid var(--border)}thead th{background:var(--soft);color:var(--muted);font-weight:600}th:first-child,td.l,th.l{text-align:left}tr:last-child>*{border-bottom:0}tbody tr:hover{background:var(--bg)}td button{min-height:36px}td .ln{border:0;background:none;color:var(--primary);padding:0;font:inherit}
+tfoot td{font-weight:600}.hb{display:inline-block;height:8px;border-radius:4px;background:var(--primary);vertical-align:middle;margin-right:8px}
+.sample{color:var(--muted);font-size:13px;margin:14px 0 0}
+@media(max-width:1180px){.strip{grid-template-columns:repeat(4,auto)}}
+@media(max-width:940px){.cols{grid-template-columns:minmax(0,1fr)}.first{order:-1}header .wrap{flex-wrap:wrap;padding-top:10px}nav{order:3;width:100%;min-height:46px}}
+@media(max-width:600px){.wrap{padding-inline:16px}.strip{grid-template-columns:1fr 1fr}.paper{padding:12px;overflow-x:auto}.wide svg{min-width:640px}.sweep{inset:12px}input,select{font-size:16px}button{min-height:44px}.note .key{margin:0}nav button{padding-inline:10px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}.sweep{display:none}}
+</style></head><body>
+<header><div class="wrap"><span class="brand"><svg width="28" height="28" viewBox="0 0 28 28"><rect width="28" height="28" rx="6" fill="#1e40af"/><path d="M6 9h5v10H6zM12.5 9h4l1 10h-5zM19 9h3.500v10H19z" fill="#fff"/></svg>HPFN</span>
+<nav aria-label="Trang" id="nav"></nav><button class="ic" id="theme" aria-label="Đổi sáng tối"><svg class="i" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg></button></div></header>
+<main class="wrap" id="app">Đang tải…</main>
+<script src="data.js"></script>
+<script>{
+const $=s=>document.querySelector(s),n=(v,d=0)=>v.toLocaleString("vi-VN",{minimumFractionDigits:d,maximumFractionDigits:d}),esc=s=>String(s).replace(/[&<>"']/g,c=>`&#${c.charCodeAt()};`)
+const P={up:'<path d="M12 15V3m-5 5 5-5 5 5M4 15v5h16v-5"/>',dl:'<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',play:'<path d="m7 4 13 8-13 8z"/>',sq:'<rect x="6" y="6" width="12" height="12"/>',pen:'<path d="m4 20 1-5L16 4l4 4L9 19z"/>',del:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',back:'<path d="M20 12H4m6-6-6 6 6 6"/>'}
+const I=k=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[k]}</svg>`
+const H={S:42,M:160,L:215,XL:275},col=(s,a)=>`hsl(${H[s]} 58% var(--${a}))`,sq=s=>`<i class="sq" style="background:hsl(${H[s]} 58% 67%);border-color:hsl(${H[s]} 60% 36%)"></i>`
+const pages=[["xep","Xếp sơ đồ"],["lich-su","Lịch sử"],["ket-qua","Kết quả đo"],["don-hang","Đơn hàng & tiền vải"]]
+let D,S={page:"xep",st:"in",kind:"order",dir:"free",time:"std",plan:0,sp:0,ang:{},fmt:"DXF",prog:0,edit:null,price:"62000",norm:"0.95",filter:"all"},timer
+const btns=(key,o,lab)=>`<fieldset><legend>${lab}</legend><div class="sw">${o.map(([v,t])=>`<button type="button" data-set="${key}:${v}" aria-pressed="${S[key]===v}">${t}</button>`).join("")}</div></fieldset>`
+const run=()=>S.kind==="order"?D.order:D.one,plan=()=>run().plans[S.plan]
+const blocks=()=>plan().markers.flatMap((m,i)=>m.spreads.map(k=>({m,i,k})))
+const pts=s=>s.split(" ").map(q=>q.split(",").map(Number))
+function clear(v,x,y){let d=1e9;v.forEach(([a,b],i)=>{const [c,e]=v[(i+1)%v.length],l=(c-a)**2+(e-b)**2,t=l?Math.max(0,Math.min(1,((x-a)*(c-a)+(y-b)*(e-b))/l)):0;d=Math.min(d,Math.hypot(x-a-t*(c-a),y-b-t*(e-b)))});return d}
+function spans(v,y){const x=[];v.forEach(([a,b],i)=>{const [c,d]=v[(i+1)%v.length];if((b>y)!==(d>y))x.push(a+(y-b)*(c-a)/(d-b))});return x.sort((a,b)=>a-b)}
+function arrow(v,deg){const ys=v.map(p=>p[1]),lo=Math.min(...ys),hi=Math.max(...ys);let b=[0];for(let k=1;k<10;k++){const y=lo+(hi-lo)*k/10,s=spans(v,y);for(let i=0;i+1<s.length;i+=2){const x=(s[i]+s[i+1])/2,w=s[i+1]-s[i],q=Math.min(w/3,clear(v,x,y));if(q>b[0])b=[q,x,y,w]}}
+ const [q,x,y,w]=b;if(!q)return"";const l=Math.min(w*.32,95),h=Math.min(l*.55,q*.7,26),s=deg?-1:1;return`M${x-s*l} ${y}H${x+s*l}M${x+s*(l-h)} ${y-h}L${x+s*l} ${y}L${x+s*(l-h)} ${y+h}`}
+function draw(L,W,cls=""){return`<svg viewBox="0 0 ${L.len} ${W}" role="img" aria-label="Sơ đồ cắt" id="mk"><g transform="translate(0 ${W}) scale(1 -1)">${L.p.map(([s,d,p],i)=>{const v=pts(p);return`<g data-i="${i}" class="${cls}" style="animation-delay:${i*14}ms"><polygon points="${p}" style="fill:${col(s,"fl")};stroke:${col(s,"st")}"/><path d="${arrow(v,d)}" fill="none" style="stroke:${col(s,"st")}" stroke-width="7" stroke-linecap="round"/></g>`}).join("")}</g></svg>`}
+const thumb=(L)=>`<svg viewBox="0 0 ${L.len} ${D.W}" width="78" height="34" preserveAspectRatio="xMinYMid meet" aria-hidden="true"><g transform="translate(0 ${D.W}) scale(1 -1)">${L.p.map(([s,,p])=>`<polygon points="${p}" fill="hsl(${H[s]} 58% 67%)"/>`).join("")}</g></svg>`
+
+function form(){const one=S.kind==="one";return`<section class="first"><div class="hd"><h2>Dữ liệu đầu vào</h2></div><form class="bd" id="f" style="display:grid;gap:16px">
+<div><label for="file">Tệp</label><div class="g2" style="grid-template-columns:1fr auto;align-items:end"><input id="file" value="228.json"><label class="up">${I("up")}Tải lên<input type="file" hidden></label></div></div>
+${btns("kind",[["order","Cả đơn"],["one","Một sơ đồ"]],"Chạy")}
+<div><span class="lb">Số bộ từng cỡ ${one?"":'<span class="src">Từ tệp</span>'}</span><div class="g4">${D.sizes.map(s=>`<label style="margin-top:6px">${sq(s)}${s}<input inputmode="numeric" id="q${s}" value="${one?+(s==="M"):D.qty[s]}"></label>`).join("")}</div></div>
+<div><span class="lb">Khổ vải (mm) <span class="src">Từ tệp</span></span><div class="g2"><input aria-label="Dài" placeholder="Dài: tự động"><input aria-label="Rộng" value="${D.W}" readonly></div></div>
+${btns("dir",[["all","1 chiều"],["set","Mỗi bộ"],["free","Tự do"]],"Chiều")}
+${one?"":`<div><span class="lb">Giới hạn</span><div class="g2"><input aria-label="Lớp tối đa" placeholder="80 lớp"><input aria-label="Bộ mỗi sơ đồ" placeholder="6 bộ / sơ đồ"></div></div>`}
+<div>${btns("time",[["fast","Nhanh 1p"],["std","Tiêu chuẩn 5p"],["own","Tùy chỉnh"]],"Thời gian")}${S.time==="own"?'<input aria-label="Số phút" value="10" inputmode="decimal">':""}</div>
+<button class="pri">${I("play")}Chạy xếp</button></form></section>`}
+function pieces(){return`<section><div class="hd"><h2>Mảnh rập trong một bộ</h2><span class="num">${D.pieces.length} mảnh</span></div><div class="bd pat">${D.pieces.map(p=>{const v=pts(p.v),xs=v.map(q=>q[0]),ys=v.map(q=>q[1]),x=Math.min(...xs),y=Math.min(...ys),w=Math.max(...xs)-x,h=Math.max(...ys)-y,a=S.ang[p.id]||"0° / 180°";return`<div class="card"><svg viewBox="${x} ${y} ${w} ${h}" style="padding:6px"><polygon points="${p.v}" transform="translate(0 ${2*y+h}) scale(1 -1)"/></svg><div><b>${esc(p.id)}</b><span class="num">×${p.q}</span></div>${S.dir==="free"?`<button data-ang="${esc(p.id)}" aria-pressed="${!!S.ang[p.id]}">${a}</button>`:""}</div>`}).join("")}</div></section>`}
+function marker(running){const b=blocks()[S.sp],L=S.edit?.L||run().layouts[b.m.key],eff=100*Object.entries(b.m.ratio).reduce((a,[s,c])=>a+c*D.areas[s],0)/(L.len*D.W)
+return`<section><div class="hd"><h2>Sơ đồ ${b.i+1}</h2><span class="num">${n(L.len/1000,2)} m · ${n(eff,1)}%</span>${running?"":S.edit?`<button data-a="cancel">Hủy</button><button class="pri" data-a="save" ${S.edit.bad?"disabled":""}>Lưu</button>`:`<button data-a="edit">${I("pen")}Chỉnh</button>`}</div>
+<div class="paper"><div class="fit ${L.len>D.W?"wide":""}" style="width:min(100%,calc(56vh*${L.len/D.W}))"><div class="dim num">${n(L.len)} × ${n(D.W)} mm</div>${draw(L,D.W,running?"new":"")}</div>${running?'<div class="sweep"></div>':""}</div>
+<div class="note">${S.edit?`<span id="msg" class="${S.edit.bad?"bad":""}">${S.edit.bad?"Mảnh đang chồng nhau, chưa thể lưu.":"Kéo mảnh để dời."}</span>`:`<span>Chiều vải →</span>`}${Object.entries(b.m.ratio).map(([s,c])=>`<span>${sq(s)}${s} ×${c}</span>`).join("")}<span class="key num">→ 0° &nbsp; ← 180°</span></div></section>`}
+function spreads(){if(S.kind==="one")return"";const B=blocks(),mx=Math.max(...B.map(b=>b.m.length)),mk=Math.max(...B.map(b=>b.k));return`<section><div class="hd"><h2>Bàn trải</h2><span class="num">${B.length} bàn</span></div><div class="sps">${B.map((b,j)=>{const T=b.m.length*D.W,A=Object.entries(b.m.ratio).map(([s,c])=>[s,c*D.areas[s]/T*100]);return`<button class="sp" data-sp="${j}" aria-pressed="${j===S.sp}" aria-label="Bàn ${j+1}: sơ đồ ${b.i+1}, ${b.k} lớp, ${n(b.m.length/1000,2)} m"><b>${b.k} lớp</b><i style="width:${44+74*b.m.length/mx}px;height:${Math.max(5,90*b.k/mk)}px">${A.map(([s,w])=>`<u style="width:${w}%;background:hsl(${H[s]} 58% 67%)"></u>`).join("")}<u style="flex:1;background:var(--soft)"></u></i><span>Bàn ${j+1} · ${n(b.m.length/1000,2)} m</span></button>`}).join("")}</div></section>`}
+function strip(){const m=plan().metrics,one=S.kind==="one";return`<section class="strip">${[["Tận dụng",n(m.efficiency,2)+"%",1],["Vải thừa (WA)",n(m.wasteArea,one?2:1)+" m²"],["n",`${n(m.products)}/${n(m.products)} bộ`],["Thời gian",n(run().elapsed/6e4,1)+" phút"],["Tổng vải",n(m.fabric,one?2:1)+" m"],["Số sơ đồ",m.markers],...(one?[]:[["Số bàn trải",m.spreads]]),["Định mức TB",n(m.perProduct,3)+" m"]].map(([a,b,h])=>`<dl><dt>${a}</dt><dd class="${h?"hi":""}">${b}</dd></dl>`).join("")}</section>`}
+function side(){const m=plan().metrics;return`<div class="stack">${S.kind==="one"?"":`<section><div class="hd"><h2>Phương án</h2></div><div class="bd plan">${run().plans.map((p,i)=>`<button data-plan="${i}" aria-pressed="${i===S.plan}"><span>${"ABC"[i]} · ${p.markers.length} sơ đồ</span><span class="num">${n(p.metrics.fabric,1)} m</span></button>`).join("")}</div></section>`}
+<section><div class="hd"><h2>Định mức từng cỡ</h2></div><div class="bd rows" style="padding-block:6px">${Object.entries(m.perSize).map(([s,v])=>`<div><span>${sq(s)}${s}</span><span class="num">${n(v,3)} m</span></div>`).join("")}</div></section>
+<section><div class="hd"><h2>Tải về</h2></div><div class="bd plan"><div class="sw" style="margin:0">${["DXF","PLT","PDF","JSON"].map(f=>`<button data-set="fmt:${f}" aria-pressed="${S.fmt===f}">${f}</button>`).join("")}</div><button class="pri" style="justify-content:center" data-a="dl">${I("dl")}Tải ${S.fmt}</button><span id="dlmsg" class="num" role="status"></span></div></section></div>`}
+function xep(){if(S.st==="in")return`<div class="top"><h1>Xếp sơ đồ</h1></div><div class="cols">${pieces()}${form()}</div>`
+if(S.st==="run"){const T={fast:60,std:300,own:600}[S.time];return`<div class="top"><h1>228.json</h1></div><div class="cols"><div class="stack">${marker(1)}${spreads()}</div><section class="first"><div class="hd"><h2>Đang xếp</h2><span class="num" id="pc">0%</span></div><div class="bd plan"><div class="bar"><i id="pb" style="width:0"></i></div><div class="rows"><div><span>Còn lại</span><span class="num" id="left">${n(T)} s</span></div><div><span>Tốt nhất</span><span class="num hi">${n(plan().metrics.efficiency,2)}%</span></div><div><span>Tổng vải</span><span class="num">${n(plan().metrics.fabric,1)} m</span></div></div><button class="stop" style="justify-content:center" data-a="stop">${I("sq")}Dừng sớm</button></div></section></div>`}
+return`<div class="top"><h1>228.json</h1><span class="pill">Hoàn tất</span><button data-a="again">${I("back")}Sửa dữ liệu</button></div>${strip()}<div class="cols"><div class="stack">${marker()}${spreads()}</div>${side()}</div>`}
+const best=()=>D.order.plans[D.order.best].metrics
+function hist(){const b=best(),o=D.one.plans[0].metrics,lay=D.order.layouts,k=Object.keys(lay),R=[["order","228.json","16:52","Đơn · 810 bộ","Tự do",b.efficiency,b.wasteArea,b.fabric,b.markers,b.spreads,b.perProduct,"0,7",D.order.plans[D.order.best].markers[0].key],["one","228.json","16:51","Lẻ · 1 bộ","Tự do",o.efficiency,o.wasteArea,o.fabric,1,"–",o.perProduct,"0,2"],["order","don-mau-02.json","15:20","Đơn · 640 bộ","Mỗi bộ",83.1,151.2,596.4,5,6,.932,"5,0",k[1]],["order","don-mau-03.json","14:31","Đơn · 570 bộ","1 chiều",81.9,146.7,540.2,4,5,.948,"1,0",k[3]]].filter(r=>S.filter==="all"||r[0]===S.filter)
+return`<div class="top"><h1>Lịch sử</h1><div style="width:260px">${btns("filter",[["all","Tất cả"],["order","Đơn"],["one","Lẻ"]],"").replace("<legend></legend>","").replace("<fieldset>",'<fieldset aria-label="Lọc">')}</div></div><section class="scroll"><table><thead><tr><th></th><th class="l">Tệp</th><th>Lúc</th><th class="l">Lần chạy</th><th class="l">Chiều</th><th>Tận dụng</th><th>WA</th><th>Vải</th><th>Sơ đồ</th><th>Bàn</th><th>Định mức</th><th>Thời gian</th><th></th></tr></thead><tbody>${R.map(r=>`<tr><td class="l">${thumb(r[0]==="one"?Object.values(D.one.layouts)[0]:lay[r[12]])}</td><td class="l"><button class="ln" data-open="${r[0]}">${r[1]}</button></td><td>${r[2]}</td><td class="l">${r[3]}</td><td class="l">${r[4]}</td><td class="hi">${n(r[5],2)}%</td><td>${n(r[6],1)} m²</td><td>${n(r[7],1)} m</td><td>${r[8]}</td><td>${r[9]}</td><td>${n(r[10],3)}</td><td>${r[11]} phút</td><td><button class="ic" aria-label="Tải về">${I("dl")}</button> <button class="ic" aria-label="Xóa">${I("del")}</button></td></tr>`).join("")}</tbody></table></section><p class="sample">Hai dòng don-mau là số minh họa.</p>`}
+function kq(){const R=[["Đơn A",84.1,713.1,6,"5,0"],["Đơn B",85.2,812.4,5,"5,0"],["Đơn C",83.4,596.4,7,"5,0"],["Đơn D",82.6,540.2,4,"5,0"],["Đơn E",86.0,455.8,5,"5,0"]],av=R.reduce((a,r)=>a+r[1],0)/R.length;return`<div class="top"><h1>Kết quả đo</h1></div><section class="strip" style="grid-template-columns:repeat(4,auto)">${[["Tận dụng TB",n(av,2)+"%",1],["Số đơn",R.length],["Sơ đồ lỗi","0"],["Thời gian mỗi đơn","5,0 phút"]].map(([a,b,h])=>`<dl><dt>${a}</dt><dd class="${h?"hi":""}">${b}</dd></dl>`).join("")}</section><section class="scroll"><table><thead><tr><th>Đơn</th><th class="l">Tận dụng</th><th>Tổng vải</th><th>Sơ đồ</th><th>Thời gian</th></tr></thead><tbody>${R.map(r=>`<tr><th>${r[0]}</th><td class="l"><span class="hb" style="width:${r[1]*2.4}px"></span>${n(r[1],1)}%</td><td>${n(r[2],1)} m</td><td>${r[3]}</td><td>${r[4]} phút</td></tr>`).join("")}</tbody></table></section><p class="sample">Số minh họa. Bản thật lấy từ các lần đo trên bộ đơn của cuộc thi.</p>`}
+function don(){const m=best(),pr=+S.price,no=+S.norm,ok=pr>0;return`<div class="top"><h1>Đơn hàng & tiền vải</h1></div><div class="cols"><section class="scroll"><div class="hd"><h2>228.json</h2><span class="num">810 bộ</span></div><table><thead><tr><th>Cỡ</th><th>Số bộ</th><th>Định mức</th><th>Vải</th><th>Tiền vải</th></tr></thead><tbody>${D.sizes.map(s=>`<tr><th>${sq(s)}${s}</th><td>${n(D.qty[s])}</td><td>${n(m.perSize[s],3)} m</td><td>${n(m.perSize[s]*D.qty[s],1)} m</td><td>${ok?n(m.perSize[s]*D.qty[s]*pr)+" đ":"–"}</td></tr>`).join("")}</tbody><tfoot><tr><th>Tổng</th><td>${n(m.products)}</td><td>${n(m.perProduct,3)} m</td><td>${n(m.fabric,1)} m</td><td class="hi">${ok?n(m.fabric*pr)+" đ":"–"}</td></tr></tfoot></table></section>
+<div class="stack first"><section><div class="hd"><h2>Giá vải</h2></div><div class="bd plan"><label>Lần chạy<select id="r"><option>228.json · Đơn · 810 bộ</option></select></label><label>Đơn giá (đ/m)<input id="price" inputmode="numeric" value="${esc(S.price)}"></label><label>Định mức xưởng (m/bộ)<input id="norm" inputmode="decimal" value="${esc(S.norm)}" placeholder="Không bắt buộc"></label>${ok&&no>0?`<div class="rows"><div><span>${no>=m.perProduct?"Tiết kiệm":"Tăng thêm"}</span><span class="num hi">${n(Math.abs(no-m.perProduct)*m.products,1)} m · ${n(Math.abs(no-m.perProduct)*m.products*pr)} đ</span></div></div>`:""}</div></section></div></div><p class="sample">Giá và định mức xưởng là số minh họa.</p>`}
+function render(){$("#nav").innerHTML=pages.map(([k,t])=>`<button data-page="${k}" ${S.page===k?'aria-current="page"':""}>${t}</button>`).join("");$("#app").innerHTML={xep,"lich-su":hist,"ket-qua":kq,"don-hang":don}[S.page]()}
+function start(){S.st="run";S.sp=0;S.plan=S.kind==="order"?D.order.best:0;render();const T={fast:60,std:300,own:600}[S.time];let p=0;clearInterval(timer);timer=setInterval(()=>{p+=1.25;if(p>=100)return finish();S.prog=p;if($("#pb")){$("#pb").style.width=p+"%";$("#pc").textContent=n(p)+"%";$("#left").textContent=n(T*(1-p/100))+" s"}},100)}
+function finish(){clearInterval(timer);S.st="done";if(S.page==="xep")render()}
+function hit(a,b){const inn=(v,x,y)=>{const s=spans(v,y+.01);let c=0;s.forEach(q=>c+=q<x);return c%2===1&&clear(v,x,y)>3},t=(p,q)=>p.some(([x,y],i)=>{const [c,d]=p[(i+1)%p.length];return[0,.25,.5,.75].some(k=>inn(q,x+(c-x)*k,y+(d-y)*k))});return t(a,b)||t(b,a)}
+document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const d=b.dataset
+if(b.id==="theme"){const r=document.documentElement;r.dataset.theme=r.dataset.theme==="dark"?"light":"dark";return}
+if(d.page){S.page=d.page;S.edit=null;history.replaceState(null,"","#"+d.page);scrollTo(0,0)}
+else if(d.set){const [k,v]=d.set.split(":");S[k]=v}
+else if(d.ang){const o=[undefined,"0°","180°"];S.ang[d.ang]=o[(o.indexOf(S.ang[d.ang])+1)%3]}
+else if(d.sp){S.sp=+d.sp;S.edit=null}else if(d.plan){S.plan=+d.plan;S.sp=0;S.edit=null}
+else if(d.open){S.kind=d.open;S.page="xep";S.st="done";S.sp=0;S.plan=d.open==="order"?D.order.best:0}
+else if(d.a==="stop")return finish();else if(d.a==="again"){S.st="in";S.edit=null}
+else if(d.a==="edit")S.edit={L:structuredClone(run().layouts[blocks()[S.sp].m.key]),bad:false}
+else if(d.a==="cancel")S.edit=null
+else if(d.a==="save"){run().layouts[blocks()[S.sp].m.key]=S.edit.L;S.edit=null}
+else if(d.a==="dl"){$("#dlmsg").textContent="Bản mẫu chưa tạo tệp.";return}else return
+const y=scrollY,sx=$(".sps")?.scrollLeft||0,sel=["set","sp","plan","ang","page"].map(k=>d[k]&&`[data-${k}="${CSS.escape(d[k])}"]`).find(Boolean);render();if($(".sps"))$(".sps").scrollLeft=sx;if(!d.page)scrollTo(0,y);if(sel)$(sel)?.focus({preventScroll:true})})
+document.addEventListener("submit",e=>{e.preventDefault();start()})
+document.addEventListener("change",e=>{if(e.target.id==="price"||e.target.id==="norm"){S[e.target.id]=e.target.value.replace(",",".");render()}})
+let g
+document.addEventListener("pointerdown",e=>{const q=S.edit&&e.target.closest("#mk g[data-i]");if(!q)return;e.preventDefault();const m=$("#mk").getScreenCTM();g={q,i:+q.dataset.i,x:e.clientX,y:e.clientY,k:1/m.a,dx:0,dy:0};q.parentNode.append(q)})
+document.addEventListener("pointermove",e=>{if(!g)return;const v=pts(S.edit.L.p[g.i][2]),xs=v.map(p=>p[0]),ys=v.map(p=>p[1]),c=(a,lo,hi)=>Math.max(lo,Math.min(hi,a));g.dx=c((e.clientX-g.x)*g.k,-Math.min(...xs),S.edit.L.len-Math.max(...xs));g.dy=c(-(e.clientY-g.y)*g.k,-Math.min(...ys),D.W-Math.max(...ys));g.q.setAttribute("transform",`translate(${g.dx} ${g.dy})`)})
+document.addEventListener("pointerup",()=>{if(!g)return;const L=S.edit.L,mv=L.p[g.i];mv[2]=pts(mv[2]).map(([x,y])=>Math.round(x+g.dx)+","+Math.round(y+g.dy)).join(" ");g=null;const V=L.p.map(p=>pts(p[2])),box=V.map(v=>[Math.min(...v.map(p=>p[0])),Math.max(...v.map(p=>p[0])),Math.min(...v.map(p=>p[1])),Math.max(...v.map(p=>p[1]))]),bad=new Set
+V.forEach((a,i)=>V.forEach((b,j)=>{if(j>i&&box[i][0]<box[j][1]&&box[j][0]<box[i][1]&&box[i][2]<box[j][3]&&box[j][2]<box[i][3]&&hit(a,b)){bad.add(i);bad.add(j)}}));S.edit.bad=bad.size>0;const y=scrollY;render();scrollTo(0,y);bad.forEach(i=>{const p=$(`#mk g[data-i="${i}"] polygon`);p.style.fill="var(--badsoft)";p.style.stroke="var(--bad)";p.style.strokeWidth=2})})
+const go=()=>{const h=location.hash.slice(1);if(pages.some(p=>p[0]===h))S.page=h;if(D)render()};addEventListener("hashchange",go)
+D=DATA;go()
+}</script></body></html>

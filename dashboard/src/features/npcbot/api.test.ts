@@ -55,9 +55,9 @@ test("không coi số sai là tự động", () => {
 })
 
 test("chỉ đánh dấu giới hạn thay đổi", () => {
-  const next = readSettings({ ...editSettings(current), max_plies: "" }, "set")!
-  expect(next.limits.max_plies).toBeNull()
-  expect(changedFields(current, next)).toEqual(["max_plies"])
+  const next = readSettings({ ...editSettings(current), max_plies: "", table_len: "", max_sets: "" }, "set")!
+  expect(next.limits).toEqual({ max_plies: 80, table_len: 8000, max_sets: null })
+  expect(changedFields(current, next)).toEqual(["table_len", "max_plies", "max_sets"])
 })
 
 test("ưu tiên hướng đã chọn, tự động lấy hướng của nguồn", () => {
@@ -176,7 +176,7 @@ test("vải nhung không chạy mốc tự do khi chỉ đổi thiết lập chu
 
 const goalDraft = () => chatTurn("Dưới 750 m", {
   intent: "goal", message: "Mục tiêu: tổng lượng vải không quá 750 m.", goal, current, base: nextSettings, notes: [],
-  scenarios: [7000, 8000, 9000, 10000].map((table_len, i) => ({
+  scenarios: [6500, 7000, 7500, 8000].map((table_len, i) => ({
     id: "S" + (i + 1), label: "", warning: null,
     settings: { ...nextSettings, limits: { ...nextSettings.limits, table_len } },
   })),
@@ -197,12 +197,15 @@ test("mục tiêu chỉ khởi động các lượt đã xác nhận trên thẻ
   const draft = goalDraft()
   expect(preview(draft)).toContain("Nhiều nhất 5 phút, dừng sớm khi đạt")
   draft.scenarios[1].enabled = false
-  const edited = editTarget(draft, "S3", { ...draft.scenarios[2].settings, table_len: "9,5" })
+  const edited = editTarget(draft, "S3", { ...draft.scenarios[2].settings, table_len: "7,2" })
+  const over = editTarget(draft, "S3", { ...draft.scenarios[2].settings, table_len: "8,5" })
+  expect(buildTrial(over, "one")).toBeNull()
+  expect(preview(over)).toContain("Nhập chiều dài lớn hơn 0, tối đa 8 m.")
   const onRun = vi.fn()
   const card = Preview({ draft: edited, sourceMode: "one", busy: false, error: "", onChange: vi.fn(), onRun })
   const html = renderToStaticMarkup(card)
   expect(html).toMatch(/Mục tiêu: tổng lượng vải không quá 750 m.*Bàn cắt 5 m → 6 m.*Số bộ 4 → 6/)
-  expect(html).toMatch(/checked=""[^>]*>.*6 m → 7 m.*type="checkbox"[^>]*>.*6 m → 8 m.*6 m → 9,5 m.*6 m → 10 m/)
+  expect(html).toMatch(/checked=""[^>]*>.*6 m → 6,5 m.*type="checkbox"[^>]*>.*6 m → 7 m.*6 m → 7,2 m.*6 m → 8 m/)
   expect(html.match(/checked=""/g)).toHaveLength(3)
   expect(html).toContain("Nhiều nhất 4 phút, dừng sớm khi đạt")
   expect(starts).toEqual([])
@@ -215,7 +218,7 @@ test("mục tiêu chỉ khởi động các lượt đã xác nhận trên thẻ
   expect(trial.scenarios.map((s: { id: string }) => s.id)).toEqual(["S1", "S3", "S4"])
   const { run_id } = await runs.submit({ ...source, ...trial })
   await vi.waitFor(() => expect(runs.get(run_id).state).toBe("done"))
-  expect(starts).toEqual([6000, 7000, 9500, 10000].map(table_len => ({
+  expect(starts).toEqual([6000, 6500, 7200, 8000].map(table_len => ({
     mode: "one", limits: { max_plies: 60, max_sets: 6, table_len }, max_minutes: 1,
   })))
   expect(readSettings(edited.base, "one")).toEqual(nextSettings)
@@ -305,9 +308,11 @@ test("tóm tắt đúng thiết lập đã sửa, giữ cả giới hạn tự �
   const draft = previewDraft()
   draft.base = { ...draft.base, table_len: "6", max_sets: "6" }
   expect(preview(draft)).toMatch(/Bàn cắt 5 m → 6 m.*Số bộ 4 → 6.*Giữ nguyên: 60 lớp, Tất cả 1 chiều/)
-  draft.current = { ...current, limits: { ...current.limits, max_plies: null } }
+  draft.current = { ...current, limits: { ...current.limits, max_plies: null, max_sets: null } }
   draft.base.max_plies = ""
-  expect(preview(draft)).toContain("Giữ nguyên: Số lớp tự động, Tất cả 1 chiều")
+  draft.base.max_sets = ""
+  expect(preview(draft)).toContain("Giữ nguyên: Số bộ tự động, Tất cả 1 chiều")
+  expect(preview(draft)).toContain("Số lớp Tự động → 80")
 })
 
 test("nhãn theo cả hai phía sau khi sửa, bỏ số không thừa", () => {

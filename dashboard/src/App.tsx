@@ -1,53 +1,178 @@
-import { useEffect, useState } from "react"
-import { Bot, Layers, LayoutGrid, Moon, ReceiptText, Sun } from "lucide-react"
-import Order from "./features/order/Order"
-import Plans from "./features/plans/Plans"
-import Marker from "./features/marker/Marker"
-import NpcBot from "./features/npcbot/NpcBot"
+import { useCallback, useEffect, useState, useLayoutEffect, useRef, type ComponentProps } from "react";
+import { Bot, History as Clock, Layers, Moon, Sun, type LucideIcon } from "lucide-react";
+import { Nest } from "./features/nest/Nest.tsx";
+import { MarkerPage, ToolbarSlot } from "./features/marker/MarkerPage.tsx";
+import { OrderHistory } from "./features/marker/OrderHistory.tsx";
+import { undoToast, useEditor } from "./features/marker/store";
+import { useLogWarning } from "./features/marker/runLog";
+import { History } from "./features/history/History.tsx";
+import { Measured } from "./features/measured/Measured.tsx";
+import { Cost } from "./features/cost/Cost.tsx";
+import NpcBot from "./features/npcbot/NpcBot.tsx";
+import type { Tab } from "./features/npcbot/api.ts";
 
-const tabs = [
-  { name: "Đơn hàng", short: "Đơn hàng", Icon: ReceiptText, Screen: Order },
-  { name: "Phương án cắt", short: "Phương án", Icon: Layers, Screen: Plans },
-  { name: "Sơ đồ giác", short: "Sơ đồ", Icon: LayoutGrid, Screen: Marker },
-  { name: "NPC-Bot", short: "NPC-Bot", Icon: Bot, Screen: null },
-]
+// The history, measured and cost pages open by address only, such as #lich-su.
+type Page = "xep" | "giac" | "lich-su" | "ket-qua" | "don-hang" | "npc-bot";
+
+function parseHash(): { page: Page; planId: string | null } {
+  const raw = location.hash.slice(1);
+  if (raw.startsWith("xep-") && raw.length > 4) {
+    try {
+      return { page: "xep", planId: decodeURIComponent(raw.slice(4)) };
+    } catch {
+      return { page: "xep", planId: raw.slice(4) };
+    }
+  }
+  if (raw === "lich-su" || raw === "ket-qua" || raw === "don-hang" || raw === "npc-bot" || raw === "xep") {
+    return { page: raw, planId: null };
+  }
+  // The marker page reads the rest of its own hash, such as #giac/danh-sach.
+  return { page: "giac", planId: null };
+}
+
+function readTheme(): boolean {
+  try {
+    return localStorage.getItem("hpfn-theme") === "dark";
+  } catch {
+    return false;
+  }
+}
 
 export default function App() {
-  const [tab, setTab] = useState(0)
-  const [dark, setDark] = useState(() => localStorage.getItem("hpfn-theme") === "dark")
+  const [route, setRoute] = useState(parseHash);
+  const [openId, setOpenId] = useState(route.planId);
+  const [dark, setDark] = useState<boolean>(() => readTheme());
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  const bar = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(([entry]) => {
+      document.documentElement.style.setProperty("--bar-height", entry.borderBoxSize[0].blockSize + "px");
+    });
+    observer.observe(bar.current!);
+    return () => observer.disconnect();
+  }, []);
+  const [orders, setOrders] = useState(false);
 
   useEffect(() => {
-    const theme = dark ? "dark" : "light"
-    document.documentElement.dataset.theme = theme
-    localStorage.setItem("hpfn-theme", theme)
-  }, [dark])
+    const theme = dark ? "dark" : "light";
+    document.documentElement.dataset.theme = theme;
+    try {
+      localStorage.setItem("hpfn-theme", theme);
+    } catch {
+      // Ignore storage failures.
+    }
+  }, [dark]);
 
-  return <>
-    <header>
-      <div className="wrap topbar">
-        <strong className="brand inline-flex items-center gap-2">
-          <img src="/icons/favicon.svg" alt="" width={28} height={28} className="shrink-0" />HPFN
-        </strong>
-        <nav aria-label="Chức năng">
-          {tabs.map(({ name, short, Icon }, i) => <button key={name} aria-label={name}
-            aria-current={tab === i ? "page" : undefined} onClick={() => setTab(i)}>
-            <Icon aria-hidden="true" />
-            <span className="tab-short">{short}</span>
-            <span className="tab-full">{name}</span>
-          </button>)}
-        </nav>
-        <div className="actions">
-          <button className="icon" aria-label={dark ? "Giao diện sáng" : "Giao diện tối"}
-            onClick={() => setDark(!dark)}>{dark ? <Sun /> : <Moon />}</button>
+  useEffect(() => {
+    const onHashChange = () => {
+      const next = parseHash();
+      setRoute(next);
+      // Other pages keep the open run, so it goes on while they are shown.
+      if (next.page === "xep") setOpenId(next.planId);
+      window.scrollTo(0, 0);
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
+
+  const openRun = (id: string) => {
+    location.hash = `xep-${encodeURIComponent(id)}`;
+  };
+  // The bot names a place; a finished run opens that run.
+  const goTo = useCallback((tab: Tab, id?: string) => {
+    location.hash = id ? `xep-${encodeURIComponent(id)}` : { order: "xep", plans: "lich-su", marker: "giac" }[tab];
+  }, []);
+  const measuring = useEditor(s => s.tool === "ruler") && route.page === "giac"
+  const chatting = route.page === "npc-bot";
+
+  return (
+    <>
+      <ToastHost />
+      <header inert={measuring} ref={bar} className="masthead sticky top-0 z-20">
+        <div className="top-row">
+          <Logo />
+          <div className="workspace-slot" ref={setSlot} />
+          <div className="utilities">
+          <BarLink href="#xep" name="Xếp cả đơn" Icon={Layers} current={route.page === "xep"} />
+          <BarLink href="#npc-bot" name="NPC-Bot" Icon={Bot} current={chatting} />
+          <BarButton label="Lịch sử đơn hàng" aria-expanded={orders} onClick={() => setOrders((open) => !open)}>
+            <Clock className="w-[18px] h-[18px]" aria-hidden="true" />
+          </BarButton>
+          <BarButton label={dark ? "Giao diện sáng" : "Giao diện tối"} onClick={() => setDark((d) => !d)}>
+            {dark ? (
+              <Sun className="w-[18px] h-[18px]" aria-hidden="true" />
+            ) : (
+              <Moon className="w-[18px] h-[18px]" aria-hidden="true" />
+            )}
+          </BarButton>
+          </div>
         </div>
+      </header>
+      <div className="flex items-start" hidden={chatting}>
+        <div className="flex-1">
+          {route.page === "giac" && <ToolbarSlot value={slot}><MarkerPage /></ToolbarSlot>}
+          <main className="wrap py-6 pb-14" hidden={route.page === "giac"}>
+            <div hidden={route.page !== "xep"}>
+              <Nest
+                openId={openId}
+                onOpen={openRun}
+                onEditInput={() => {
+                  location.hash = "xep";
+                }}
+              />
+            </div>
+            {route.page === "lich-su" && <History onOpen={openRun} />}
+            {route.page === "ket-qua" && <Measured onOpen={openRun} />}
+            {route.page === "don-hang" && <Cost />}
+          </main>
+        </div>
+        {orders && <OrderHistory onClose={() => setOrders(false)} />}
       </div>
-    </header>
-    <main className="wrap">
-      <h1 className={tabs[tab].Screen ? undefined : "sr-only"}>{tabs[tab].name}</h1>
-      {/* Giữ mọi màn hình trong cây để không mất dữ liệu đang nhập khi đổi tab. */}
-      {tabs.map(({ name, Screen }, i) => <div key={name} hidden={tab !== i}>
-        {Screen ? <Screen /> : <NpcBot active={tab === i} goTo={target => setTab({ order: 0, plans: 1, marker: 2 }[target])} />}
-      </div>)}
-    </main>
+      {/* Kept in the tree so that the conversation is not lost on another page. */}
+      <main className="wrap" hidden={!chatting}>
+        <h1 className="sr-only">NPC-Bot</h1>
+        <div><NpcBot active={chatting} goTo={goTo} /></div>
+      </main>
+    </>
+  );
+}
+
+function BarLink({ href, name, Icon, current }: { href: string; name: string; Icon: LucideIcon; current: boolean }) {
+  return (
+    <a href={href} aria-label={name} title={name} aria-current={current ? "page" : undefined} className="utility bar-link">
+      <Icon className="w-[18px] h-[18px]" aria-hidden="true" />
+      <span>{name}</span>
+    </a>
+  );
+}
+
+function BarButton({ label, ...props }: { label: string } & ComponentProps<"button">) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      className="utility"
+      {...props}
+    />
+  );
+}
+
+export function Logo() {
+  return <a href="/gioi-thieu/" aria-label="Về trang giới thiệu" className="logo">
+    <img src="/icons/favicon.svg" alt="" width={28} height={28} className="shrink-0" />
+    <span>HPFN</span>
+  </a>
+}
+
+function ToastHost() {
+  const toast = useEditor(s => s.toast), warning = useLogWarning(), measuring = useEditor(s => s.tool === "ruler")
+  return <>
+    {warning && <p role="alert" className="bg-panel px-4 py-2 text-warn">Không lưu được các lần chạy trong trình duyệt. Tải lại trang sẽ mất các bản chưa ghi.</p>}
+    <div role="status" aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-6 z-50 flex justify-center px-4 text-[13px]">
+      {toast && <span className="flex max-w-140 items-center gap-4 rounded bg-ink px-4 py-3 text-surface shadow-lg">{toast.text}
+        {toast.undo && !measuring && <button type="button" onClick={undoToast} className="pointer-events-auto cursor-pointer font-semibold whitespace-nowrap underline">{toast.action}</button>}
+      </span>}
+    </div>
   </>
 }

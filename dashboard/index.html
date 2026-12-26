@@ -13,7 +13,11 @@
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" type="image/svg+xml" href="/icons/favicon.svg" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
-    <title>HPFN · Kế hoạch cắt</title>
+    <!-- The bare address opens the landing page first. Addresses with a hash, such as #giac/danh-sach, go straight in. -->
+    <script>
+      if (location.pathname === "/" && !location.hash) location.replace("/gioi-thieu/index.html")
+    </script>
+    <title>HPFN · Xếp sơ đồ</title>
   </head>
   <body>
     <div id="root"></div>
