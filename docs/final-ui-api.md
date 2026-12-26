@@ -91,7 +91,7 @@ Trả về của `POST /plans/{plan_id}/stop`. Kế hoạch đang chờ được
 {"state":"stopped"}
 ```
 
-Trả về của `GET /plans/{plan_id}`. `state` là `queued`, `running`, `done`, `stopped` hoặc `failed`. Kế hoạch có thể chuyển sang `done` trước thời hạn khi không thể rút ngắn thêm bất kỳ sơ đồ nào. `queue_place` đếm từ 1 khi chờ, còn lại là 0. `step` nêu lý do nếu thất bại. `best` là mã phương án dùng ít vải nhất trong số các phương án có `"valid":true`, hoặc `null` nếu không có phương án hợp lệ. Sau khi khởi động lại, kế hoạch chưa kết thúc chuyển thành `stopped`. `proposed` là các giới hạn đang dùng: giá trị đã nhập được giữ nguyên, giá trị tự động lấy từ phương án A. Khi chưa có phương án, giới hạn tự động là `null`.
+Trả về của `GET /plans/{plan_id}`. `state` là `queued`, `running`, `done`, `stopped` hoặc `failed`. Kế hoạch có thể chuyển sang `done` trước thời hạn khi không thể rút ngắn thêm bất kỳ sơ đồ nào. `queue_place` đếm từ 1 khi chờ, còn lại là 0. `step` nêu lý do nếu thất bại. `best` là mã phương án dùng ít vải nhất trong số các phương án có `"valid":true`, hoặc `null` nếu không có phương án hợp lệ. Sau khi khởi động lại, kế hoạch chưa kết thúc chuyển thành `stopped`. Ngay khi xếp hàng, `proposed` giữ nguyên giới hạn đã nhập. Giới hạn tự động là `null` khi chưa có phương án A. Nếu chạy lại và kế thừa được phương án A, máy chủ tính ngay các giới hạn tự động từ phương án đó.
 
 Khi khôi phục, `store::read` dùng `measure_length` để đo lại chiều dài từng sơ đồ từ các đỉnh trên vải trước khi kiểm tra và xếp hạng. Máy chủ dùng chiều dài chưa làm tròn để tính lượng vải, bỏ qua chiều dài ghi trong tệp lưu. `Choice::checked_export` gọi `check_export` một lần cho mỗi phương án đọc được và máy chủ dùng lại kết quả khi trả tiến độ.
 
@@ -116,9 +116,9 @@ Trả về của `GET /plans/{plan_id}/options/A`:
    "placements":[{"set_id":1,"size":"S","piece_id":"R1","copy":0,"angle":180,"tx":60,"ty":80,"locked":false}]}]}
 ```
 
-`proposed` lấy từ `PlanOptions::proposed`, giữ nguyên giới hạn đã nhập. `markers` và `spreads` đếm sơ đồ và bàn trải. `total_m`, `avg_m`, `per_size_m[].m`, `waste_m` lần lượt là tổng mét vải, mét mỗi sản phẩm, mét mỗi sản phẩm theo cỡ và mét hao hụt. `efficiency` tính theo %, `minutes` cộng thời gian các lượt chạy, kể cả thời gian chờ trong hàng, bỏ qua khoảng nghỉ giữa các lượt. `elapsed_s` tính bằng giây.
+Mỗi lần đọc, `Snapshot::proposed` dùng `options::proposals` để điền các giới hạn tự động từ phương án A hiện tại. Giới hạn đã nhập luôn được giữ nguyên. Nếu không có A, các giới hạn tự động là `null`, kể cả khi còn B hoặc C. Báo cáo dùng dấu — cho các giá trị này. Khi chưa có phương án nào, yêu cầu báo cáo trả 404. `markers` và `spreads` đếm sơ đồ và bàn trải. `total_m`, `avg_m`, `per_size_m[].m`, `waste_m` lần lượt là tổng mét vải, mét mỗi sản phẩm, mét mỗi sản phẩm theo cỡ và mét hao hụt. `efficiency` tính theo %, `minutes` cộng thời gian các lượt chạy, kể cả thời gian chờ trong hàng, bỏ qua khoảng nghỉ giữa các lượt. `elapsed_s` tính bằng giây.
 
-Cả tóm tắt và chi tiết có `edited` cho biết bản sửa còn hợp lệ. Khi chạy tiếp, `Snapshot::publish` giữ nguyên nội dung và mã của các phương án có `"edited":true`. Nếu A đã sửa và có kết quả ngắn hơn, xem `best` để chọn phương án tiết kiệm nhất trong các phương án hiện có. C có `"reference":true` khi là phương án trừ lùi. Nếu C là phương án thay thế thì tên là “Phương án khác” và không có cờ này. Khi trùng, thêm `"same_as":"A"` hoặc `"same_as":"B"` theo `PlanOption::same_as`. Phương án chưa tìm được không có trong danh sách. Xem chi tiết trả 404 kèm lý do, ví dụ C thiếu sơ đồ cho chuỗi trừ lùi.
+Cả tóm tắt và chi tiết có `edited` cho biết bản sửa còn hợp lệ. Khi chạy tiếp, `Snapshot::publish` giữ nguyên nội dung và mã của các phương án có `"edited":true`. Nếu A đã sửa và có kết quả ngắn hơn, xem `best` để chọn phương án tiết kiệm nhất trong các phương án hiện có. C có `"reference":true` khi là phương án trừ lùi. Nếu C là phương án thay thế thì tên là “Phương án khác” và không có cờ này. Khi trùng, thêm `"same_as":"A"` hoặc `"same_as":"B"` theo `PlanOption::same_as`. Khi so lại sau khi sửa, `Snapshot::refresh_duplicates` ghép từng dòng đúng một lần theo tỷ lệ, vị trí chi tiết và các bàn trải. Đổi thứ tự dòng vẫn trùng. Phương án chưa tìm được không có trong danh sách. Xem chi tiết trả 404 kèm lý do, ví dụ C thiếu sơ đồ cho chuỗi trừ lùi.
 
 `POST /nest`. Để `ratio` là `null` thì phần mềm chọn hiệu suất cao nhất trong các tỷ lệ khởi đầu. Nếu chỉ định tỷ lệ thì chọn sơ đồ ngắn nhất. Cả hai lệnh giác nhận `seconds` từ 5 đến 300, tối đa hai lượt đồng thời.
 
@@ -132,7 +132,7 @@ Trả về của `POST /nest`
 {"nest_id":"aabbccdd01234567"}
 ```
 
-`POST /check` và `POST /renest` gửi cùng kiểu, `renest` thêm `seconds` và cần đủ chi tiết, giữ nguyên vị trí và góc đã khóa. Nếu gửi `plan_id`, dùng đơn với góc, chế độ và giới hạn của kế hoạch. Khi đó có thể bỏ `order_id` và `mode`, nếu gửi thì phải khớp.
+`POST /check` và `POST /renest` gửi cùng kiểu, `renest` thêm `seconds` và cần đủ chi tiết, giữ nguyên vị trí và góc đã khóa. `Search::run` thử tọa độ ban đầu trước, rồi mới thử làm tròn tọa độ chưa khóa nếu chưa có kết quả hợp lệ. Cả hai lần đều phải qua kiểm tra hình học và `export::check_layout`. Ở chế độ `set`, chi tiết đã khóa quyết định hướng của cả bộ. Mỗi bộ không có khóa giữ hướng ban đầu bất kể hạt giống ngẫu nhiên. Nếu gửi `plan_id`, dùng đơn với góc, chế độ và giới hạn của kế hoạch. Khi đó có thể bỏ `order_id` và `mode`, nếu gửi thì phải khớp.
 
 ```json
 {"order_id":"0123456789abcdef","mode":"free","plan_id":"abcdef0123456789","ratio":[{"size":"S","sets":1}],
@@ -162,7 +162,7 @@ Trả về của `GET /nest/{nest_id}`. Khi `running` hoặc `failed`, `marker` 
  "placements":[{"set_id":1,"size":"S","piece_id":"R1","copy":0,"angle":180,"tx":60,"ty":80,"locked":true}]}}
 ```
 
-Gửi lên `PUT /plans/{plan_id}/options/A/markers/{marker_id}`. Giữ nguyên tỷ lệ và các bàn trải. Khi kế hoạch đang chờ hoặc đang chạy, máy chủ trả 409. Sau khi kiểm tra sơ đồ, máy chủ dùng `check_export` để kiểm tra tệp JSON của toàn bộ phương án đã sửa theo chế độ và giới hạn của kế hoạch. Nếu sơ đồ hoặc tệp xuất không hợp lệ, máy chủ trả 400 kèm lỗi đầu tiên và giữ nguyên phương án cũ trong bộ nhớ và trên đĩa. Khi sửa thành công, phương án có `"valid":true` trong bản tóm tắt.
+Gửi lên `PUT /plans/{plan_id}/options/A/markers/{marker_id}`. Giữ nguyên tỷ lệ và các bàn trải. Khi kế hoạch đang chờ hoặc đang chạy, máy chủ trả 409. Sau khi kiểm tra sơ đồ, máy chủ dùng `check_export` để kiểm tra tệp JSON của toàn bộ phương án đã sửa theo chế độ và giới hạn của kế hoạch. Nếu sơ đồ hoặc tệp xuất không hợp lệ, máy chủ trả 400 kèm lỗi đầu tiên và giữ nguyên phương án cũ trong bộ nhớ và trên đĩa. Khi sửa thành công, phương án có `"valid":true` trong bản tóm tắt. Máy chủ tính lại `proposed` từ phương án A, kể cả khi sửa B hoặc C. Chiều dài bàn tự động bằng chiều dài sơ đồ dài nhất của A làm tròn lên đến bội số của 10 mm. Tiến độ, lịch sử, chi tiết và báo cáo đều dùng A hiện tại, kể cả khi chạy tiếp tìm được phương án khác ngắn hơn. Máy chủ bỏ qua trường `proposed` trong tệp cũ khi khởi động lại.
 
 ```json
 {"ratio":[{"size":"S","sets":1}],"placements":[{"set_id":1,"size":"S","piece_id":"R1","copy":0,"angle":180,"tx":60,"ty":80,"locked":true}]}
@@ -198,7 +198,7 @@ Trả về của `GET /plans` là một mảng. Ví dụ sau có một kế ho�
 ```
 
 - `order_key` tính từ đơn gốc đã phân tích. Tải lại cùng đơn với khoảng trắng hoặc thứ tự trường JSON khác vẫn có cùng khóa. Lọc bằng `GET /plans?order_key=0c12ab34567890ef`.
-- `limits` giữ giá trị người dùng nhập, `null` là tự động. `proposed` là các giới hạn do bộ lập kế hoạch trả về. `best` giống kết quả xem tiến độ. Khi chưa có phương án hợp lệ, `best`, `efficiency`, `total_m`, `markers`, `spreads` và `rank` đều là `null`.
+- `limits` giữ giá trị người dùng nhập, `null` là tự động. `proposed` dùng cùng quy tắc với `GET /plans/{plan_id}`. `best` giống kết quả xem tiến độ. Khi chưa có phương án hợp lệ, `best`, `efficiency`, `total_m`, `markers`, `spreads` và `rank` đều là `null`.
 - Mỗi đơn xếp hạng từ 1. Chọn lượng vải nhỏ nhất còn lại, gom các kế hoạch dài hơn tối đa 10 mm vào cùng nhóm rồi xếp theo `elapsed_s`, lượng vải và `plan_id` tăng dần. Lặp lại cho phần còn lại. Ví dụ, 60, 69 và 78 mm mất lần lượt 5, 3 và 1 giây thì thứ tự là 69, 60, 78 mm.
 - `sort=rank` là mặc định. Đơn có kế hoạch mới nhất đứng trước, nếu trùng thời điểm thì theo `order_key` tăng dần. Trong mỗi đơn, kế hoạch ghim đứng trước. Mỗi phần xếp theo hạng tăng dần, chưa có hạng ở cuối, rồi theo `plan_id` tăng dần. Ghim không đổi hạng.
 - `GET /plans?sort=new` xếp theo thời điểm tạo giảm dần trên tất cả các đơn, nếu trùng thì theo `plan_id` tăng dần. Giá trị `sort` khác trả 400.

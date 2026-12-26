@@ -59,6 +59,14 @@ pub struct Limits {
     pub table_len: Option<f64>,
 }
 
+impl Limits {
+    /// Piece extent may use both table edges. A marker end uses only the far edge.
+    pub fn fits_length(&self, length: f64) -> bool {
+        self.table_len
+            .is_none_or(|limit| length <= limit + 2. * BORDER_EPS)
+    }
+}
+
 /// Identity of one physical piece inside a marker. Never derive it from counting.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Key {
@@ -217,6 +225,19 @@ pub trait Nester: Sync {
         req: &NestRequest,
         stop: &AtomicBool,
     ) -> Result<Marker, NestError>;
+
+    /// Try a strictly shorter translation on this worker, preserving keys,
+    /// directions and exact locks. Return promptly on cancellation.
+    fn compact(
+        &self,
+        _order: &Order,
+        _marker: &Marker,
+        _limits: &Limits,
+        _deadline: std::time::Instant,
+        _stop: &AtomicBool,
+    ) -> Option<Marker> {
+        None
+    }
 }
 
 /// One marker used in a plan, with the plies of each spread.

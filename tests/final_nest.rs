@@ -153,6 +153,214 @@ fn turned(copy: u32, tx: f64) -> Placed {
     }
 }
 
+fn squares(gap: f64) -> (Order, Marker) {
+    let mut o = order(2);
+    o.width = 10.;
+    o.pieces[0].vertices = vec![[0., 0.], [10., 0.], [10., 10.], [0., 10.]];
+    let mut m = fallback::shelves(&o, Mode::One, &[1]);
+    m.placed[1].tx = 10. + gap;
+    measure_length(&o, &mut m);
+    (o, m)
+}
+
+fn shorten(o: &Order, m: &Marker) -> Option<Marker> {
+    let limits = Limits {
+        table_len: Some(m.length),
+        ..Default::default()
+    };
+    check_marker(o, m, &limits).unwrap();
+    let result = nester().compact(
+        o,
+        m,
+        &limits,
+        Instant::now() + Duration::from_secs(2),
+        &AtomicBool::new(false),
+    );
+    if let Some(short) = &result {
+        assert!(short.length < m.length);
+        assert_eq!(short.mode, m.mode);
+        assert_eq!(short.ratio, m.ratio);
+        check_marker(o, short, &limits).unwrap();
+        export::check_layout(o, short, &limits).unwrap();
+    }
+    result
+}
+
+#[test]
+fn compact_squares_and_contact() {
+    let (o, m) = squares(3.);
+    let short = shorten(&o, &m).unwrap();
+    assert!((short.length - 20.002).abs() < 0.00001);
+    let (o, m) = squares(0.);
+    assert!(shorten(&o, &m).is_none());
+}
+
+#[test]
+fn compact_keeps_exact_lock_and_entered_angle() {
+    let (mut o, mut m) = squares(3.);
+    m.mode = Mode::Free;
+    o.pieces[0].angle = Some(R180);
+    for p in &mut m.placed {
+        p.tx += 10.;
+        p.ty = 10.;
+        p.rot = R180;
+    }
+    m.placed[0].locked = true;
+    m.placed[0].tx += 0.00031;
+    let short = shorten(&o, &m).unwrap();
+    assert_eq!(short.placed[0], m.placed[0]);
+    assert_eq!(short.placed[0].tx.to_bits(), m.placed[0].tx.to_bits());
+    assert_eq!(short.placed[1].rot, R180);
+    assert_eq!(short.length, 20.002);
+}
+
+#[test]
+fn compact_square_in_notch() {
+    let (mut o, mut m) = squares(1.);
+    o.width = 15.;
+    o.pieces[0].quantity = 1;
+    o.pieces.push(Piece {
+        id: "L".into(),
+        vertices: vec![
+            [0., 0.],
+            [0., 15.],
+            [5., 15.],
+            [5., 5.],
+            [15., 5.],
+            [15., 0.],
+        ],
+        ..o.pieces[0].clone()
+    });
+    m.placed[0].key.piece = 1;
+    m.placed[1].key.copy = 0;
+    m.placed[1].tx = 6.;
+    m.placed[1].ty = 5.;
+    measure_length(&o, &mut m);
+    let short = shorten(&o, &m).unwrap();
+    assert!((short.length - 15.002).abs() <= 0.002);
+}
+
+#[test]
+fn compact_recovers_previous_round_when_rounding_crosses_border() {
+    let (mut o, _) = squares(0.);
+    o.pieces[0].quantity = 1;
+    for v in &mut o.pieces[0].vertices {
+        v[0] -= 0.0004;
+    }
+    let mut m = fallback::shelves(&o, Mode::Set, &[1]);
+    // The optimum tx=0.0004 rounds to zero, outside the fabric.
+    // From 3 mm the first 2 mm step survives. From 1 mm none does.
+    for (tx, expected) in [(3., Some(1.)), (1., None)] {
+        m.placed[0].tx = tx;
+        measure_length(&o, &mut m);
+        assert_eq!(shorten(&o, &m).map(|s| s.placed[0].tx), expected);
+    }
+}
+
+#[test]
+fn compact_skips_expired_and_zero_budgets() {
+    let (o, m) = squares(3.);
+    let start = Instant::now();
+    let zero = hpfn::compact::NestBudget::new(start, 0.).unwrap();
+    assert_eq!(zero.nest_seconds, 0.);
+    assert_eq!(zero.deadline(), start);
+    assert!(
+        nester()
+            .compact(
+                &o,
+                &m,
+                &Limits::default(),
+                zero.deadline(),
+                &AtomicBool::new(false)
+            )
+            .is_none()
+    );
+    let late = hpfn::compact::NestBudget::new(start - Duration::from_secs(10), 10.).unwrap();
+    assert_eq!(late.nest_seconds, 9.);
+    assert_eq!(late.deadline(), start);
+}
+
+#[test]
+fn compact_stop_during_work() {
+    let (mut o, _) = squares(0.);
+    o.pieces[0].quantity = 500;
+    let m = fallback::shelves(&o, Mode::One, &[1]);
+    let run = |stop: &AtomicBool| {
+        let end = Instant::now() + Duration::from_secs(5);
+        nester().compact(&o, &m, &Limits::default(), end, stop)
+    };
+    // Time one full run, so the stops below fall inside a later one.
+    let start = Instant::now();
+    assert!(run(&AtomicBool::new(false)).is_some());
+    let full = start.elapsed();
+    // Run times vary, so a late stop may come after the end. Every stop must
+    // return in time, and most of them must hit a run at work.
+    let mut hits = 0;
+    for share in [0.1, 0.2, 0.3, 0.4, 0.5, 0.6] {
+        let stop = AtomicBool::new(false);
+        let begun = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            let job = scope.spawn(|| {
+                begun.store(true, Ordering::Release);
+                run(&stop)
+            });
+            while !begun.load(Ordering::Acquire) {
+                std::thread::yield_now();
+            }
+            std::thread::sleep(full.mul_f64(share));
+            let busy = !job.is_finished();
+            let now = Instant::now();
+            stop.store(true, Ordering::Release);
+            let result = job.join().unwrap();
+            assert!(now.elapsed() < Duration::from_millis(200));
+            hits += usize::from(busy && result.is_none());
+        });
+    }
+    assert!(hits >= 3, "{hits} of 6 stops, full run {full:?}");
+}
+
+#[test]
+fn compact_228() {
+    let (mut o, _) = parse_order(include_str!("fixtures/228.json")).unwrap();
+    let limits = Limits::default();
+    let n = SparrowNester::default();
+    for sets in [2, 4] {
+        if sets == 4 && cfg!(debug_assertions) {
+            continue;
+        }
+        let mut ratio = vec![0; o.sizes.len()];
+        ratio[o.sizes.iter().position(|s| s == "M").unwrap()] = sets;
+        let req = NestRequest {
+            ratio,
+            seconds: 3.,
+            ..request(Mode::Free)
+        };
+        let stop = AtomicBool::new(false);
+        let m = n.nest(&o, &req, &stop).unwrap();
+        assert_eq!(m.placed.len(), 22 * sets as usize);
+        let now = Instant::now();
+        let short = n.compact(&o, &m, &limits, now + Duration::from_secs(40), &stop);
+        let elapsed = now.elapsed();
+        let best = short.as_ref().unwrap_or(&m);
+        eprintln!(
+            "228 M:{sets} pieces={} compact={elapsed:?} {:.3} -> {:.3} mm",
+            m.placed.len(),
+            m.length,
+            best.length
+        );
+        assert!(best.length <= m.length);
+        let plan = Plan {
+            lines: vec![Line {
+                marker: best.clone(),
+                spreads: vec![1],
+            }],
+        };
+        let demand = std::mem::replace(&mut o.demand, req.ratio);
+        check_export(&o, Mode::Free, &limits, &export(&o, &plan)).unwrap();
+        o.demand = demand;
+    }
+}
+
 #[test]
 fn lock_refusals() {
     let a = pose(0, 0.);
@@ -239,7 +447,7 @@ fn rotations_and_copies() {
 }
 
 #[test]
-fn lock_overrides_seed_and_only_unlocked_sets_alternate() {
+fn lock_decides_its_set_and_other_sets_keep_the_start() {
     let mut start = vec![];
     for set in 1..=3 {
         for copy in 0..2 {
@@ -263,8 +471,91 @@ fn lock_overrides_seed_and_only_unlocked_sets_alternate() {
     .unwrap();
     assert_locked(&m, lock);
     for p in m.placed {
-        assert_eq!(p.rot, if p.key.set == 2 { R0 } else { R180 });
+        assert_eq!(p.rot, if p.key.set == 1 { R180 } else { R0 });
     }
+}
+
+#[test]
+fn lock_preserves_both_start_directions_across_seeds() {
+    for locked in [1, 2] {
+        for seed in [1, 2] {
+            let mut start = vec![pose(0, 0.), turned(0, 60.)];
+            start[1].key.set = 2;
+            for p in &mut start {
+                p.locked = p.key.set == locked;
+            }
+            let lock = start[locked as usize - 1];
+            let r = NestRequest {
+                start: Some(start),
+                ratio: vec![2],
+                seed,
+                seconds: 0.,
+                ..request(Mode::Set)
+            };
+            let m = solve(&order(1), &r)
+                .unwrap_or_else(|e| panic!("locked={locked} seed={seed} {e:?}"));
+            assert_locked(&m, lock);
+            assert!(m.length <= 120., "locked={locked} seed={seed} {m:?}");
+            for p in m.placed {
+                assert_eq!(
+                    p.rot,
+                    if p.key.set == 1 { R0 } else { R180 },
+                    "locked={locked} seed={seed}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn locked_warm_start_keeps_the_exact_bound_across_seeds() {
+    let mut o = order(1);
+    o.width = 60.;
+    o.pieces[0].vertices = vec![[0., 0.], [60., 0.], [60., 60.], [0., 60.]];
+    let lock = pose(0, 0.);
+    let mut other = pose(0, 120.0006);
+    other.key.set = 2;
+    other.rot = R180;
+    other.ty = 60.;
+    other.locked = false;
+    for seed in [1, 2] {
+        let r = NestRequest {
+            start: Some(vec![lock, other]),
+            ratio: vec![2],
+            seconds: 0.,
+            seed,
+            ..request(Mode::Set)
+        };
+        let m = SparrowNester::default()
+            .nest(&o, &r, &AtomicBool::new(false))
+            .unwrap();
+        assert_locked(&m, lock);
+        assert!(
+            m.length <= 120.0006 + 1e-9,
+            "seed={seed} length={}",
+            m.length
+        );
+    }
+}
+
+#[test]
+fn locked_zero_overrides_turned_copies() {
+    let lock = pose(1, 60.);
+    let r = NestRequest {
+        start: Some(vec![
+            Placed {
+                locked: false,
+                ..turned(0, 0.)
+            },
+            lock,
+        ]),
+        seed: 1,
+        seconds: 0.,
+        ..request(Mode::Set)
+    };
+    let m = solve(&order(2), &r).unwrap();
+    assert_locked(&m, lock);
+    assert!(m.placed.iter().all(|p| p.rot == R0));
 }
 
 fn assert_locked(m: &Marker, lock: Placed) {
@@ -536,8 +827,9 @@ fn exact_non_rectangular_locks_can_share_a_diagonal() {
 fn rounding_cannot_push_a_movable_piece_through_the_border() {
     let mut o = order(2);
     o.pieces[0].vertices[2][1] = 80.0004;
+    const START_Y: f64 = 19.9996;
     let p = Placed {
-        ty: 19.9996,
+        ty: START_Y,
         locked: false,
         ..pose(1, 65.)
     };
@@ -546,7 +838,27 @@ fn rounding_cannot_push_a_movable_piece_through_the_border() {
         seconds: 0.,
         ..request(Mode::One)
     };
-    assert!(matches!(solve(&o, &r), Err(NestError::Internal(_))));
+    let stop = AtomicBool::new(false);
+    let exact = SparrowNester::default().nest(&o, &r, &stop).unwrap();
+    assert_eq!(exact.placed, *r.start.as_ref().unwrap());
+
+    // The exact pose fits. Veto it to exercise rounding to y = 20,
+    // where the top vertex would exceed the 100 mm border by 0.0004 mm.
+    let rounded_only = SparrowNester {
+        check: |o, m, limits| {
+            if m.placed[1].ty == START_Y {
+                return Err("veto exact start".into());
+            }
+            check(o, m, limits)
+        },
+        ..Default::default()
+    };
+    let result = rounded_only.nest(&o, &r, &stop);
+    assert!(matches!(result, Err(NestError::Internal(_))));
+    assert_eq!(
+        result.unwrap_err(),
+        NestError::Internal("rounded layout outside fabric or off origin".into())
+    );
 }
 
 #[test]
@@ -607,6 +919,75 @@ fn warm_triangles_need_the_rounded_bound_to_survive_export() {
         check_marker(&o, &m, &limits).unwrap();
         check_export(&o, r.mode, &limits, &export(&o, &plan(m))).unwrap();
     }
+}
+
+#[test]
+fn locked_warm_triangles_require_an_exportable_bound() {
+    let mut o = order(2);
+    o.pieces[0].vertices = vec![[0., 0.], [3., 0.], [0., 2.]];
+    let lock = Placed {
+        ty: 2.0000004,
+        rot: R180,
+        ..pose(1, 3.0000024)
+    };
+    let mut first = Placed {
+        ty: 0.0000016,
+        ..pose(0, 0.0000006)
+    };
+    let nest = |p| {
+        let r = NestRequest {
+            start: Some(vec![p, lock]),
+            seconds: 0.,
+            ..request(Mode::Free)
+        };
+        SparrowNester::default().nest(&o, &r, &AtomicBool::new(false))
+    };
+    // The exact triangles pass geometry but overlap after six-decimal export.
+    assert!(nest(first).is_err());
+    first.locked = false;
+    let m = nest(first).unwrap();
+    assert_locked(&m, lock);
+    assert_eq!(
+        m.placed[0],
+        Placed {
+            tx: 0.,
+            ty: 0.,
+            ..first
+        }
+    );
+    export::check_layout(&o, &m, &Limits::default()).unwrap();
+}
+
+#[test]
+fn warm_length_can_use_both_border_margins() {
+    let mut o = order(1);
+    let length = 10.0000015;
+    o.pieces[0].vertices = vec![[0., 0.], [length, 0.], [length, 80.], [0., 80.]];
+    let p = Placed {
+        locked: false,
+        ..pose(0, -0.00000075)
+    };
+    let limits = Limits {
+        table_len: Some(10.),
+        ..Default::default()
+    };
+    let r = NestRequest {
+        start: Some(vec![p]),
+        seconds: 0.,
+        max_len: limits.table_len,
+        ..request(Mode::One)
+    };
+    let marker = Marker {
+        ratio: r.ratio.clone(),
+        mode: r.mode,
+        length: p.tx + length,
+        placed: vec![p],
+    };
+    check_marker(&o, &marker, &limits).unwrap();
+    let nest = |o: &Order| SparrowNester::default().nest(o, &r, &AtomicBool::new(false));
+    assert_eq!(nest(&o).unwrap().placed, marker.placed);
+    o.pieces[0].vertices[2][0] = 10.1;
+    assert_eq!(nest(&o).unwrap_err(), NestError::PieceTooBig { piece: 0 });
 }
 
 #[test]

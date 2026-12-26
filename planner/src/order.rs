@@ -163,7 +163,8 @@ fn pieces(
         if cleaned.len() + usize::from(vertices.first() == vertices.last()) < vertices.len() {
             let (lo, hi) = geom::bounds(&cleaned);
             let (raw_lo, raw_hi) = geom::bounds(&vertices);
-            if hi[1] - lo[1] <= width + geom::EPS && raw_hi[1] - raw_lo[1] > width + geom::EPS {
+            let max_height = width + 2. * crate::BORDER_EPS;
+            if hi[1] - lo[1] <= max_height && raw_hi[1] - raw_lo[1] > max_height {
                 return Err(invalid(
                     format!("{path}.vertices"),
                     "chi tiết có gai vượt khổ vải",

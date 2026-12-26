@@ -129,6 +129,28 @@ fn limits_and_length() {
 }
 
 #[test]
+fn table_margins_apply_to_each_edge_of_a_single_piece() {
+    let (mut o, mut m) = pair();
+    o.pieces[0].quantity = 1;
+    m.placed.truncate(1);
+    let limits = Limits {
+        table_len: Some(10.),
+        ..Default::default()
+    };
+    for (extent, tx, fits) in [
+        (10.0000015, -0.00000075, true),
+        (10.0000015, 0., false),
+        (10.0000018, 0., false),
+    ] {
+        o.pieces[0].vertices = rect(0., 0., extent, 10.);
+        m.placed[0].tx = tx;
+        m.length = tx + extent;
+        both(&o, &m, &Limits::default(), true);
+        both(&o, &m, &limits, fits);
+    }
+}
+
+#[test]
 fn bounds() {
     for (d, ok) in [(0., true), (0.000001, true), (0.000002, false)] {
         let (o, mut m) = pair();
@@ -290,7 +312,7 @@ fn vertex_touch() {
 }
 
 #[test]
-#[ignore = "requires the contest orders in data/final"]
+#[ignore = "requires the local data/final data"]
 fn supplied_datasets() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/final");
     let mut checked = 0;

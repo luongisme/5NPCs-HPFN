@@ -4,7 +4,7 @@
 target/
 target-*/
 out/
-web/
+/web/
 dashboard/node_modules/
 dashboard/.vite/
 *.tmp

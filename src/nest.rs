@@ -81,7 +81,7 @@ impl Terminator for Stop<'_> {
     }
 }
 
-fn vertices(o: &Order, p: Placed) -> impl Iterator<Item = [f64; 2]> + '_ {
+pub(crate) fn vertices(o: &Order, p: Placed) -> impl Iterator<Item = [f64; 2]> + '_ {
     let s = if p.rot == Rot::R0 { 1. } else { -1. };
     o.pieces[p.key.piece]
         .vertices
@@ -108,6 +108,10 @@ fn groups(o: &Order, r: &NestRequest, stop: &Stop) -> Result<(Vec<Group>, bool),
     if r.ratio.len() != o.sizes.len() || !o.width.is_finite() || o.width <= 0. {
         return Err(internal("invalid ratio or width"));
     }
+    let limits = Limits {
+        table_len: r.max_len,
+        ..Default::default()
+    };
     let mut starts = HashMap::new();
     let mut fixed = HashMap::new();
     let mut locks = vec![];
@@ -130,9 +134,9 @@ fn groups(o: &Order, r: &NestRequest, stop: &Stop) -> Result<(Vec<Group>, bool),
             locks.push(p);
         }
     }
-    // Only a fully movable start defines every set direction. With pins
-    // the original locked-set precedence and alternation remain unchanged.
-    if locks.is_empty() && r.mode == Mode::Set {
+    // Locked pieces decide first. Every other set keeps the direction of the
+    // start, so the start stays usable when another set is locked.
+    if r.mode == Mode::Set {
         for p in r.start.iter().flatten() {
             fixed.entry(p.key.set).or_insert(p.rot);
         }
@@ -178,7 +182,7 @@ fn groups(o: &Order, r: &NestRequest, stop: &Stop) -> Result<(Vec<Group>, bool),
             }
             // A half-turn leaves both extents unchanged.
             let [l, w] = Bounds::of(item.vertices.iter().copied()).size();
-            if !o.fits_height(w) || r.max_len.is_some_and(|max| l > max + EPS) {
+            if !o.fits_height(w) || !limits.fits_length(l) {
                 return Err(NestError::PieceTooBig { piece });
             }
             if symmetric {
@@ -364,7 +368,7 @@ struct Search<'a> {
     error: Option<NestError>,
 }
 
-fn round(t: f64) -> f64 {
+pub(crate) fn round(t: f64) -> f64 {
     (1000. * t).round() / 1000.
 }
 
@@ -374,7 +378,7 @@ impl Search<'_> {
         let bounds = |ps: &[Placed]| Bounds::of(ps.iter().flat_map(|&p| vertices(self.order, p)));
         let pinned = self.first_pin < self.groups.len();
         // Rounding can lengthen a touching start or turn contact into overlap.
-        // Only an unlocked input keeps its translations before the shared check.
+        // Try the supplied translations first, preserving locks on either path.
         if !exact_start {
             let b = bounds(&placed);
             let dx = if pinned { 0. } else { -b.lo[0] };
@@ -417,7 +421,7 @@ impl Search<'_> {
         (self.nester.check)(self.order, &marker, &limits).map_err(internal)?;
         // A six-decimal export can turn contact into overlap. A failed
         // warm candidate must not displace a usable bound, even on Stop.
-        if !pinned && self.req.start.is_some() {
+        if self.req.start.is_some() {
             check_layout(self.order, &marker, &limits).map_err(internal)?;
         }
         if over {
@@ -493,15 +497,11 @@ impl Search<'_> {
                 .iter()
                 .all(|g| g.rotation.is_none_or(|r| g.start.unwrap().rot == r))
             {
-                if self.first_pin < self.groups.len() {
+                // A rejected start can still guide the search. Only fall back
+                // to rounding movable poses when the exact start gives no result.
+                let _ = self.consider(start.clone(), true);
+                if self.best.is_none() {
                     self.error = self.consider(start.clone(), false).err();
-                } else {
-                    // An unusable bound is still a search guide. Prefer the
-                    // original poses, then try the normal rounded representation.
-                    let _ = self.consider(start.clone(), true);
-                    if self.best.is_none() {
-                        let _ = self.consider(start.clone(), false);
-                    }
                 }
             }
             if self.first_pin == 0 {
@@ -537,6 +537,7 @@ impl Search<'_> {
         let mut low = 0f64;
         let mut area_sum = 0.;
         let mut extra = 0.;
+        let mut realigned = false;
         for (i, g) in self.groups.iter().enumerate() {
             stop.check()?;
             let mut p = g.start.unwrap();
@@ -550,6 +551,7 @@ impl Search<'_> {
                 extra += b.size()[0] + gap;
                 if g.rotation.is_some_and(|rot| rot != p.rot) {
                     // Half-turn in place around the world bounding-box centre.
+                    realigned = true;
                     p.rot = g.rotation.unwrap();
                     p.tx = b.lo[0] + b.hi[0] - p.tx;
                     p.ty = b.lo[1] + b.hi[1] - p.ty;
@@ -618,6 +620,10 @@ impl Search<'_> {
             stop.check()?;
             return self.candidate(&sol);
         }
+        // A lock can force a half-turn. Check that repair even with no search time.
+        if realigned && self.req.mode == Mode::Set {
+            self.error = self.candidate(&seed).err();
+        }
         let mut prob = SPProblem::new(inst).map_err(internal)?;
         prob.restore(&seed);
         stop.check()?;
@@ -677,6 +683,17 @@ impl SolutionListener for Search<'_> {
 }
 
 impl Nester for SparrowNester {
+    fn compact(
+        &self,
+        order: &Order,
+        marker: &Marker,
+        limits: &Limits,
+        deadline: std::time::Instant,
+        stop: &AtomicBool,
+    ) -> Option<Marker> {
+        crate::compact::compact(order, marker, limits, deadline, stop)
+    }
+
     fn nest(
         &self,
         order: &Order,

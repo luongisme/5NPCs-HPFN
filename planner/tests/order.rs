@@ -194,6 +194,30 @@ fn cleaned_crossing_still_invalid() {
 }
 
 #[test]
+fn spike_height_can_use_both_border_margins() {
+    let mut v = sample();
+    v["pieces"][0]["vertices"] = json!([
+        [0, 0],
+        [10, 0],
+        [10, 10],
+        [5, 10],
+        [5, 10.0000015],
+        [5, 10],
+        [0, 10]
+    ]);
+    let (o, warnings) = parse_order(&v.to_string()).unwrap();
+    assert_eq!(warnings.len(), 1);
+    assert_eq!(o.pieces[0].vertices[4][1], 10.0000015);
+    v["pieces"][0]["vertices"][4][1] = json!(10.1);
+    reject(&v, &["size S", "id A", "chi tiết có gai vượt khổ vải"]);
+    // Even the cleaned outline needs both margins here.
+    for i in [2, 3, 5, 6] {
+        v["pieces"][0]["vertices"][i][1] = json!(10.0000015);
+    }
+    reject(&v, &["size S", "id A", "chi tiết có gai vượt khổ vải"]);
+}
+
+#[test]
 fn spike_must_fit_the_exported_width() {
     let mut v = sample();
     v["pieces"][0]["vertices"] = json!([

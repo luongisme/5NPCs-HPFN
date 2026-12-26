@@ -738,6 +738,50 @@ async fn nest_alternates_symmetry_only_without_a_start() {
 }
 
 #[tokio::test]
+async fn compact_once_after_standalone_ranking() {
+    #[derive(Clone, Default)]
+    struct Finish(Arc<AtomicUsize>);
+    impl Nester for Finish {
+        fn nest(&self, o: &Order, r: &NestRequest, _: &AtomicBool) -> Result<Marker, NestError> {
+            assert!(r.seconds <= 4.5);
+            let mut m = fallback::shelves(o, r.mode, &r.ratio);
+            let offset = 1. + (r.seed % 4) as f64;
+            m.placed[0].tx += offset;
+            m.length += offset;
+            Ok(m)
+        }
+
+        fn compact(
+            &self,
+            _: &Order,
+            m: &Marker,
+            _: &Limits,
+            deadline: Instant,
+            _: &AtomicBool,
+        ) -> Option<Marker> {
+            self.0.fetch_add(1, SeqCst);
+            assert_eq!(m.length, 21.);
+            assert!(deadline <= Instant::now() + Duration::from_millis(500));
+            let mut short = m.clone();
+            short.placed[0].tx = 0.;
+            short.length = 20.;
+            Some(short)
+        }
+    }
+    let dir = Dir::new();
+    let n = Finish::default();
+    let a = dir.app(n.clone());
+    let mut b =
+        json!({"order_id":upload(&a).await,"mode":"set","ratio":layout()["ratio"],"seconds":5});
+    for path in ["/nest", "/renest"] {
+        let m = nested(&a, path, b.clone()).await;
+        assert_eq!(m["length_m"], 0.020);
+        b["placements"] = m["placements"].clone();
+    }
+    assert_eq!(n.0.load(SeqCst), 2);
+}
+
+#[tokio::test]
 async fn real_sparrow() {
     let dir = Dir::new();
     let a = dir.app(hpfn::nest::SparrowNester::default());
@@ -753,11 +797,17 @@ async fn missing_option_and_rejected_export() {
     let a = dir.app(Fake::default());
     let mut o = order();
     o["order"]["M"] = json!(1);
+    // One piece per shelf, so the table is too short for both sizes together.
+    o["W"] = json!(19);
     let mut row = o["pieces"][0].clone();
     row["size"] = json!("M");
     o["pieces"].as_array_mut().unwrap().push(row);
     let id = post(&a, "/orders", o).await["order_id"].clone();
-    let p = start(&a, json!({"order_id":id,"mode":"set"})).await;
+    let p = start(
+        &a,
+        json!({"order_id":id,"mode":"set","limits":{"table_len":20}}),
+    )
+    .await;
     let v = running(&a, &p).await;
     assert!(
         !v["options"]
@@ -1092,6 +1142,244 @@ async fn verify_child(
 }
 
 #[tokio::test]
+async fn queued_plan_shows_entered_limits_before_first_publication() {
+    let dir = Dir::new();
+    let a = dir.app(BlockFresh::default());
+    let mut b = settings(&upload(&a).await, 0);
+    let busy = start(&a, b.clone()).await;
+    running(&a, &busy).await;
+    b["limits"]["table_len"] = Value::Null;
+    let p = start(&a, b.clone()).await;
+    let v = get(&a, &p).await;
+    let row = history(&a, &p).await;
+    api(
+        &a,
+        "GET",
+        &format!("{p}/options/A/report"),
+        Value::Null,
+        404,
+    )
+    .await;
+    let queued = read_state(&dir, &p);
+    stop(&a, &p).await;
+    stop(&a, &busy).await;
+    assert!(queued.get("proposed").is_none());
+    assert_eq!(v["state"], "queued");
+    assert_eq!(v["queue_place"], 1);
+    assert_eq!(v["proposed"], b["limits"]);
+    assert_eq!(row["proposed"], b["limits"]);
+}
+
+async fn check_proposal(app: &Router, p: &str, key: &str, expected: Value, label: &str) {
+    let option = format!("{p}/options/{key}");
+    assert_eq!(get(app, p).await["proposed"], expected);
+    assert_eq!(history(app, p).await["proposed"], expected);
+    assert_eq!(get(app, &option).await["proposed"], expected);
+    let report = raw(
+        app,
+        "GET",
+        &format!("/api/final{option}/report"),
+        String::new(),
+        200,
+    )
+    .await
+    .1;
+    assert!(report.contains(label), "{label}");
+}
+
+#[tokio::test]
+async fn continued_proposal_follows_edited_a_instead_of_shorter_publication() {
+    let dir = Dir::new();
+    let fresh = BlockFresh::default();
+    let a = dir.app(fresh.clone());
+    let mut b = settings(&upload(&a).await, 0);
+    b["limits"]["table_len"] = Value::Null;
+    let p = start(&a, b).await;
+    let initial = running(&a, &p).await;
+    stop(&a, &p).await;
+    assert_eq!(initial["proposed"]["table_len"], 20.);
+    let mut edit = layout();
+    edit["placements"][0]["tx"] = json!(10.);
+    api(&a, "PUT", &format!("{p}/options/A/markers/1"), edit, 200).await;
+    post(&a, &format!("{p}/continue"), Value::Null).await;
+    // A new nest starts only after the first publication of the resumed search.
+    wait(&a, &p, |_| fresh.0.load(SeqCst) > 0).await;
+    stop(&a, &p).await;
+    let check = async |app: &Router| {
+        let status = get(app, &p).await;
+        let best = status["best"].as_str().unwrap();
+        assert_ne!(best, "A");
+        for (key, length) in [("A", 0.03), (best, 0.02)] {
+            let detail = get(app, &format!("{p}/options/{key}")).await;
+            assert_eq!(detail["markers"][0]["length_m"], length);
+            check_proposal(
+                app,
+                &p,
+                key,
+                json!({"max_plies":2,"max_sets":1,"table_len":30.0}),
+                "2 lớp, 1 bộ, bàn 30 mm",
+            )
+            .await;
+        }
+    };
+    check(&a).await;
+    assert!(read_state(&dir, &p).get("proposed").is_none());
+    drop(a);
+    check(&dir.app(Fake::default())).await;
+}
+
+#[tokio::test]
+async fn recovered_proposal_ignores_legacy_values_and_preserves_entered_limits() {
+    for mode in ["free", "one", "set"] {
+        let dir = Dir::new();
+        let a = dir.app(Fake::default());
+        let mut request = settings(&upload(&a).await, 0);
+        request["mode"] = json!(mode);
+        request["angles"] = json!([]);
+        let p = start(&a, request).await;
+        running(&a, &p).await;
+        stop(&a, &p).await;
+        drop(a);
+
+        let mut state = read_state(&dir, &p);
+        state["proposed"] = json!({"max_plies":9,"max_sets":8,"table_len":70.0});
+        // A uses two plies at most, one set and a 20 mm table.
+        for (limits, expected, label) in [
+            (
+                json!({"max_plies":null,"max_sets":null,"table_len":null}),
+                json!({"max_plies":2,"max_sets":1,"table_len":20.0}),
+                "2 lớp, 1 bộ, bàn 20 mm",
+            ),
+            (
+                json!({"max_plies":7,"max_sets":4,"table_len":100.0}),
+                json!({"max_plies":7,"max_sets":4,"table_len":100.0}),
+                "7 lớp, 4 bộ, bàn 100 mm",
+            ),
+        ] {
+            state["settings"]["limits"] = limits;
+            std::fs::write(state_path(&dir, &p), state.to_string()).unwrap();
+            let app = dir.app(Fake::default());
+            check_proposal(&app, &p, "A", expected, label).await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn recovered_proposal_without_a_does_not_use_b() {
+    let dir = Dir::new();
+    let a = dir.app(Fake::default());
+    let mut b = settings(&upload(&a).await, 0);
+    b["limits"] = json!({"max_plies":7,"max_sets":null,"table_len":null});
+    let p = start(&a, b.clone()).await;
+    running(&a, &p).await;
+    stop(&a, &p).await;
+    drop(a);
+
+    let mut state = read_state(&dir, &p);
+    state["options"][0]["plan"][0]["spreads"] = json!([0]);
+    state["proposed"] = json!({"max_plies":7,"max_sets":1,"table_len":20.0});
+    std::fs::write(state_path(&dir, &p), state.to_string()).unwrap();
+    let app = dir.app(Fake::default());
+    api(
+        &app,
+        "GET",
+        &format!("{p}/options/A/report"),
+        Value::Null,
+        404,
+    )
+    .await;
+    check_proposal(&app, &p, "B", b["limits"].clone(), "7 lớp, — bộ, bàn — mm").await;
+}
+
+#[tokio::test]
+async fn duplicate_lines_must_match_once_each_in_any_order() {
+    let dir = Dir::new();
+    let a = dir.app(Fake::default());
+    let mut input = order();
+    input["order"]["S"] = json!(2);
+    let id = post(&a, "/orders", input).await;
+    let p = start(&a, settings(&id["order_id"], 0)).await;
+    running(&a, &p).await;
+    stop(&a, &p).await;
+    drop(a);
+
+    let mut state = read_state(&dir, &p);
+    let mut x = state["options"][0]["plan"][0].clone();
+    x["spreads"] = json!([1]);
+    x["placed"][0]["locked"] = json!(true);
+    let mut y = x.clone();
+    y["placed"][0]["ty"] = json!(10.);
+    state["options"][0]["plan"] = json!([x, y]);
+    state["options"][1]["plan"] = json!([x, x]);
+    state["options"][2]["plan"] = json!([y, x]);
+    // An older version stored this wrong flag. Loading must correct it.
+    state["options"][1]["same_as"] = json!("A");
+    std::fs::write(state_path(&dir, &p), state.to_string()).unwrap();
+    let app = dir.app(Fake::default());
+    let status = get(&app, &p).await;
+    assert!(status["options"][1].get("same_as").is_none());
+    // Saving X in A triggers the same duplicate refresh as a manual edit.
+    api(
+        &app,
+        "PUT",
+        &format!("{p}/options/A/markers/1"),
+        layout(),
+        200,
+    )
+    .await;
+    let status = get(&app, &p).await;
+    assert_eq!(status["options"][2]["same_as"], "A");
+    assert!(status["options"][1].get("same_as").is_none());
+}
+
+#[tokio::test]
+async fn edit_refreshes_automatic_limits_from_a_through_restart() {
+    let dir = Dir::new();
+    let a = dir.app(Fake::default());
+    let mut b = settings(&upload(&a).await, 0);
+    b["limits"]["table_len"] = Value::Null;
+    b["limits"]["max_plies"] = json!(7);
+    let p = start(&a, b.clone()).await;
+    let v = running(&a, &p).await;
+    stop(&a, &p).await;
+    assert_eq!(v["proposed"]["table_len"], 20.);
+    let mut edit = layout();
+    edit["placements"][0]["tx"] = json!(10.);
+    let changed = api(
+        &a,
+        "PUT",
+        &format!("{p}/options/A/markers/1"),
+        edit.clone(),
+        200,
+    )
+    .await;
+    let proposed = json!({"max_plies":7,"max_sets":1,"table_len":30.0});
+    assert_eq!(changed["proposed"], proposed);
+    let check = async |app: &Router| {
+        assert_eq!(get(app, &p).await["proposed"], proposed);
+        let row = history(app, &p).await;
+        assert_eq!(row["limits"], b["limits"]);
+        assert_eq!(row["proposed"], proposed);
+        let report = raw(
+            app,
+            "GET",
+            &format!("/api/final{p}/options/A/report"),
+            String::new(),
+            200,
+        )
+        .await
+        .1;
+        assert!(report.contains("7 lớp, 1 bộ, bàn 30 mm"));
+    };
+    check(&a).await;
+    edit["placements"][0]["tx"] = json!(20.);
+    api(&a, "PUT", &format!("{p}/options/B/markers/1"), edit, 200).await;
+    check(&a).await;
+    drop(a);
+    check(&dir.app(Fake::default())).await;
+}
+
+#[tokio::test]
 async fn rerun_inherited_proposals_survive_queued_stop_and_restart() {
     let dir = Dir::new();
     let a = dir.app(BlockFresh::default());
@@ -1103,6 +1391,9 @@ async fn rerun_inherited_proposals_survive_queued_stop_and_restart() {
     running(&a, &busy).await;
     let limits = json!({"max_plies":null,"max_sets":null,"table_len":null});
     let child = rerun(&a, &parent, json!({"limits":limits})).await;
+    let flag = async |p: &str| get(&a, p).await["options"][2]["reference"].clone();
+    assert_eq!(flag(&parent).await, true);
+    assert_eq!(flag(&child).await, true);
     // Inherited A has spreads [2, 1] and one 20 mm set. The parent's
     // entered table length is 100 mm and a fresh search could use 3 plies.
     let proposed = json!({"max_plies":2,"max_sets":1,"table_len":20.0});
@@ -1165,7 +1456,14 @@ async fn empty_angles_are_accepted_in_every_mode() {
         let mut b = settings(&id, 180);
         b["mode"] = json!(mode);
         let code = if mode == "free" { 200 } else { 400 };
-        api(&a, "POST", "/plans", b, code).await;
+        let reply = api(&a, "POST", "/plans", b, code).await;
+        if code == 200 {
+            stop(
+                &a,
+                &format!("/plans/{}", reply["plan_id"].as_str().unwrap()),
+            )
+            .await;
+        }
         let b = json!({"order_id":id,"mode":mode,"angles":null});
         api(&a, "POST", "/plans", b, 400).await;
     }

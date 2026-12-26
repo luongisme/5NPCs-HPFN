@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub mod cell;
+pub mod compact;
 pub mod engine;
 pub mod geom;
 pub mod io;

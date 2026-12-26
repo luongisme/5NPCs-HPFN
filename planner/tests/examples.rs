@@ -93,10 +93,14 @@ fn resume_immediately_from_the_official_example() {
     )
     .0
     .unwrap();
-    // The singleton fallback costs 5520 too, so require the example mix.
-    assert_eq!(published, [5520.]);
-    assert_eq!(result.a.plan.lines.len(), 1);
-    assert_eq!(result.a.plan.lines[0].marker.ratio, [2, 1]);
+    // The shelved chain needs 30 x 64 + 30 x 60 mm, less than the example's
+    // 5520. The example's own mix must stay available as another option.
+    assert_eq!(published, [3720.]);
+    assert!(options::is_chain(&o, &limits, &result.a.plan));
+    let example = [result.b, result.c].into_iter().flatten().any(|p| {
+        p.fabric == 5520. && p.plan.lines.len() == 1 && p.plan.lines[0].marker.ratio == [2, 1]
+    });
+    assert!(example);
 }
 
 #[test]

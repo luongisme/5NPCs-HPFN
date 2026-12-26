@@ -4,7 +4,7 @@ use crate::{
     mixes::{default_cap, tru_lui},
     spreads,
 };
-use std::time::Instant;
+use std::{collections::HashMap, time::Instant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OptionId {
@@ -84,14 +84,7 @@ impl PlanOption {
         }
     }
     fn same(&self, other: &Self) -> bool {
-        self.plan.lines.len() == other.plan.lines.len()
-            && self.plan.lines.iter().all(|l| {
-                other
-                    .plan
-                    .lines
-                    .iter()
-                    .any(|r| l.marker.ratio == r.marker.ratio && plies(l) == plies(r))
-            })
+        totals(line_plies(&self.plan)) == totals(line_plies(&other.plan))
     }
     fn better(&self, other: &Self) -> bool {
         self.fabric < other.fabric
@@ -100,11 +93,8 @@ impl PlanOption {
     fn counts(&self, lib: &[Marker]) -> Vec<u32> {
         lib.iter()
             .map(|m| {
-                self.plan
-                    .lines
-                    .iter()
-                    .find(|l| l.marker.ratio == m.ratio)
-                    .map_or(0, plies)
+                let lines = self.plan.lines.iter();
+                lines.filter(|l| l.marker.ratio == m.ratio).map(plies).sum()
             })
             .collect()
     }
@@ -146,6 +136,26 @@ fn chain(order: &Order, limits: &Limits, lib: &[Marker]) -> Option<Plan> {
         }
     }
     Some(Plan { lines })
+}
+
+/// Total plies of each mix. Plans with equal totals are the same choice.
+fn totals(steps: impl IntoIterator<Item = (Vec<u32>, u32)>) -> HashMap<Vec<u32>, u64> {
+    let mut sums = HashMap::new();
+    for (mix, n) in steps {
+        *sums.entry(mix).or_default() += u64::from(n);
+    }
+    sums
+}
+
+fn line_plies(plan: &Plan) -> impl Iterator<Item = (Vec<u32>, u32)> + '_ {
+    plan.lines
+        .iter()
+        .map(|l| (l.marker.ratio.clone(), plies(l)))
+}
+
+/// Whether a plan cuts exactly the plies of the chain, whatever its layouts.
+pub fn is_chain(order: &Order, limits: &Limits, plan: &Plan) -> bool {
+    totals(tru_lui(order, limits)) == totals(line_plies(plan))
 }
 
 /// Recompute the marker end from all placed vertices, including spikes.
@@ -385,7 +395,6 @@ impl Selection<'_> {
             if x.better(&a) {
                 std::mem::swap(&mut a, &mut x);
             }
-            x.reference = reference.as_ref().is_some_and(|r| x.same(r));
             c = Some(x);
         }
         a.reference = false;
@@ -394,6 +403,7 @@ impl Selection<'_> {
             x.same_as = x.same(&a).then_some(OptionId::A);
         }
         if let Some(x) = &mut c {
+            x.reference = is_chain(order, limits, &x.plan);
             x.same_as = if x.same(&a) {
                 Some(OptionId::A)
             } else {

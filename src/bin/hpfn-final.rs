@@ -182,7 +182,18 @@ fn write_checked(
             Err(e) => return Err(e.into()),
         }
     } else {
-        fs::write(path, text)?;
+        // Replace the entry only after a full write. The old file may be a
+        // good result, or a hard link to the order file.
+        let part = path.with_extension(format!("{}.part", std::process::id()));
+        let mut file = fs::File::create_new(&part)?;
+        let written = file
+            .write_all(text.as_bytes())
+            .and_then(|()| file.sync_all());
+        drop(file);
+        if let Err(e) = written.and_then(|()| fs::rename(&part, path)) {
+            let _ = fs::remove_file(&part);
+            return Err(e.into());
+        }
     }
     Ok(())
 }
@@ -230,10 +241,12 @@ fn run(cli: Cli) -> CliResult<()> {
                 Err(e) if e.kind() == ErrorKind::NotFound => {}
                 Err(e) => return Err(e.into()),
             }
+            let budget = hpfn::compact::NestBudget::new(Instant::now(), seconds)
+                .ok_or("invalid time budget")?;
             let req = NestRequest {
                 ratio: parse_ratio(&order, &ratio)?,
                 mode,
-                seconds,
+                seconds: budget.nest_seconds,
                 seed,
                 max_len,
                 symmetric,
@@ -261,6 +274,15 @@ fn run(cli: Cli) -> CliResult<()> {
                 table_len: max_len,
                 ..Default::default()
             };
+            let marker = hpfn_planner::search::checked_compaction(
+                &nester,
+                &order,
+                &marker,
+                &limits,
+                budget.deadline(),
+                &stop,
+            )
+            .unwrap_or(marker);
             let plan = Plan {
                 lines: vec![Line {
                     marker,
@@ -436,21 +458,28 @@ mod tests {
             check: |_, _, _| Ok(()),
             ..Default::default()
         };
-        let marker = nester
-            .nest(
-                &order,
-                &NestRequest {
-                    ratio: vec![1],
-                    mode: Mode::One,
-                    seconds: 0.,
-                    seed: 1,
-                    max_len: None,
-                    start: Some(start),
-                    symmetric: false,
-                },
-                &AtomicBool::new(false),
-            )
-            .unwrap();
+        let request = NestRequest {
+            ratio: vec![1],
+            mode: Mode::One,
+            seconds: 0.,
+            seed: 1,
+            max_len: None,
+            start: Some(start.clone()),
+            symmetric: false,
+        };
+        // The export check inside the nester still refuses this start.
+        assert!(
+            nester
+                .nest(&order, &request, &AtomicBool::new(false))
+                .is_err()
+        );
+        // So build the overlap by hand: writing must refuse it on its own.
+        let marker = hpfn_planner::Marker {
+            ratio: vec![1],
+            mode: Mode::One,
+            length: start[0].tx + 60.,
+            placed: start,
+        };
         let plan = Plan {
             lines: vec![Line {
                 marker,

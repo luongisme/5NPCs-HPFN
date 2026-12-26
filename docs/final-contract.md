@@ -71,6 +71,14 @@ pub struct Limits {
     pub table_len: Option<f64>,
 }
 
+impl Limits {
+    /// Piece extent may use both table edges. A marker end uses only the far edge.
+    pub fn fits_length(&self, length: f64) -> bool {
+        self.table_len
+            .is_none_or(|limit| length <= limit + 2. * BORDER_EPS)
+    }
+}
+
 /// Identity of one physical piece inside a marker. Never derive it from counting.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Key {
@@ -229,6 +237,19 @@ pub trait Nester: Sync {
         req: &NestRequest,
         stop: &AtomicBool,
     ) -> Result<Marker, NestError>;
+
+    /// Try a strictly shorter translation on this worker, preserving keys,
+    /// directions and exact locks. Return promptly on cancellation.
+    fn compact(
+        &self,
+        _order: &Order,
+        _marker: &Marker,
+        _limits: &Limits,
+        _deadline: std::time::Instant,
+        _stop: &AtomicBool,
+    ) -> Option<Marker> {
+        None
+    }
 }
 
 /// One marker used in a plan, with the plies of each spread.
@@ -248,13 +269,37 @@ pub struct Plan {
 
 - Set numbering: sets 1..=n in size order (all sets of size 0 first, then size 1, ...).
 - Mode One: every piece R0. Mode Set: one rotation per set. Mode Free: `Piece::angle` when given, else either.
-- For an unlocked start, `consider` checks the original translations first. If they fail, it tries the rounded layout. Each must pass both the geometry check and `export::check_layout` to bound the result. A start that fails both attempts can still guide Sparrow. A valid start bounds the returned length even at contact. Locked starts retain the lock rules.
-- `NestRequest::use_symmetry` enables paired exploration and compression on request in Free or Set mode with even counts and no entered angles. A warm start also requires every piece to be unlocked and each set 2k to match set 2k−1 turned about the block centre within 0.01 mm per axis. Equal copies may exchange slots. Sparrow receives the exact half-turn of each odd-set pose. Other requests run as ordinary nests. In Set mode the warm start fixes each set direction regardless of seed.
+- With or without locks, the nester's `Search::run` tries the original translations first when the rotations are allowed. If there is no usable result, `Search::consider` tries the rounded layout. Both paths preserve locked poses bit for bit and require the geometry check and `export::check_layout` to pass. A rejected start can still guide Sparrow. A valid start bounds the returned length even at contact.
+- `NestRequest::use_symmetry` enables paired exploration and compression on request in Free or Set mode with even counts and no entered angles. A warm start also requires every piece to be unlocked and each set 2k to match set 2k−1 turned about the block centre within 0.01 mm per axis. Equal copies may exchange slots. Sparrow receives the exact half-turn of each odd-set pose. Other requests run as ordinary nests. In Set mode locks decide their own set's direction. Every other set keeps its start direction regardless of seed. A zero-second re-nest also checks a layout after turning movable pieces to match a lock.
 - The search gap is 0.005 mm. Moved translations are rounded to 0.001 mm and checked in f64.
-- Exported vertices must match a rigid motion within 0.01 mm. The overlap margin is 1e-6 mm. Each fabric edge allows `BORDER_EPS` (1e-6 mm), so a piece can span the width plus two margins. Touching is legal.
+- Exported vertices must match a rigid motion within 0.01 mm. The overlap margin is 1e-6 mm. Each edge allows `BORDER_EPS` (1e-6 mm). `Order::fits_height` and `Limits::fits_length` allow two margins for a piece extent, including spike tips. The final marker end can exceed the table length by only one margin. Touching is legal.
+- When a piece needs both fabric margins, `fallback::plan_zero` centres its original outline across the width on a fresh shelf.
 - Limits come only from `Limits`. `Order::table_len` is a prefill for the user interface; checkers ignore it.
 - A plan is valid when every marker passes, sum(ratio * plies) equals the demand for each size, and every given limit holds.
 - The gate parses the exported text again; it does not trust memory.
+
+## Compaction
+
+`Nester::compact` defaults to `None`. After a successful nest, the search
+worker can spend up to eight seconds of the remaining search time on it.
+Stop skips or interrupts that step and preserves the nest. The worker sends
+the original to `History::accept` for continuations so a symmetric start
+keeps its pairs. The shorter checked marker competes for the library slot
+and determines the length used for scoring and floor checks.
+
+`SparrowNester::compact` uses microlp to minimize the right edge by
+translating pieces together. Each axis starts with a 2 mm movement limit.
+Nearby vertices and edges constrain relative motion to leave 0.002 mm
+or preserve a smaller existing gap. The limit halves on solver failure,
+overlap or gain below 0.001 mm. The loop ends at 0.02 mm or less, after
+60 rounds, on cancellation or at the deadline. The newest improvement
+that survives 0.001 mm translation rounding, `check_marker` and
+`export::check_layout` wins. Locks keep their exact translations. The
+ratio, mode, keys and rotations stay unchanged.
+
+`hpfn-final nest`, `/nest` and `/renest` reserve 10% of the requested
+seconds for one compaction of the winning marker. A zero-second CLI
+request skips compaction. The web routes retain their existing time limits.
 
 ## Search, Stop and Continue
 
@@ -295,7 +340,9 @@ up to `max_job_seconds`. The default `cold_share` is 0.34. Eligible mixes use
 symmetry on `ceil(symmetric_share * n)` of the first n cold starts, with a
 default share of 0.5. The first `SearchOptions::symmetric_runs` continuations
 of a symmetric cold start request paired search (default 1). Zero makes every
-continuation ordinary. Lineages from the saved library start as ordinary.
+continuation ordinary. After setting the start poses, `History::reserve` checks
+`NestRequest::use_symmetry` again. Unpaired continuations run as ordinary
+jobs and do not count towards `sym`. Lineages from the saved library start as ordinary.
 
 A mix closes within 0.002 mm of the larger of its longest original piece
 extent along x and its area divided by fabric width. When every candidate
@@ -325,8 +372,8 @@ before the next pick, even without an exact plan. A failed LP keeps the last suc
 the first success they are zero, giving `L * width / area`.
 
 After the workers join, the final `Update::Log` reports jobs run, distinct
-mixes tried, jobs grouped by set count, `cold`, `warm`, `sym` (paired jobs across both groups)
-and the reason (`time`, `idle`, `floor`,
+mixes tried, jobs grouped by set count, `cold`, `warm`, `sym` (paired jobs across both groups),
+`compact` (checked improvements over their own nests) and the reason (`time`, `idle`, `floor`,
 `stop` or `nothing left`). Counts exclude warm history and requests cancelled
 before entering the nester. Early exits also report a summary.
 
@@ -360,6 +407,12 @@ A uses the least fabric among the checked choices. B first seeks fewer
 markers within 0.5% of A, then a plan using at most half the set limit.
 C starts with the trừ lùi chain. Only C showing that chain has
 `PlanOption::reference` set to true.
+Every search starts with a shelved layout for each mix of the chain that has
+no nest, so option C exists even after an immediate Stop. A shorter nest
+replaces the shelf. C is absent only when a shelved mix breaks a limit and
+no other distinct plan is known.
+A resumed search keeps such a shelf as a usable layout, but its mix still
+counts as not nested, and no continuation starts from it.
 
 Plans differ by their set of (mix, total plies) pairs. Neither a different
 placement nor a different split into spreads creates another plan. For a
@@ -395,5 +448,9 @@ reports the actual mode in `symmetric`. Hidden `plan --cold-share` and
 `POST /api/final/plans/{id}/continue` accepts an empty body, `{}` or e.g. `{"max_minutes":5}` (1–60, default 15 per run). Done and stopped jobs, and failed jobs with saved options, rejoin the FIFO queue under their original ID. Active jobs and failures without options return 409. Only the time budget changes. Waiting counts toward cumulative elapsed seconds and minutes. Pauses between runs do not count. Edited keys stay available unchanged. The server replaces unedited options and retains the last publication on error.
 
 `Snapshot::save` replaces `{id}.library` and `{id}.json` independently by temporary file and rename on publication and at search end. A missing or damaged library falls back to saved option markers. Recovery stops active jobs and discards options with empty or zero spreads or production different from demand. A failed write leaves the in-memory result available and sets `warning` in plan status until a successful write. Downloads pass the exact outgoing bytes through `check_export`, including after restart.
+
+`Snapshot::proposed` derives limits for status, history, option details, reports and warm starts from the current snapshot. With A it calls `options::proposals` on A's plan and the entered limits. Entered values always win. Without A, automatic limits stay null even if B or C survives recovery. An edited 30 mm A still proposes 30 mm when a 20 mm alternative becomes best. Snapshots omit `proposed` on save and ignore it in older files.
+
+`Snapshot::refresh_duplicates` compares lines as multisets by ratio, placements and spreads. Each line matches once, so [X, Y] matches [Y, X] and differs from [X, X].
 
 The web API rejects more angle entries than order pieces and more than 1,500 submitted placements. `POST /api/final/check` returns at most 500 problems and sets `more_problems` to true when truncated. See [the UI API](final-ui-api.md) for requests and responses.

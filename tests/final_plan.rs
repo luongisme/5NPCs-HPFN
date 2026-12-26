@@ -83,6 +83,32 @@ impl Drop for Fixture {
 }
 
 #[test]
+fn default_plan_stops_at_floor() {
+    let fixture = Fixture::new(
+        "floor",
+        r#"{"W":100,"order":{"S":1},"pieces":[
+            {"size":"S","id":"R1","quantity":1,"vertices":[[0,0],[60,0],[60,80],[0,80]]}
+        ]}"#,
+    );
+    let start = std::time::Instant::now();
+    let run = fixture.run(&[
+        "plan",
+        "order.json",
+        "--mode",
+        "set",
+        "--seconds",
+        "20",
+        "--out",
+        "out",
+    ]);
+    let elapsed = start.elapsed();
+    let log = String::from_utf8(run.stderr).unwrap();
+    assert!(run.status.success(), "{log}");
+    assert!(elapsed.as_secs_f64() < 5., "{elapsed:?} {log}");
+    assert!(log.trim_end().ends_with("reason=floor"), "{log}");
+}
+
+#[test]
 fn table_override_publications_metrics_and_export_checks() {
     for mode in ["free", "set", "one"] {
         let fixture = Fixture::new(mode, ORDER);
@@ -145,7 +171,7 @@ fn table_override_publications_metrics_and_export_checks() {
         let end = lines.next().unwrap();
         assert_eq!(
             end,
-            "jobs=0 mixes=0 sets={} cold=0 warm=0 sym=0 reason=time"
+            "jobs=0 mixes=0 sets={} cold=0 warm=0 sym=0 compact=0 reason=time"
         );
         assert!(lines.next().is_none());
         assert_eq!(progress["efficiency"], 80.);
@@ -226,6 +252,9 @@ fn mixed_sizes_weight_efficiency_by_fabric_and_omit_unavailable_chain() {
         "order.json",
         "--mode",
         "one",
+        // Too short for the shelved chain, so option C stays away.
+        "--table",
+        "60",
         "--seconds",
         "0",
         "--threads",
@@ -283,6 +312,36 @@ fn not_found_preserves_existing_output() {
             .contains("Không tìm thấy sơ đồ trong giới hạn chiều dài bàn")
     );
     assert_eq!(fs::read_to_string(f.0.join("A.json")).unwrap(), "previous");
+}
+
+#[test]
+fn plan_output_never_writes_through_a_link_to_the_order() {
+    let f = Fixture::new("plan-link", ORDER);
+    let order = f.0.join("order.json");
+    let before = fs::read_to_string(&order).unwrap();
+    fs::create_dir_all(f.0.join("out")).unwrap();
+    fs::hard_link(&order, f.0.join("out/A.json")).unwrap();
+    let run = f.run(&[
+        "plan",
+        "order.json",
+        "--mode",
+        "one",
+        "--table",
+        "100",
+        "--seconds",
+        "0",
+        "--threads",
+        "1",
+        "--out",
+        "out",
+    ]);
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert_eq!(fs::read_to_string(&order).unwrap(), before);
+    assert_ne!(fs::read_to_string(f.0.join("out/A.json")).unwrap(), before);
 }
 
 #[test]
@@ -385,7 +444,7 @@ fn hidden_nest_flags_roundtrip_exact_poses() {
     let a = read("a.json");
     assert_eq!(a["poses"].as_array().unwrap().len(), 2);
     assert_eq!(a["poses"], read("b.json")["poses"]);
-    // Lock set 2 so the seed still gives the movable set its original direction.
+    // A lock disables paired search. The movable set keeps its start direction.
     let mut locked = a.clone();
     for p in locked["poses"].as_array_mut().unwrap() {
         p["locked"] = json!(p["key"]["set"] == 2);

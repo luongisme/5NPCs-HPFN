@@ -8,6 +8,109 @@ fn pair() -> Order {
 }
 
 #[test]
+fn compact_keeps_original_lineage_and_refuses_overlap() {
+    struct Finisher {
+        stop: AtomicBool,
+        overlap: bool,
+        starts: Mutex<Vec<Option<Vec<Placed>>>>,
+        calls: Mutex<Vec<thread::ThreadId>>,
+    }
+    impl Nester for Finisher {
+        fn nest(&self, o: &Order, r: &NestRequest, _: &AtomicBool) -> Reply {
+            self.starts.lock().unwrap().push(r.start.clone());
+            self.calls.lock().unwrap().push(thread::current().id());
+            if r.start.is_some() {
+                self.stop.store(true, Ordering::Release);
+            }
+            let mut m = fallback::shelves(o, r.mode, &r.ratio);
+            for p in &mut m.placed {
+                p.tx += 2.;
+            }
+            m.length += 2.;
+            Ok(m)
+        }
+
+        fn compact(
+            &self,
+            _: &Order,
+            m: &Marker,
+            _: &Limits,
+            deadline: Instant,
+            _: &AtomicBool,
+        ) -> Option<Marker> {
+            self.calls.lock().unwrap().push(thread::current().id());
+            let mut short = m.clone();
+            for p in &mut short.placed {
+                p.tx -= 1.;
+            }
+            short.length -= 1.;
+            if self.overlap {
+                short.placed[1].ty = 0.;
+            }
+            (deadline > Instant::now() && deadline <= Instant::now() + Duration::from_secs(2))
+                .then_some(short)
+        }
+    }
+    let mut o = pair();
+    o.width = 21.;
+    o.pieces[0].quantity = 1;
+    o.demand = vec![2];
+    for overlap in [false, true] {
+        let n = Finisher {
+            stop: AtomicBool::new(false),
+            overlap,
+            starts: Mutex::default(),
+            calls: Mutex::default(),
+        };
+        let mut log = String::new();
+        let (plan, library) = Search::resume(
+            &o,
+            Mode::Set,
+            &Limits::default(),
+            SearchOptions {
+                threads: 1,
+                cold_share: 0.,
+                idle_seconds: 1.,
+                ..quick()
+            },
+            &n,
+            &n.stop,
+            Warm {
+                library: vec![],
+                best: None,
+            },
+            |u, _| {
+                if let Update::Log(s) = u {
+                    log = s;
+                }
+            },
+        );
+        let plan = plan.unwrap();
+        let end = if overlap { 12. } else { 11. };
+        let saved = library.iter().find(|m| m.ratio == [2]).unwrap();
+        assert_eq!(saved.length, end);
+        assert_eq!(
+            plan.a.plan.lines[0].marker.length,
+            if overlap { 12. } else { 11. }
+        );
+        assert!(
+            log.contains(if overlap {
+                "compact=0 reason=stop"
+            } else {
+                "compact=1 reason=stop"
+            }),
+            "{log}"
+        );
+        let calls = n.calls.into_inner().unwrap();
+        assert_eq!(calls, [calls[0]; 3]);
+        let starts = n.starts.into_inner().unwrap();
+        assert_eq!(starts.len(), 2);
+        assert!(starts[0].is_none());
+        assert!(starts[1].as_ref().unwrap().iter().all(|p| p.tx == 2.));
+    }
+}
+
+#[test]
 fn plan_zero_angles_and_table() {
     let mut o = pair();
     o.pieces[0].angle = Some(Rot::R180);
@@ -204,7 +307,7 @@ fn parallel_pricing_counts_running_retries_before_dispatch() {
         );
         assert_eq!(
             logs.last().unwrap(),
-            "jobs=4 mixes=2 sets={1: 4} cold=2 warm=2 sym=0 reason=stop"
+            "jobs=4 mixes=2 sets={1: 4} cold=2 warm=2 sym=0 compact=0 reason=stop"
         );
     }
 }
@@ -415,7 +518,7 @@ fn failed_export_is_logged_and_previous_survives() {
 }
 
 #[test]
-#[ignore = "requires the contest orders in data/final"]
+#[ignore = "requires the local data/final data"]
 fn supplied_plan_zero() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/final");
     let mut total = 0;
@@ -485,6 +588,94 @@ fn failed_export_does_not_block_a_later_valid_layout() {
     )
     .unwrap();
     assert!((p.a.fabric - 20.00200039).abs() < 1e-8, "{}", p.a.fabric);
+}
+
+#[test]
+fn a_nest_closer_than_a_shelf_keeps_its_lineage() {
+    let mut o = pair();
+    o.width = 11.;
+    // The shelf leaves 0.005 mm between the squares, this nest 0.002 mm.
+    let mut saved = fallback::shelves(&o, Mode::Set, &[1]);
+    saved.placed[1].tx = 10.002;
+    saved.length = 20.002;
+    let first = Mutex::new(None);
+    let stop = AtomicBool::new(false);
+    let n = fake(|_, r, _| {
+        first.lock().unwrap().get_or_insert(r.start.clone());
+        stop.store(true, Ordering::Release);
+        Err(NestError::Cancelled)
+    });
+    let warm = Warm {
+        library: vec![saved.clone()],
+        best: None,
+    };
+    let opts = SearchOptions {
+        threads: 1,
+        cold_share: 0.,
+        ..quick()
+    };
+    let l = Limits::default();
+    let _ = Search::resume(&o, Mode::Set, &l, opts, &n, &stop, warm, |_, _| {});
+    assert_eq!(*first.lock().unwrap(), Some(Some(saved.placed)));
+}
+
+#[test]
+fn compacted_layout_that_only_fails_the_export_is_never_published() {
+    struct Finisher(AtomicBool);
+    fn place(m: &mut Marker, first: f64, second: f64) {
+        (m.placed[0].tx, m.placed[1].tx) = (first, second);
+        m.length = second + 10.00000039;
+    }
+    impl Nester for Finisher {
+        fn nest(&self, o: &Order, r: &NestRequest, _: &AtomicBool) -> Reply {
+            let mut m = fallback::shelves(o, r.mode, &r.ratio);
+            place(&mut m, 0., 10.002);
+            Ok(m)
+        }
+        fn compact(
+            &self,
+            o: &Order,
+            m: &Marker,
+            l: &Limits,
+            _: Instant,
+            _: &AtomicBool,
+        ) -> Option<Marker> {
+            let mut short = m.clone();
+            place(&mut short, -0.0000009, 10.000001);
+            // Fine in memory. Only the six decimals of the file break it.
+            check_marker(o, &short, l).unwrap();
+            assert!(export::check_layout(o, &short, l).is_err());
+            self.0.store(true, Ordering::Release);
+            Some(short)
+        }
+    }
+    let mut o = pair();
+    o.pieces[0].vertices[1][0] = 10.00000039;
+    o.pieces[0].vertices[2][0] = 10.00000039;
+    let l = Limits::default();
+    let n = Finisher(AtomicBool::new(false));
+    let opts = SearchOptions {
+        threads: 1,
+        ..quick()
+    };
+    let stop = AtomicBool::new(false);
+    let (plan, lib) = Search::resume(
+        &o,
+        Mode::Set,
+        &l,
+        opts,
+        &n,
+        &stop,
+        Warm::default(),
+        |u, _| {
+            if let Update::Plan(p) = u {
+                check(&o, &l, p);
+            }
+        },
+    );
+    assert!(n.0.load(Ordering::Acquire));
+    assert!((plan.unwrap().a.fabric - 20.00200039).abs() < 1e-8);
+    assert!(lib.iter().all(|m| export::check_layout(&o, m, &l).is_ok()));
 }
 
 #[test]
@@ -607,11 +798,20 @@ fn round_one_covers_the_chain_and_keeps_all_options_exact() {
         max_plies: Some(2),
         table_len: Some(80.),
     };
-    // Singleton shelves already attain the longest piece extent.
+    // A shelf that attains the longest piece extent cannot get shorter. That
+    // holds for the singletons and here for the chain, so neither is nested.
+    let chain: Vec<_> = mixes::tru_lui(&o, &l).into_iter().map(|c| c.0).collect();
+    for mix in &chain {
+        let longest = o.pieces.iter().filter(|p| mix[p.size] > 0);
+        let longest = longest.flat_map(|p| &p.vertices).map(|v| v[0]);
+        let shelf = fallback::shelves(&o, Mode::Set, mix);
+        assert_eq!(shelf.length, longest.fold(0., f64::max));
+    }
     let expected: Vec<_> = mixes::start_mixes(&o, &l)
         .into_iter()
-        .filter(|m| m.iter().sum::<u32>() > 1)
+        .filter(|m| m.iter().sum::<u32>() > 1 && !chain.contains(m))
         .collect();
+    assert_eq!(expected.len(), 14);
     let jobs = Mutex::new(vec![]);
     let n = fake(|o, r, _| {
         jobs.lock().unwrap().push(r.ratio.clone());
@@ -647,7 +847,7 @@ fn round_one_covers_the_chain_and_keeps_all_options_exact() {
 fn search_defaults() {
     let opts = SearchOptions::default();
     assert_eq!(opts.symmetric_runs, 1);
-    assert_eq!((opts.max_seconds, opts.idle_seconds), (900., 180.));
+    assert_eq!((opts.max_seconds, opts.idle_seconds), (900., 900.));
     assert_eq!((opts.cold_share, opts.symmetric_share), (0.34, 0.5));
     assert_eq!(opts.bonus, 0.015);
     assert_eq!(opts.round_seconds, 20.);
@@ -672,35 +872,35 @@ fn summary_counts_only_this_runs_jobs_and_preserves_end_reason() {
             0.,
             true,
             None,
-            "jobs=0 mixes=0 sets={} cold=0 warm=0 sym=0 reason=stop",
+            "jobs=0 mixes=0 sets={} cold=0 warm=0 sym=0 compact=0 reason=stop",
         ),
         (
             0.,
             0.,
             false,
             None,
-            "jobs=0 mixes=0 sets={} cold=0 warm=0 sym=0 reason=time",
+            "jobs=0 mixes=0 sets={} cold=0 warm=0 sym=0 compact=0 reason=time",
         ),
         (
             5.,
             0.,
             false,
             Some(0),
-            "jobs=0 mixes=0 sets={} cold=0 warm=0 sym=0 reason=nothing left",
+            "jobs=0 mixes=0 sets={} cold=0 warm=0 sym=0 compact=0 reason=nothing left",
         ),
         (
             5.,
             0.,
             false,
             None,
-            "jobs=1 mixes=1 sets={2: 1} cold=1 warm=0 sym=1 reason=idle",
+            "jobs=1 mixes=1 sets={2: 1} cold=1 warm=0 sym=1 compact=0 reason=idle",
         ),
         (
             5.,
             5.,
             false,
             None,
-            "jobs=3 mixes=2 sets={1: 1, 2: 2} cold=1 warm=2 sym=2 reason=stop",
+            "jobs=3 mixes=2 sets={1: 1, 2: 2} cold=1 warm=2 sym=2 compact=0 reason=stop",
         ),
     ] {
         let stop = AtomicBool::new(stop);
@@ -709,8 +909,23 @@ fn summary_counts_only_this_runs_jobs_and_preserves_end_reason() {
             if r.seed == 3 {
                 stop.store(true, Ordering::Release);
             }
-            Ok(fallback::shelves(o, r.mode, &r.ratio))
+            let mut marker = fallback::shelves(o, r.mode, &r.ratio);
+            // Keep the symmetric continuation eligible by pairing the two sets.
+            if r.symmetric {
+                for p in marker.placed.iter_mut().filter(|p| p.key.set == 2) {
+                    p.rot = Rot::R180;
+                    p.tx += 10.;
+                    p.ty = o.width;
+                }
+            }
+            Ok(marker)
         });
+        // Shift the saved layout: a plain shelf does not count as a nest.
+        let mut saved = fallback::shelves(&o, Mode::Set, &[1]);
+        for p in &mut saved.placed {
+            p.tx += 0.1;
+        }
+        saved.length += 0.1;
         let (result, _) = Search::resume(
             &o,
             Mode::Set,
@@ -727,7 +942,7 @@ fn summary_counts_only_this_runs_jobs_and_preserves_end_reason() {
             &n,
             &stop,
             Warm {
-                library: vec![fallback::shelves(&o, Mode::Set, &[1])],
+                library: vec![saved],
                 best: None,
             },
             |u, _| {
@@ -739,6 +954,125 @@ fn summary_counts_only_this_runs_jobs_and_preserves_end_reason() {
         assert_eq!(result.is_ok(), cap.is_none());
         assert_eq!(logs.iter().filter(|s| s.starts_with("jobs=")).count(), 1);
         assert_eq!(logs.last().unwrap(), expected);
+    }
+}
+
+#[test]
+fn unpaired_continuation_is_ordinary_in_the_summary() {
+    let mut o = pair();
+    o.pieces[0].quantity = 1;
+    o.demand[0] = 2;
+    let stop = AtomicBool::new(false);
+    let seen = Mutex::new(vec![]);
+    let mut logs = vec![];
+    let n = fake(|o, r, _| {
+        seen.lock().unwrap().push((r.start.is_some(), r.symmetric));
+        if r.seed == 2 {
+            stop.store(true, Ordering::Release);
+        }
+        // Both squares face R0, so the continuation cannot run paired.
+        Ok(fallback::shelves(o, r.mode, &r.ratio))
+    });
+    Search::run(
+        &o,
+        Mode::Set,
+        &Limits::default(),
+        SearchOptions {
+            threads: 1,
+            idle_seconds: 1.,
+            cold_share: 0.,
+            ..quick()
+        },
+        &n,
+        &stop,
+        |u| {
+            if let Update::Log(s) = u {
+                logs.push(s)
+            }
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        logs.last().unwrap(),
+        "jobs=2 mixes=1 sets={2: 2} cold=1 warm=1 sym=1 compact=0 reason=stop"
+    );
+    assert_eq!(*seen.lock().unwrap(), [(false, true), (true, false)]);
+}
+
+#[test]
+fn search_checks_both_table_edges_for_clean_and_raw_extents() {
+    let limits = Limits {
+        table_len: Some(10.),
+        ..Default::default()
+    };
+    for spike in [false, true] {
+        for length in [10.1, 10.0000015] {
+            let mut o = pair();
+            o.pieces[0].quantity = 1;
+            let v = &mut o.pieces[0].vertices;
+            if spike {
+                v.splice(2..2, [[10., 5.], [length, 5.], [10., 5.]]);
+            } else {
+                v[1][0] = length;
+                v[2][0] = length;
+            }
+            let mut m = fallback::shelves(&o, Mode::Set, &[1]);
+            m.placed[0].tx = -0.00000075;
+            measure_length(&o, &mut m);
+            assert_eq!(check_marker(&o, &m, &limits).is_ok(), length < 10.1);
+            let (result, _) = Search::resume(
+                &o,
+                Mode::Set,
+                &limits,
+                quick(),
+                &fake(|_, _, _| unreachable!()),
+                &AtomicBool::new(true),
+                Warm {
+                    library: vec![m],
+                    best: None,
+                },
+                |_, _| {},
+            );
+            if length == 10.1 {
+                let err = result.unwrap_err();
+                assert!(matches!(err, SearchError::Impossible { piece: 0, .. }));
+                assert_eq!(err.to_string().contains("gai"), spike);
+            } else {
+                check(&o, &limits, &result.unwrap());
+            }
+        }
+    }
+}
+
+#[test]
+fn shelf_uses_both_width_margins_only_when_needed() {
+    let normal = parse_order(include_str!("fixtures/order1.json")).unwrap().0;
+    let poses = fallback::shelves(&normal, Mode::Set, &[1, 1]).placed;
+    // Snapshot of order1 before margin handling, including signed zero.
+    assert_eq!(
+        serde_json::to_string(&poses).unwrap(),
+        concat!(
+            r#"[{"key":{"set":1,"piece":0,"copy":0},"rot":"0","tx":-0.0,"ty":-0.0,"locked":false},"#,
+            r#"{"key":{"set":2,"piece":1,"copy":0},"rot":"0","tx":-0.0,"ty":80.005,"locked":false}]"#
+        )
+    );
+    let mut o = pair();
+    o.pieces[0].angle = Some(Rot::R180);
+    let limits = Limits::default();
+    for mode in [Mode::One, Mode::Set, Mode::Free] {
+        for height in [10.1, 10.0000015] {
+            for v in &mut o.pieces[0].vertices[2..] {
+                v[1] = height;
+            }
+            let plan = fallback::plan_zero(&o, mode, &limits);
+            if height == 10.1 {
+                assert!(plan.is_none());
+            } else {
+                let plan = plan.expect("both margins should fit");
+                check_marker(&o, &plan.lines[0].marker, &limits).unwrap();
+                check_export(&o, mode, &limits, &export(&o, &plan)).unwrap();
+            }
+        }
     }
 }
 
@@ -809,6 +1143,8 @@ fn spike_inside_width_uses_clean_shelves_and_original_borders() {
 fn a_keeps_shorter_fabric_even_when_fewer_markers_win_an_internal_tie() {
     let mut o = parse_order(include_str!("fixtures/order1.json")).unwrap().0;
     o.demand = vec![1, 1];
+    // Both pieces fit side by side only without a gap, so a shelf cannot.
+    o.width = 164.;
     let l = Limits::default();
     let stop = AtomicBool::new(false);
     let n = fake(|o, r, _| {
@@ -818,7 +1154,7 @@ fn a_keeps_shorter_fabric_even_when_fewer_markers_win_an_internal_tie() {
         let length = 124.0000005;
         let mut m = fallback::shelves(o, r.mode, &r.ratio);
         for p in &mut m.placed {
-            p.tx += length - m.length;
+            (p.tx, p.ty) = (length - 64., 80. * p.key.piece as f64);
         }
         m.length = length;
         Ok(m)
@@ -1121,6 +1457,8 @@ fn stop_collects_then_selects_before_joining_the_slowest_worker() {
 fn publication_uses_world_end_and_a_full_thousandth_of_improvement() {
     let mut o = parse_order(include_str!("fixtures/order1.json")).unwrap().0;
     o.demand = vec![1, 1];
+    // As above: only a touching pair fits side by side.
+    o.width = 164.;
     for (end, reported, expected) in [
         (124.0000006, 123.9999998, vec![124.]),
         (123.9995, 123.9995, vec![124.]),
@@ -1133,7 +1471,7 @@ fn publication_uses_world_end_and_a_full_thousandth_of_improvement() {
             }
             let mut m = fallback::shelves(o, r.mode, &r.ratio);
             for p in &mut m.placed {
-                p.tx += end - m.length;
+                (p.tx, p.ty) = (end - 64., 80. * p.key.piece as f64);
             }
             m.length = reported;
             stop.store(true, Ordering::Release);
@@ -1260,7 +1598,8 @@ fn resume_validates_before_publishing_and_skips_only_accepted_warm_mixes() {
             |u, lib| match u {
                 Update::Log(s) if published.is_empty() => logs.push(s),
                 Update::Plan(p) => {
-                    assert_eq!(lib.len(), 3);
+                    // The accepted layout, two singletons and the shelved chain mix.
+                    assert_eq!(lib.len(), 4);
                     saved = lib.to_vec();
                     check_export(&o, mode, &l, &export(&o, &p.a.plan)).unwrap();
                     published.push(p.a.fabric);
@@ -1272,7 +1611,9 @@ fn resume_validates_before_publishing_and_skips_only_accepted_warm_mixes() {
         .unwrap();
         assert_eq!(logs.len(), 4, "{logs:?}");
         assert_eq!(published, [64.]);
-        assert_eq!(*jobs.lock().unwrap(), [vec![2, 0], vec![1, 1]]);
+        // The refused [2, 0] is nested again. The shelf of [1, 1] already ends
+        // at the longest piece (64 mm), so that mix needs no job.
+        assert_eq!(*jobs.lock().unwrap(), [vec![2, 0]]);
         let resumed = Search::resume(
             &o,
             mode,
@@ -1355,7 +1696,8 @@ fn immediate_stop_retains_checked_double_cover_without_solver_time() {
         assert_eq!(seen, [124.]);
         assert_eq!(result.unwrap().a.fabric, 124.);
         assert!(logs.iter().any(|s| s.contains("B")), "{logs:?}");
-        assert_eq!(lib.len(), 4);
+        // Two saved layouts, two singletons and the shelved chain mix.
+        assert_eq!(lib.len(), 5);
     }
 }
 
@@ -1413,7 +1755,8 @@ fn error_returns_library_including_unpublished_arrivals() {
         |_, _| {},
     );
     assert!(matches!(result, Err(SearchError::Impossible { .. })));
-    assert!(lib.iter().any(|m| m.ratio == [1, 1]));
+    // A shelf of [1, 1] is there from the start, so look for a nested mix.
+    assert!(lib.iter().any(|m| m.ratio == [2, 0]));
 }
 
 #[test]
@@ -1743,6 +2086,10 @@ fn zero_idle_distinguishes_floor_open_mix_and_user_stop() {
         if closed {
             saved.placed[1].tx = 10.;
             saved.length = 20.;
+        } else {
+            // A nest of its own, because a plain shelf would leave the mix open.
+            saved.placed[1].tx += 0.1;
+            saved.length += 0.1;
         }
         let mut summary = String::new();
         Search::resume(
@@ -1891,4 +2238,72 @@ fn random_demands_export_exactly_in_every_mode() {
             verify(&p);
         }
     }
+}
+
+#[test]
+fn an_immediate_stop_still_offers_three_plans() {
+    let square = |size: &str, w: f64| {
+        format!(
+            r#"{{"id":"P","size":"{size}","quantity":1,"vertices":[[0,0],[{w},0],[{w},10],[0,10]]}}"#
+        )
+    };
+    let text = format!(
+        r#"{{"W":25,"order":{{"S":3,"M":7,"L":12}},"pieces":[{},{},{}]}}"#,
+        square("S", 10.),
+        square("M", 12.),
+        square("L", 14.)
+    );
+    let o = parse_order(&text).unwrap().0;
+    let n = fake(|_, _, _| panic!("stopped before dispatch"));
+    let run = |l: &Limits| {
+        let stop = AtomicBool::new(true);
+        let p = Search::run(&o, Mode::Set, l, quick(), &n, &stop, |_| {}).unwrap();
+        check(&o, l, &p);
+        p
+    };
+    let p = run(&Limits::default());
+    assert!(p.b.is_some() && p.c.is_some());
+    let options = [&p.a, p.b.as_ref().unwrap(), p.c.as_ref().unwrap()];
+    let chain = |x: &PlanOption| options::is_chain(&o, &Limits::default(), &x.plan);
+    assert!(options.iter().any(|x| chain(x)));
+    let cuts = |x: &PlanOption| {
+        let mut v: Vec<(Vec<u32>, u32)> = vec![];
+        for l in &x.plan.lines {
+            v.push((l.marker.ratio.clone(), l.spreads.iter().sum()));
+        }
+        v.sort();
+        v
+    };
+    for (i, x) in options.iter().enumerate() {
+        assert!(options[..i].iter().all(|y| cuts(x) != cuts(y)));
+    }
+    assert_eq!(p.c.as_ref().unwrap().reference, chain(options[2]));
+
+    // Continuing must nest the shelved mixes from scratch, not from a shelf.
+    let seen = Mutex::new(vec![]);
+    let n = fake(|_, r, _| {
+        seen.lock()
+            .unwrap()
+            .push((r.ratio.clone(), r.start.is_some()));
+        Err(NestError::Cancelled)
+    });
+    let warm = Warm {
+        library: options
+            .iter()
+            .flat_map(|x| x.plan.lines.iter().map(|l| l.marker.clone()))
+            .collect(),
+        best: Some(p.clone()),
+    };
+    let stop = AtomicBool::new(false);
+    let l = Limits::default();
+    let _ = Search::resume(&o, Mode::Set, &l, quick(), &n, &stop, warm, |_, _| {});
+    let seen = seen.lock().unwrap();
+    assert!(seen.iter().any(|(mix, _)| mix == &[1, 1, 1]), "{seen:?}");
+    assert!(seen.iter().all(|(_, warm)| !warm), "{seen:?}");
+    // A table too short for the shelved chain must not get an invalid option.
+    let l = Limits {
+        table_len: Some(15.),
+        ..Default::default()
+    };
+    run(&l);
 }

@@ -53,7 +53,8 @@ impl Default for SearchOptions {
         Self {
             threads: thread::available_parallelism().map_or(1, usize::from),
             max_seconds: 900.,
-            idle_seconds: 180.,
+            // Fabric ranks before time, so a quiet spell is no reason to stop.
+            idle_seconds: 900.,
             close_at_floor: true,
             round_seconds: 20.,
             seconds_per_set: 15.,
@@ -118,6 +119,7 @@ fn summary(
     attempts: &HashMap<Vec<u32>, usize>,
     warm: usize,
     sym: usize,
+    compact: usize,
     reason: &str,
 ) -> Update<'static> {
     let mut counts = BTreeMap::<u32, usize>::new();
@@ -132,7 +134,7 @@ fn summary(
     }
     let cold = jobs - warm;
     Update::Log(format!(
-        "jobs={jobs} mixes={mixes} sets={counts:?} cold={cold} warm={warm} sym={sym} reason={reason}"
+        "jobs={jobs} mixes={mixes} sets={counts:?} cold={cold} warm={warm} sym={sym} compact={compact} reason={reason}"
     ))
 }
 
@@ -233,6 +235,7 @@ impl History {
                 p.locked = false;
             }
             req.start = Some(poses);
+            req.symmetric = req.use_symmetry(order);
             req.seconds = (2. * req.seconds).min(options.max_job_seconds);
             return Some(i);
         }
@@ -391,6 +394,50 @@ pub struct Warm {
     pub best: Option<PlanOptions>,
 }
 
+/// Treat the optional postprocessor as untrusted, including implementations
+/// supplied by standalone jobs. Its failure must leave the nest available.
+pub fn checked_compaction(
+    nester: &dyn Nester,
+    order: &Order,
+    original: &Marker,
+    limits: &Limits,
+    deadline: Instant,
+    stop: &AtomicBool,
+) -> Option<Marker> {
+    if stop.load(Ordering::Acquire) || Instant::now() >= deadline {
+        return None;
+    }
+    let mut m = catch_unwind(AssertUnwindSafe(|| {
+        nester.compact(order, original, limits, deadline, stop)
+    }))
+    .ok()??;
+    if stop.load(Ordering::Acquire)
+        || m.mode != original.mode
+        || m.ratio != original.ratio
+        || m.placed.len() != original.placed.len()
+    {
+        return None;
+    }
+    let poses: HashMap<_, _> = original.placed.iter().map(|p| (p.key, p)).collect();
+    for p in &m.placed {
+        let old = poses.get(&p.key)?;
+        if p.rot != old.rot
+            || p.locked != old.locked
+            || p.locked
+                && (p.tx.to_bits() != old.tx.to_bits() || p.ty.to_bits() != old.ty.to_bits())
+        {
+            return None;
+        }
+    }
+    check_marker(order, &m, limits).ok()?;
+    crate::measure_length(order, &mut m);
+    if m.length >= original.length || stop.load(Ordering::Acquire) {
+        return None;
+    }
+    crate::export::check_layout(order, &m, limits).ok()?;
+    (!stop.load(Ordering::Acquire)).then_some(m)
+}
+
 pub struct Search;
 impl Search {
     /// Only the coordinator changes the library or calls the callback. Workers
@@ -459,26 +506,24 @@ impl Search {
                 on_update(Update::Log(format!("Bỏ sơ đồ đã lưu: {e}")), &lib);
                 continue;
             }
-            histories
-                .entry(marker.ratio.clone())
-                .or_default()
-                .accept(None, marker, false);
+            if !fallback::is_shelf(order, &marker, limits.table_len) {
+                histories
+                    .entry(marker.ratio.clone())
+                    .or_default()
+                    .accept(None, marker, false);
+            }
         }
         for (i, p) in order.pieces.iter().enumerate() {
             let (lo, hi) = geom::bounds(&geom::clean(&p.vertices));
             // Neither allowed rotation swaps dimensions.
-            if !order.fits_height(hi[1] - lo[1])
-                || limits
-                    .table_len
-                    .is_some_and(|len| hi[0] - lo[0] > len + geom::EPS)
-            {
-                on_update(summary(&HashMap::new(), 0, 0, "nothing left"), &lib);
+            if !order.fits_height(hi[1] - lo[1]) || !limits.fits_length(hi[0] - lo[0]) {
+                on_update(summary(&HashMap::new(), 0, 0, 0, "nothing left"), &lib);
                 return (Err(impossible(order, i)), lib);
             }
-            if let Some(len) = limits.table_len {
+            if limits.table_len.is_some() {
                 let (min, max) = geom::bounds(&p.vertices);
-                if max[0] - min[0] > len + geom::EPS {
-                    on_update(summary(&HashMap::new(), 0, 0, "nothing left"), &lib);
+                if !limits.fits_length(max[0] - min[0]) {
+                    on_update(summary(&HashMap::new(), 0, 0, 0, "nothing left"), &lib);
                     return (
                         Err(SearchError::Impossible {
                             piece: i,
@@ -509,6 +554,12 @@ impl Search {
             }
         }
         for m in &lib {
+            // Shelves from an early plan stay usable, but their mixes are
+            // still open: they count as no attempt and seed no lineage.
+            if fallback::is_shelf(order, m, limits.table_len) {
+                record(&mut shortest, &m.ratio, m.length);
+                continue;
+            }
             let h = histories.entry(m.ratio.clone()).or_default();
             if h.lines.iter().all(|l| l.marker.length > m.length) {
                 h.accept(None, m.clone(), false);
@@ -535,6 +586,21 @@ impl Search {
                 {
                     on_update(Update::Log(e.to_string()), &lib);
                 }
+            }
+        }
+        // Shelve the mixes of the chain that have no nest yet. Even an
+        // immediate Stop then has a third option, and shorter nests replace
+        // these layouts one by one. They enter after the histories: a shelf
+        // is no attempt and seeds no lineage.
+        for (mix, _) in mixes::tru_lui(order, limits) {
+            if lib.iter().any(|m| m.ratio == mix) {
+                continue;
+            }
+            let m = fallback::shelves_with_table(order, mode, &mix, limits.table_len);
+            if check_marker(order, &m, limits).is_ok()
+                && let Err(e) = options::insert(order, limits, &mut lib, m)
+            {
+                on_update(Update::Log(e.to_string()), &lib);
             }
         }
         let mut picker = Picker::new(order, options.bonus);
@@ -595,7 +661,7 @@ impl Search {
             }
         }
         initial.retain(|mix| !picker.attempts.contains_key(mix) && !picker.closed.contains(mix));
-        let (mut warm_jobs, mut symmetric_jobs) = (0, 0);
+        let (mut warm_jobs, mut symmetric_jobs, mut compact_jobs) = (0, 0, 0);
         let poll = options.poll_seconds.clamp(0., 0.05);
         let solve_seconds = options.stop_solver_seconds.min(FINAL_SECONDS);
         let stop_time = OnceLock::new();
@@ -628,8 +694,20 @@ impl Search {
                                     .unwrap_or_else(|_| {
                                         Err(NestError::Internal("Lỗi khi giác sơ đồ".into()))
                                     });
+                            // Keep the raw nest for paired continuations. Only the
+                            // checked translation competes for the library slot.
+                            let short = result.as_ref().ok().and_then(|m| {
+                                let now = Instant::now();
+                                let left =
+                                    options.max_seconds - now.duration_since(start).as_secs_f64();
+                                if left <= 0. || stop.load(Ordering::Acquire) {
+                                    return None;
+                                }
+                                let deadline = now + Duration::from_secs_f64(left.min(8.));
+                                checked_compaction(nester, order, m, limits, deadline, flag)
+                            });
                             if results
-                                .send((Instant::now(), id, req.ratio, req.symmetric, result))
+                                .send((Instant::now(), id, req.ratio, req.symmetric, result, short))
                                 .is_err()
                             {
                                 break;
@@ -776,7 +854,7 @@ impl Search {
                     } else {
                         poll.min(remaining(idle_since)).max(0.)
                     };
-                    let (sent, id, mix, symmetric, result) =
+                    let (sent, id, mix, symmetric, result, short) =
                         match rx.recv_timeout(Duration::from_secs_f64(wait)) {
                             Ok(v) => v,
                             Err(mpsc::RecvTimeoutError::Timeout) if !draining => continue,
@@ -830,9 +908,16 @@ impl Search {
                         on_update(Update::Log(e.to_string()), &lib);
                         continue;
                     }
-                    record(&mut shortest, &mix, length);
                     marker.length = length;
-                    let improved = match options::insert(order, limits, &mut lib, marker.clone()) {
+                    let candidate = if let Some(short) = short.filter(|m| m.length < length) {
+                        compact_jobs += 1;
+                        short
+                    } else {
+                        marker.clone()
+                    };
+                    let length = candidate.length;
+                    record(&mut shortest, &mix, length);
+                    let improved = match options::insert(order, limits, &mut lib, candidate) {
                         Ok(improved) => improved,
                         Err(e) => {
                             on_update(Update::Log(e.to_string()), &lib);
@@ -917,6 +1002,7 @@ impl Search {
                 &picker.attempts,
                 warm_jobs,
                 symmetric_jobs,
+                compact_jobs,
                 reason.unwrap_or("nothing left"),
             ),
             &lib,

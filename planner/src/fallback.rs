@@ -7,7 +7,12 @@ pub fn shelves(order: &Order, mode: Mode, ratio: &[u32]) -> Marker {
     shelves_with_table(order, mode, ratio, None)
 }
 
-fn shelves_with_table(order: &Order, mode: Mode, ratio: &[u32], table_len: Option<f64>) -> Marker {
+pub(crate) fn shelves_with_table(
+    order: &Order,
+    mode: Mode,
+    ratio: &[u32],
+    table_len: Option<f64>,
+) -> Marker {
     let mut marker = Marker {
         ratio: ratio.to_vec(),
         mode,
@@ -49,7 +54,17 @@ fn shelves_with_table(order: &Order, mode: Mode, ratio: &[u32], table_len: Optio
                 let (raw_lo, raw_hi) = oriented(&p.vertices);
                 let translate_y = |y: f64| {
                     let exact = (y - lo[1]).max(-raw_lo[1]);
-                    translate(exact, raw_hi[1], order.width)
+                    let ty = translate(exact, raw_hi[1], order.width);
+                    // At a fresh shelf, split excess height across both fabric edges.
+                    let height = raw_hi[1] - raw_lo[1];
+                    if y == 0.
+                        && ty + raw_hi[1] > order.width + geom::EPS
+                        && order.fits_height(height)
+                    {
+                        (order.width - height) / 2. - raw_lo[1]
+                    } else {
+                        ty
+                    }
                 };
                 for copy in 0..p.quantity {
                     let mut ty = translate_y(y);
@@ -77,6 +92,23 @@ fn shelves_with_table(order: &Order, mode: Mode, ratio: &[u32], table_len: Optio
         }
     }
     marker
+}
+
+/// A shelved layout can be saved with an early plan. It is a valid marker,
+/// but its mix has not been nested yet.
+pub(crate) fn is_shelf(order: &Order, m: &Marker, table_len: Option<f64>) -> bool {
+    // Near a table end a shelf keeps its exact translation, so one saved under
+    // another limit can differ by its rounding of 0.001 mm. Allow for that only:
+    // a compacted nest can sit 0.003 mm from a shelf. A lock
+    // means that the user chose the layout.
+    let shelf = shelves_with_table(order, m.mode, &m.ratio, table_len).placed;
+    let close = |a: f64, b: f64| (a - b).abs() < 0.0015;
+    shelf.len() == m.placed.len()
+        && shelf.iter().zip(&m.placed).all(|(a, b)| {
+            (a.key, a.rot, a.locked) == (b.key, b.rot, b.locked)
+                && close(a.tx, b.tx)
+                && close(a.ty, b.ty)
+        })
 }
 
 pub(crate) fn singles(
