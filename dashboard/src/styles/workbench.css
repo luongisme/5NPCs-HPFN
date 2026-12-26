@@ -67,6 +67,7 @@ dialog::backdrop {background:#071d3c77}
 .workspace-slot {flex:1}
 .utility {width:32px;height:32px;justify-content:center;flex:none;cursor:pointer;border-radius:5px}
 .utility svg {width:16px;height:16px}
+.utility svg.mascot {width:26px;height:26px}
 .identity {flex:0 0 116px;line-height:1.35;border-right:1px solid #425a74;padding-right:6px}
 .identity > * {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .identity small {color:#bbd2e9;font-size:11px}

@@ -451,7 +451,7 @@ export function InputForm({
                 type="text"
                 inputMode="decimal"
                 aria-invalid={lenError !== null}
-                placeholder="Tự đề xuất"
+                placeholder={"Tối đa " + lengthLimit}
                 value={draft.length}
                 onChange={(e) => onChange({ ...draft, length: e.target.value })}
                 className={inputCls}
@@ -503,7 +503,7 @@ export function InputForm({
                   type="text"
                   inputMode="numeric"
                   aria-invalid={pliesError !== null}
-                  placeholder="Tự đề xuất"
+                  placeholder={"Tối đa " + pliesLimit}
                   value={draft.maxPlies}
                   onChange={(e) => onChange({ ...draft, maxPlies: e.target.value })}
                   className={inputCls}

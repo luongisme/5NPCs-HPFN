@@ -420,7 +420,7 @@ export default function NpcBot({ active, goTo }: Props) {
       <OrderWarnings list={warnings} />
     </div>
     <Conversation active={active} history={history} pending={pending} runs={runs} busy={busy}
-      onDone={finishRun} onMoney={priceRun} goTo={goTo} onTopic={openTopic} canSend={canSend} onExample={send}>
+      onDone={finishRun} onMoney={priceRun} goTo={goTo} onTopic={openTopic} canSend={canSend} off={!!reason} onExample={send}>
       {orderPreview ? <OrderChange preview={orderPreview} busy={!canRun} error={orderError}
         onDismiss={() => setOrderPreview(null)} onCreate={createOrder} /> :
         draft && <Preview key={previewKey} draft={draft} sourceMode={sourceMode} busy={!canRun} error={runError}

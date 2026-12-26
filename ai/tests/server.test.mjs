@@ -1994,7 +1994,7 @@ test('order 228 ranks raw waste across plies, reads only the selected plan, even
   const f = await wasteFixture(t)
   const r = await f.ask(wasteQuestion, { run_id: randomUUID(), tied: true })
   assert.equal(r.intent, 'waste')
-  assert.equal(r.message, 'Phương án A: sơ đồ 2 làm thừa nhiều vải nhất, 85,18 m, bằng 50,6% lượng vải thừa của cả phương án. Sơ đồ này trải 128 lớp, nên rút ngắn được 1 cm là bớt 1,28 m vải. Sơ đồ 4 có hiệu suất thấp nhất (77,50%) nhưng chỉ làm thừa 10,39 m. Nên chỉnh sơ đồ 2 trước.')
+  assert.equal(r.message, 'Phương án A: sơ đồ 2 làm thừa nhiều vải nhất, 85,18 m, bằng 50,6% lượng vải thừa của cả phương án. Sơ đồ này trải tổng cộng 128 lớp, nên rút ngắn được 1 cm là bớt 1,28 m vải. Sơ đồ 4 có hiệu suất thấp nhất (77,50%) nhưng chỉ làm thừa 10,39 m. Nên chỉnh sơ đồ 2 trước.')
   assert.equal(r.title, 'Vải thừa theo sơ đồ')
   assert.equal(r.plan_id, plan_id)
   assert.equal(r.option, 'A')
@@ -2115,7 +2115,7 @@ test('waste handles one marker, sub-centimetre totals and rounded ties with plie
   const marker = { ...f.detail.markers[0], spreads: [40], length_m: 0.617, efficiency: 50 }
   f.detail = { markers: [marker], metrics: { markers: 1 } }
   assert.equal((await f.ask(wasteQuestion)).message,
-    'Phương án A chỉ có một sơ đồ, làm thừa 12,34 m vải. Sơ đồ này trải 40 lớp, nên rút ngắn được 1 cm là bớt 0,4 m vải.')
+    'Phương án A chỉ có một sơ đồ, làm thừa 12,34 m vải. Sơ đồ này trải tổng cộng 40 lớp, nên rút ngắn được 1 cm là bớt 0,4 m vải.')
   marker.spreads = [1]
   marker.efficiency = 0
   for (const length of [0.00499, 0.005]) {

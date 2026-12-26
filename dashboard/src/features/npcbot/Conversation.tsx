@@ -3,6 +3,7 @@ import { ArrowDown, ArrowRight } from "lucide-react"
 import type { Exchange, Tab, Topic } from "./api"
 import { ChoiceTable, RunHistory, WasteTable, type ChatRun } from "./Result"
 import { MarkerDrawing } from "./MarkerDrawing"
+import { Mascot, type Mood } from "./Mascot"
 
 const tabNames = { order: "Đơn hàng", plans: "Phương án cắt", marker: "Sơ đồ giác" }
 const examples = [
@@ -31,12 +32,20 @@ function Fact({ text }: { text: string }) {
   return <div>{parts.map((part, i) => i % 2 ? <strong key={i}>{part}</strong> : part)}</div>
 }
 
+// Tí Túi đứng cạnh lời của máy. Màn hình hẹp thì ẩn để chữ đủ chỗ.
+function Speaker({ mood, children }: { mood: Mood, children: ReactNode }) {
+  return <div className="flex min-w-0 items-start gap-3">
+    <div className="max-sm:hidden"><Mascot mood={mood} size={40} /></div>
+    <div className="min-w-0 flex-1">{children}</div>
+  </div>
+}
+
 export function Answer({ exchange, busy, onTopic, goTo, latest = true }: Actions & {
   exchange: Exchange, latest?: boolean
 }) {
   const { facts = [], related = [] } = exchange.explanation ?? {}
   const tab = exchange.choice?.tab ?? exchange.explanation?.tab
-  return <div data-answer="" className="min-w-0">
+  return <div data-answer="" className="min-w-0"><Speaker mood={exchange.choice || exchange.waste ? "happy" : "idle"}>
     <span className="sr-only">NPC-Bot</span>
     <div className="whitespace-pre-wrap">{exchange.bot}</div>
     {facts.length > 0 && <div className="mt-2 text-sm">
@@ -51,7 +60,7 @@ export function Answer({ exchange, busy, onTopic, goTo, latest = true }: Actions
       <TopicButtons followUp items={related.slice(0, 3)} busy={busy} onTopic={onTopic} />}
     {tab && <button className="mt-1 flex! border-0! bg-transparent! px-0! text-(--primary)! hover:underline"
       disabled={busy} onClick={() => goTo(tab)}>Mở {tabNames[tab]}<ArrowRight aria-hidden="true" /></button>}
-  </div>
+  </Speaker></div>
 }
 
 function Turn({ user, children }: { user: string, children: ReactNode }) {
@@ -76,10 +85,10 @@ const aboveBottom = (chat: HTMLDivElement) => chat.scrollHeight - chat.clientHei
 type Props = Actions & {
   onDone?: (id: string) => void, onMoney?: (id: string) => void
   history: Exchange[], runs: ChatRun[], pending: string, children?: ReactNode,
-  active?: boolean, canSend?: boolean, onExample?: (text: string) => void
+  active?: boolean, canSend?: boolean, onExample?: (text: string) => void, off?: boolean
 }
 
-export function Conversation({ history, runs, pending, children, active = true, canSend, onExample, onDone, onMoney, ...actions }: Props) {
+export function Conversation({ history, runs, pending, children, active = true, canSend, off, onExample, onDone, onMoney, ...actions }: Props) {
   const log = useRef<HTMLDivElement>(null)
   const last = useRef({ arrival: "", top: 0, height: 0, paused: false })
   const [jump, setJump] = useState(false)
@@ -136,8 +145,14 @@ export function Conversation({ history, runs, pending, children, active = true, 
   return <div className="flex min-h-0 flex-col">
     <div role="log" ref={log} aria-label="Cuộc trò chuyện" tabIndex={0} onScroll={e => trackScroll(e.currentTarget)}
       className="npc-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-1 text-[15px] leading-relaxed wrap-anywhere">
-      {empty && <div className="mx-auto max-w-xl py-8 sm:py-16">
-        <h2 className="mb-4 text-xl!">Bạn muốn thử điều gì với đơn này?</h2>
+      {empty && <div className="mx-auto max-w-xl py-4 sm:py-10">
+        <div className="mb-4 flex items-center gap-4 sm:gap-6">
+          <Mascot mood={off ? "sorry" : "idle"} size={132} title={off ? "Tí Túi đang nghỉ" : "Tí Túi, linh vật của NPC-Bot"} />
+          <div>
+            <h2 className="text-xl!">Bạn muốn thử điều gì với đơn này?</h2>
+            <p className="mt-1 text-(--fg-muted)">{off ? "Tí Túi đang nghỉ. Các phần khác vẫn chạy đủ." : "Để Tí Túi xếp thử, bớt được tí vải nào hay tí đó."}</p>
+          </div>
+        </div>
         <ul className="divide-y divide-(--border)">
           {examples.map(example => <li key={example}>
             <button className="min-h-12! w-full justify-start! border-0! bg-transparent! px-0! text-left font-normal! hover:text-(--primary)! hover:underline"
@@ -149,7 +164,7 @@ export function Conversation({ history, runs, pending, children, active = true, 
         <div className="grid grid-cols-1 gap-8">
           <RunHistory turns={turns} runs={runs} goTo={actions.goTo} busy={actions.busy} onDone={onDone} onMoney={onMoney} />
           {pending && <Turn user={pending}>
-            <p data-answer=""><span className="sr-only">NPC-Bot</span>Đang đọc yêu cầu…</p>
+            <div data-answer=""><Speaker mood="thinking"><p><span className="sr-only">NPC-Bot</span>Đang đọc yêu cầu…</p></Speaker></div>
           </Turn>}
         </div>
         {children}

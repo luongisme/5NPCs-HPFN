@@ -1,0 +1,48 @@
+/* Chỉ dùng transform và opacity. Tắt hết khi máy bật giảm chuyển động. */
+.mascot {
+  display: block;
+  flex: none;
+  overflow: visible;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mascot-body {
+    transform-origin: 50px 95px;
+    animation: mascot-breathe 3.6s ease-in-out infinite;
+  }
+  .mascot-eyes {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: mascot-blink 4.8s linear infinite;
+  }
+  .mascot-thinking .mascot-lay {
+    animation: mascot-lay 1.8s ease-in-out infinite;
+  }
+  .mascot-thinking .mascot-thread {
+    transform-origin: 67px 32px;
+    animation: mascot-sway 1.8s ease-in-out infinite;
+  }
+  .mascot-happy .mascot-body {
+    animation: mascot-hop 0.5s ease-out 2;
+  }
+}
+
+@keyframes mascot-breathe {
+  50% { transform: scale(1.015, 0.975); }
+}
+@keyframes mascot-blink {
+  0%, 94%, 100% { transform: scaleY(1); }
+  97% { transform: scaleY(0.1); }
+}
+/* Mảnh thứ hai hạ xuống cho khít mảnh đầu. */
+@keyframes mascot-lay {
+  0% { transform: translate(5px, -9px); opacity: 0; }
+  45%, 85% { transform: none; opacity: 1; }
+  100% { transform: none; opacity: 0; }
+}
+@keyframes mascot-sway {
+  50% { transform: rotate(7deg); }
+}
+@keyframes mascot-hop {
+  40% { transform: translateY(-4px); }
+}

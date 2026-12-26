@@ -1,4 +1,5 @@
 import { SectionHeading } from "../components/SectionHeading.tsx"
+import mascot from "../assets/mascot.svg"
 
 const TEAM = [
   { name: "Nguyễn Vũ Thuần", id: "ITDSIU24050", role: "Nhóm trưởng" },
@@ -56,6 +57,13 @@ export function TeamSection() {
 
         <div className="lg:col-span-7 min-w-0">
           <SectionHeading id="ai" title="AI và dữ liệu" />
+          <figure className="mt-6 flex items-center gap-5">
+            <img src={mascot} width="120" height="120" loading="lazy" alt="Tí Túi, chiếc túi quần jean đựng mảnh rập, có nhãn HPFN và sợi chỉ đỏ" />
+            <figcaption className="text-[16px] leading-[1.6] text-ink">
+              <strong className="block font-head text-[17px] text-navy-950">Tí Túi, linh vật của NPC-Bot</strong>
+              “Để Tí Túi xếp thử, bớt được tí vải nào hay tí đó.”
+            </figcaption>
+          </figure>
           <dl className="mt-6 border-t border-line">
             {AI_NOTES.map(({ title, body }) => (
               <div key={title} className="grid gap-1 border-b border-line py-4 sm:grid-cols-[180px_1fr] sm:gap-6">

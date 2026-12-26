@@ -40,7 +40,7 @@ function describe(option, rows, total, winner) {
   const lead = 'Phương án ' + option
   if (!winner) return lead + ' không có vải thừa.'
   const { marker_id, plies, waste_m } = winner
-  const saving = `Sơ đồ này trải ${vi(plies)} lớp, nên rút ngắn được 1 cm là bớt ${vi(plies / 100)} m vải.`
+  const saving = `Sơ đồ này trải tổng cộng ${vi(plies)} lớp, nên rút ngắn được 1 cm là bớt ${vi(plies / 100)} m vải.`
   const amount = vi(waste_m, 2) + ' m'
   if (rows.length === 1) return `${lead} chỉ có một sơ đồ, làm thừa ${amount} vải. ${saving}`
   const share = vi(clean(waste_m * 100 / total), 1)

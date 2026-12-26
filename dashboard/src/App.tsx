@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState, useLayoutEffect, useRef, type ComponentProps } from "react";
-import { Bot, History as Clock, Layers, Moon, Sun, type LucideIcon } from "lucide-react";
+import { useCallback, useEffect, useState, useLayoutEffect, useRef, type ComponentProps, type ComponentType } from "react";
+import { History as Clock, Layers, Moon, Sun } from "lucide-react";
 import { Nest } from "./features/nest/Nest.tsx";
 import { MarkerPage, ToolbarSlot } from "./features/marker/MarkerPage.tsx";
 import { OrderHistory } from "./features/marker/OrderHistory.tsx";
@@ -9,6 +9,7 @@ import { History } from "./features/history/History.tsx";
 import { Measured } from "./features/measured/Measured.tsx";
 import { Cost } from "./features/cost/Cost.tsx";
 import NpcBot from "./features/npcbot/NpcBot.tsx";
+import { Mascot } from "./features/npcbot/Mascot.tsx";
 import type { Tab } from "./features/npcbot/api.ts";
 
 // The history, measured and cost pages open by address only, such as #lich-su.
@@ -37,6 +38,8 @@ function readTheme(): boolean {
     return false;
   }
 }
+
+const BotFace = () => <Mascot size={26} />;
 
 export default function App() {
   const [route, setRoute] = useState(parseHash);
@@ -94,7 +97,7 @@ export default function App() {
           <div className="workspace-slot" ref={setSlot} />
           <div className="utilities">
           <BarLink href="#xep" name="Xếp cả đơn" Icon={Layers} current={route.page === "xep"} />
-          <BarLink href="#npc-bot" name="NPC-Bot" Icon={Bot} current={chatting} />
+          <BarLink href="#npc-bot" name="NPC-Bot" Icon={BotFace} current={chatting} />
           <BarButton label="Lịch sử đơn hàng" aria-expanded={orders} onClick={() => setOrders((open) => !open)}>
             <Clock className="w-[18px] h-[18px]" aria-hidden="true" />
           </BarButton>
@@ -137,7 +140,7 @@ export default function App() {
   );
 }
 
-function BarLink({ href, name, Icon, current }: { href: string; name: string; Icon: LucideIcon; current: boolean }) {
+function BarLink({ href, name, Icon, current }: { href: string; name: string; Icon: ComponentType<{ className?: string; "aria-hidden"?: "true" }>; current: boolean }) {
   return (
     <a href={href} aria-label={name} title={name} aria-current={current ? "page" : undefined} className="utility bar-link">
       <Icon className="w-[18px] h-[18px]" aria-hidden="true" />
