@@ -5,7 +5,7 @@ import { Conversation } from "./Conversation"
 import NpcBot, { AiNotice, OrderWarnings } from "./NpcBot"
 import { MarkerDrawing } from "./MarkerDrawing"
 import { RunHistory } from "./Result"
-import { moneyQuestion, planWarnings, type Question, type Waste } from "./api"
+import { buildTrial, moneyQuestion, planWarnings, type Plan, type Question, type Waste } from "./api"
 
 vi.mock("react", { spy: true })
 
@@ -108,17 +108,18 @@ test("không tải nếu không có vải thừa, hủy cả hai yêu cầu khi 
 })
 
 // Render the same chat across actions, preserving its React state and selection revision.
-function chat() {
+function chat(plans: Plan[] = []) {
   vi.mocked(useEffect).mockImplementation(() => {})
   vi.mocked(useLayoutEffect).mockImplementation(() => {})
   vi.mocked(useCallback).mockImplementation(callback => callback)
   const state = new Map<number, unknown>()
   const refs: { current: unknown }[] = []
   return () => {
-    let i = 0, j = 0
+    let i = 0, j = 0, lists = 0
     vi.mocked(useRef).mockImplementation(value => refs[j++] ??= { current: value })
     vi.mocked(useState).mockReturnValueOnce(["", vi.fn()]).mockImplementation((initial?: unknown) => {
       const index = i++
+      if (Array.isArray(initial) && ++lists === 2) initial = plans
       if (!state.has(index)) state.set(index, initial)
       return [state.get(index), next => state.set(index, typeof next === "function" ? next(state.get(index)) : next)]
     })
@@ -129,6 +130,112 @@ function chat() {
     return { menu, plan: plan.props, file: file.props, conversation: conversation.props, footer, bar }
   }
 }
+
+const before = { width: 1500, order: [{ size: "S", quantity: 245 }, { size: "XL", quantity: 130 }] }
+const after = { width: 1450, order: [before.order[0], { size: "XS", quantity: 60 }] }
+const originalId = "0123456789abcdef"
+const changedId = "fedcba9876543210"
+const orderReply = { intent: "order", message: "Các cỡ khác giữ nguyên.", before, after,
+  change: { order_id: originalId, ...after } }
+const changed = { order_id: changedId, ...after, order: [...after.order].reverse(),
+  warnings: ["Cỡ XS được ước tính."], pieces: [{ id: "R1" }] }
+
+test("đổi từ kế hoạch giữ nguyên thiết lập, dùng mã đơn từ bản xem trước", async () => {
+  const plan_id = "431f499b287fb3bc"
+  const settings = { mode: "one" as const, limits: { table_len: 5000, max_sets: 4, max_plies: 60 } }
+  const render = chat([{ plan_id, order_name: "Áo", name: "Kế hoạch", state: "done", ...settings }])
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json(orderReply)).mockResolvedValueOnce(Response.json(changed))
+  vi.stubGlobal("fetch", fetch)
+  render().plan.onChange({ target: { value: plan_id } })
+  await render().conversation.onExample("đổi khổ 145, bỏ XL, thêm 60 XS")
+  const body = JSON.parse(fetch.mock.calls[0][1].body)
+  expect(body).toMatchObject({ plan_id, order_id: null })
+  expect(body).not.toHaveProperty("order")
+  await render().conversation.children.props.onCreate()
+  expect(fetch.mock.calls[1][0]).toBe("/api/final/orders/" + originalId + "/variant")
+  expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual(after)
+  expect(buildTrial(render().conversation.children.props.draft, "set")).toMatchObject({ base: settings, scenarios: [] })
+  expect(render().plan.children[0].props.children).toBe("Áo, đã đổi")
+})
+
+async function orderCard(name = "Áo.json") {
+  const render = chat()
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ order_id: originalId, ...before, pieces: [{}] }))
+    .mockResolvedValueOnce(Response.json(orderReply))
+  vi.stubGlobal("fetch", fetch)
+  render().file.onChange({ target: { files: [new File(["{}"], name)] } })
+  await vi.waitFor(() => expect(render().file.disabled).toBe(false))
+  await render().conversation.onExample("khổ 145, bỏ XL, thêm 60 XS")
+  expect(fetch).toHaveBeenCalledTimes(2)
+  expect(JSON.parse(fetch.mock.calls[1][1].body).order).toEqual(before)
+  return { render, fetch, card: () => render().conversation.children }
+}
+
+test("chỉ xem phần thay đổi và bỏ qua không gọi engine", async () => {
+  const { card, fetch } = await orderCard()
+  const html = renderToStaticMarkup(card())
+  for (const text of ["Khổ vải 1.500 mm → 1.450 mm", "XL 130 → bỏ", "XS chưa có → 60",
+    "Đơn gốc giữ nguyên.", "Bỏ qua", "Tạo đơn mới"]) expect(html).toContain(text)
+  expect(html).not.toContain("245")
+  card().props.onDismiss()
+  expect(card()).toBeFalsy()
+  expect(fetch).toHaveBeenCalledTimes(2)
+})
+
+test("tạo một lần, giữ lỗi để thử lại, chọn đơn trả về và chạy ngay", async () => {
+  const { render, card, fetch } = await orderCard()
+  const error = "Cỡ XL không có rập."
+  fetch.mockResolvedValueOnce(Response.json({ error }, { status: 400 }))
+    .mockResolvedValueOnce(Response.json(changed))
+    .mockResolvedValueOnce(Response.json({ run_id: "r" }))
+    .mockResolvedValueOnce(Response.json({ ...orderReply, change: { order_id: changedId, width: 1600, order: null } }))
+  const press = card().props.onCreate
+  await Promise.all([press(), press()])
+  expect(fetch).toHaveBeenCalledTimes(3)
+  expect(renderToStaticMarkup(card())).toContain('role="alert">' + error)
+  await card().props.onCreate()
+  const view = render()
+  expect(renderToStaticMarkup(view.bar)).toContain(changed.warnings[0])
+  expect(view.conversation.history.map((h: { bot: string }) => h.bot))
+    .toEqual(["Đã tạo đơn mới. Bấm Chạy thử để phần mềm tính."])
+  const preview = view.conversation.children.props
+  const trial = buildTrial(preview.draft, preview.sourceMode)!
+  await preview.onRun(trial)
+  expect(JSON.parse(fetch.mock.calls[4][1].body)).toEqual({ ...trial, plan_id: null, order_id: changedId,
+    order_name: "Áo.json, đã đổi" })
+  await render().conversation.onExample("khổ 160")
+  expect(JSON.parse(fetch.mock.calls[5][1].body).order).toEqual({ width: changed.width, order: changed.order })
+  expect(card().props.preview.change.order_id).toBe(changedId)
+  fetch.mockResolvedValueOnce(Response.json({ ...changed, width: 1600, order_id: "ff11223344556677" }))
+  await card().props.onCreate()
+  expect(fetch.mock.calls[6][0]).toBe("/api/final/orders/" + changedId + "/variant")
+  expect(JSON.parse(fetch.mock.calls[6][1].body)).toEqual({ width: 1600, order: null })
+})
+
+test("đơn mới giữ hướng và giới hạn đã chọn, tên dài vẫn có hậu tố", async () => {
+  const { render, fetch, card } = await orderCard("a".repeat(125))
+  const base = { mode: "free", limits: { table_len: 6100, max_sets: 5, max_plies: 20 } }
+  fetch.mockResolvedValueOnce(Response.json({ intent: "set", message: "OK", current: base, base, scenarios: [], notes: [] }))
+    .mockResolvedValueOnce(Response.json(orderReply)).mockResolvedValueOnce(Response.json(changed))
+  await render().conversation.onExample("Bàn 6m1")
+  await render().conversation.onExample("đổi khổ 145")
+  await card().props.onCreate()
+  expect(buildTrial(card().props.draft, "set")).toMatchObject({ base, scenarios: [] })
+  expect(render().plan.children[0].props.children).toBe("a".repeat(112) + ", đã đổi")
+})
+
+test.each([200, 400])("bỏ phản hồi variant %i nếu đã đổi nguồn", async status => {
+  const { render, fetch, card } = await orderCard()
+  let finish!: (result: Response) => void
+  fetch.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+  const pending = card().props.onCreate()
+  render().plan.onChange({ target: { value: "another" } })
+  finish(Response.json(status === 200 ? changed : { error: "Lỗi cũ" }, { status }))
+  await pending
+  expect(render().conversation.history).toEqual([])
+  expect(card()).toBeFalsy()
+  expect(renderToStaticMarkup(render().bar)).not.toMatch(/Lỗi cũ|đã đổi|ước tính/)
+})
 
 test.each(["plan", "upload", "proposal"])("carry one_way until a new %s", async reset => {
   const render = chat()

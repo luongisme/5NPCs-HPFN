@@ -18,7 +18,7 @@ function Start-Part($name, $port, $folder, $command) {
 }
 
 if (-not (Test-Path (Join-Path $PSScriptRoot '.env'))) { Write-Warning 'ai\.env is missing: the chat is off, the rest works.' }
-Start-Part 'HPFN engine' 8095 $engine '.\hpfn-web.exe --bind 127.0.0.1:8095 --web web-final --state state --threads 2'
+Start-Part 'HPFN engine' 8095 $engine '.\hpfn-web.exe --bind 127.0.0.1:8095 --web web-final --state state --threads 8'
 Start-Part 'NPC-Bot' 8096 $repo "`$env:ENGINE_URL='http://127.0.0.1:8095'; `$env:AI_PORT='8096'; node --env-file-if-exists=ai/.env ai/server.mjs"
 # The packed site, not the dev server: that one reloads the page after the tab or the
 # computer slept, and the chat would be lost.

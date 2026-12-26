@@ -2,11 +2,12 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { ChevronDown, CircleHelp, Send, Upload, X } from "lucide-react"
 import {
   acceptReply, ask, chatTurn, editQuestion, followUpSettings, health, moneyQuestion, plans, planWarnings, poll, refreshSelection,
-  run, runTarget, selectable,
+  createDraft, run, runTarget, selectable, variant, type OrderPreview, type Uploaded,
   selectionSource, topicAnswer, topics, upload, type CatalogTopic, type Topic,
   type Draft, type Exchange, type Plan, type Question, type Selection, type SelectionSnapshot, type Tab, type Trial,
 } from "./api"
 import Preview from "./Preview"
+import OrderChange from "./OrderChange"
 import { Conversation, TopicButtons, type TopicActions } from "./Conversation"
 import type { ChatRun } from "./Result"
 
@@ -144,6 +145,9 @@ export default function NpcBot({ active, goTo }: Props) {
   const [selected, setSelected] = useState<Selection>()
   const selection = useRef<SelectionSnapshot>({ selection: undefined, revision: 0 })
   const [uploading, setUploading] = useState(false)
+  const [orderPreview, setOrderPreview] = useState<OrderPreview | null>(null)
+  const [orderError, setOrderError] = useState("")
+  const creating = useRef(false)
   const [loading, setLoading] = useState(false)
   const [planError, setPlanError] = useState("")
   const [retry, setRetry] = useState(0)
@@ -197,6 +201,9 @@ export default function NpcBot({ active, goTo }: Props) {
     setPending("")
     setStarting(false)
     setUploading(false)
+    creating.current = false
+    setOrderPreview(null)
+    setOrderError("")
     setDestination(null)
     setSourceError("")
     setHistory([])
@@ -272,20 +279,51 @@ export default function NpcBot({ active, goTo }: Props) {
     return () => clearTimeout(timer)
   }, [destination, active, goTo])
 
+  function selectOrder({ order_id, width, order, warnings = [] }: Uploaded, name: string) {
+    selectSource({ order_id, name, data: { width, order } })
+    setWarnings(warnings)
+  }
+
   async function chooseFile(file: File) {
     const sent = selection.current
     setUploading(true)
     setSourceError("")
     try {
-      const { order_id, warnings = [] } = await upload(file)
-      if (acceptReply(sent, selection.current)) {
-        selectSource({ order_id, name: file.name })
-        setWarnings(warnings)
-      }
+      const uploaded = await upload(file)
+      if (acceptReply(sent, selection.current)) selectOrder(uploaded, file.name)
     } catch (error) {
       if (acceptReply(sent, selection.current)) setSourceError((error as Error).message)
     } finally {
       if (acceptReply(sent, selection.current)) setUploading(false)
+    }
+  }
+
+  async function createOrder() {
+    if (!canRun || !orderPreview || creating.current) return
+    const sent = selection.current
+    creating.current = true
+    setUploading(true)
+    setOrderError("")
+    try {
+      const uploaded = await variant(orderPreview.change)
+      if (!acceptReply(sent, selection.current)) return
+      const suffix = ", đã đổi"
+      const name = order?.name || plan?.order_name || plan?.name || "Đơn không tên"
+      const settings = base ?? { mode: sourceMode,
+        limits: plan?.limits ?? { table_len: null, max_sets: null, max_plies: null } }
+      const one_way = history.findLast(p => p.one_way !== undefined)?.one_way
+      const ready = createDraft({ intent: "set", current: settings, base: settings, scenarios: [], notes: [], one_way })
+      selectOrder(uploaded, [...name.trim()].slice(0, 120 - suffix.length).join("") + suffix)
+      setHistory([{ user: "", bot: "Đã tạo đơn mới. Bấm Chạy thử để phần mềm tính.", one_way }])
+      setPreviewKey(ready.request_id)
+      changeDraft(ready)
+    } catch (error) {
+      if (acceptReply(sent, selection.current)) setOrderError((error as Error).message)
+    } finally {
+      if (acceptReply(sent, selection.current)) {
+        creating.current = false
+        setUploading(false)
+      }
     }
   }
 
@@ -305,8 +343,10 @@ export default function NpcBot({ active, goTo }: Props) {
     setAskError("")
     try {
       const reply = topicId ? await topicAnswer(topicId, source.plan_id) :
-        await ask(source, user, base, history, target?.id, question.runId && target ? true : undefined)
+        await ask(source, user, base, history, target?.id, question.runId && target ? true : undefined, order?.data)
       if (!acceptReply(sent, selection.current)) return
+      setOrderPreview(reply.intent === "order" ? reply : null)
+      setOrderError("")
       const turn = chatTurn(user, reply, draft, target?.number)
       setHistory([...history, turn.exchange])
       if (turn.destination) setDestination(turn.destination)
@@ -330,7 +370,7 @@ export default function NpcBot({ active, goTo }: Props) {
     setStarting(true)
     setRunError("")
     try {
-      const { run_id } = await run(source, trial)
+      const { run_id } = await run(source, trial, order?.name)
       if (!acceptReply(sent, selection.current)) return
       setDraft({ ...draft, sent: true })
       setRuns(previous => [{ id: run_id, minutes: trial.minutes, base: trial.base, goal: trial.goal, after: history.length }, ...previous])
@@ -381,7 +421,9 @@ export default function NpcBot({ active, goTo }: Props) {
     </div>
     <Conversation active={active} history={history} pending={pending} runs={runs} busy={busy}
       onDone={finishRun} onMoney={priceRun} goTo={goTo} onTopic={openTopic} canSend={canSend} onExample={send}>
-      {draft && <Preview key={previewKey} draft={draft} sourceMode={sourceMode} busy={!canRun} error={runError}
+      {orderPreview ? <OrderChange preview={orderPreview} busy={!canRun} error={orderError}
+        onDismiss={() => setOrderPreview(null)} onCreate={createOrder} /> :
+        draft && <Preview key={previewKey} draft={draft} sourceMode={sourceMode} busy={!canRun} error={runError}
         onChange={changeDraft} onRun={start} />}
     </Conversation>
     <div className="py-2 sm:py-3">

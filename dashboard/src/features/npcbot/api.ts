@@ -3,8 +3,13 @@ import { num } from "../../lib/format"
 export type Tab = "order" | "plans" | "marker"
 export type Mode = "one" | "set" | "free"
 type State = "queued" | "running" | "done" | "stopped" | "failed"
-export type Plan = { plan_id: string, order_name: string | null, name: string, state: State, mode: Mode }
-export type Selection = Plan | { order_id: string, name: string }
+export type Plan = { plan_id: string, order_name: string | null, name: string, state: State, mode: Mode, limits?: Settings["limits"] }
+type Order = { width: number, order: { size: string, quantity: number }[] }
+export type OrderPreview = {
+  intent: "order", before: Order, after: Order
+  change: { order_id: string, width: number | null, order: Order["order"] | null }
+}
+export type Selection = Plan | { order_id: string, name: string, data?: Order }
 export type SelectionSnapshot = { selection: Selection | undefined, revision: number }
 export type Source = { plan_id: string | null, order_id: string | null }
 export type Topic = { id: string, name: string }
@@ -51,7 +56,7 @@ export type Proposal = ({ intent: "goal", goal: Goal } | { intent: "set" | "comp
   scenarios: { id: string, label: string, settings: Settings, warning: string | null }[]
   notes: { target: string, field: Limit, text: string }[]
 }
-type Reply = { message: string } & (Proposal | Explanation | Choice | Waste | { intent: "navigate", tab: Tab } | { intent: "clarify" | "refuse" })
+type Reply = { message: string } & (Proposal | Explanation | Choice | Waste | OrderPreview | { intent: "navigate", tab: Tab } | { intent: "clarify" | "refuse" })
 export type Trial = {
   goal?: Goal
   request_id: string
@@ -257,7 +262,11 @@ export async function plans(signal: AbortSignal) {
   }
   return list
 }
-type Uploaded = { order_id: string, warnings?: string[] }
+export type Uploaded = Order & { order_id: string, warnings?: string[] }
+export function variant({ order_id, width, order }: OrderPreview["change"]) {
+  return post<Uploaded>("/api/final/orders/" + encodeURIComponent(order_id) + "/variant",
+    JSON.stringify({ width, order }), AbortSignal.timeout(60000))
+}
 export const planWarnings = async (id: string, signal: AbortSignal) =>
   (await request<Uploaded>("/api/final/plans/" + encodeURIComponent(id) + "/order", { signal })).warnings ?? []
 export const upload = (file: File) => post<Uploaded>("/api/final/orders", file, AbortSignal.timeout(60000))
@@ -306,19 +315,20 @@ export function chatTurn(user: string, reply: Reply, draft: Draft | null = null,
   }
 }
 
-export function ask(source: Source, text: string, draft: Settings | null, previous: Exchange[], run_id?: string, tied?: boolean) {
+export function ask(source: Source, text: string, draft: Settings | null, previous: Exchange[], run_id?: string, tied?: boolean, order?: Order) {
   return post<Reply>("/api/ai/ask", JSON.stringify({
-    ...source, text, draft, run_id, tied,
+    ...source, text, draft, run_id, tied, order,
     one_way: previous.findLast(p => p.one_way !== undefined)?.one_way || undefined,
-    previous: previous.filter(p => !p.refused).slice(-2).map(({ user, bot, choice, waste }) => ({
+    previous: previous.filter(p => p.user && !p.refused).slice(-2).map(({ user, bot, choice, waste }) => ({
       user, bot: waste ? "Đã chỉ ra sơ đồ thừa nhiều vải nhất." :
         choice ? "Đã so các phương án." : bot.replace(/(kế hoạch đang chọn) \([\d.,]+ m\)/, "$1").slice(0, 500),
     })),
   }), connectionError)
 }
 
-export function run(source: Source, trial: Trial) {
-  return post<{ run_id: string }>("/api/ai/run", JSON.stringify({ ...source, ...trial }),
+export function run(source: Source, trial: Trial, name?: string) {
+  const order_name = !source.plan_id && name ? [...name.trim()].slice(0, 120).join("") : undefined
+  return post<{ run_id: string }>("/api/ai/run", JSON.stringify({ ...source, ...trial, order_name }),
     "Máy chủ chưa trả lời. Bấm Chạy thử để thử lại, lượt cũ không bị chạy hai lần.")
 }
 

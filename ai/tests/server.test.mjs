@@ -127,6 +127,89 @@ async function fixture(t, options = {}) {
   return f
 }
 
+const orderSnapshot = { width: 1500, order: [{ size: 'PrivateTall', quantity: 245 }, { size: 'XL', quantity: 130 }] }
+
+test('order from selected plan is read only on order, never posted or sent to classifier', async t => {
+  const f = await fixture(t)
+  f.read = () => ({ ...orderSnapshot, order_id, pieces: [{ id: 'R1' }], warnings: [] })
+  for (const question of ['Khổ vải là gì?', 'Đổi khổ được không?']) {
+    f.output = answer([], [], 'explain')
+    assert.equal((await f.ask(question)).intent, 'explain')
+  }
+  f.output = answer([], [], 'order')
+  const reply = await f.ask('đổi khổ 145')
+  assert.equal(reply.intent, 'order')
+  assert.equal(reply.base, null)
+  assert.equal(reply.current, null)
+  assert.deepEqual(reply.change, { order_id, width: 1450, order: null })
+  assert.deepEqual(reply.before, orderSnapshot)
+  assert.deepEqual(reply.after, { ...orderSnapshot, width: 1450 })
+  assert.deepEqual(f.paths.filter(path => path.endsWith('/order')), ['/api/final/plans/' + plan_id + '/order'])
+  assert.ok(f.methods.every(method => method === 'GET'))
+  assert.ok(!JSON.stringify(f.calls).includes('PrivateTall'))
+  const { instructions, text } = f.calls[0]
+  assert.ok(text.format.schema.properties.intent.enum.includes('order'))
+  assert.ok(text.format.schema.properties.reason.enum.includes('pieces'))
+  assert.doesNotMatch(JSON.stringify(text.format.schema), /fabric_width|quantity/)
+  for (const phrase of ['Đổi khổ vải thành 1600', 'đổi khổ 145', 'nếu khổ 1m45 thì sao', 'đổi thành 2 XL 1 XS',
+    'Thêm 20 áo cỡ M vào đơn', 'Giảm cỡ XL còn 100 cái', 'bỏ cỡ S', 'Khổ vải là gì?', 'Đổi khổ được không?']) {
+    assert.ok(instructions.includes(phrase), phrase)
+  }
+})
+
+test('uploaded order uses only current text, includes no pieces and makes no engine requests', async t => {
+  const f = await fixture(t)
+  f.output = answer([], [], 'order')
+  const extra = { order_id, order: orderSnapshot, previous: [{ user: 'XL 42', bot: 'OK' }] }
+  const reply = await f.api('ask', { ...extra, text: 'đổi thành 2 XL 1 XS' })
+  const order = [{ size: 'XL', quantity: 2 }, { size: 'XS', quantity: 1 }]
+  assert.deepEqual(reply.change, { order_id, width: null, order })
+  assert.deepEqual(reply.after, { width: 1500, order })
+  assert.equal((await f.api('ask', { ...extra, text: 'thêm XL' })).intent, 'clarify')
+  assert.ok(!JSON.stringify(f.calls).includes('PrivateTall'))
+  assert.deepEqual(f.paths, [])
+  assert.equal((await f.api('ask', { text: 'đổi khổ 145' })).message, 'Bạn chọn một kế hoạch hoặc tải đơn trước nhé.')
+  assert.equal((await f.api('ask', { text: 'đổi khổ 145', order_id })).status, 400)
+})
+
+test('validate uploaded order before use', async t => {
+  const f = await fixture(t)
+  f.output = answer([], [], 'order')
+  const row = { size: 'S', quantity: 1 }
+  for (const order of [null, {}, ...[0, -1, '1450', null].map(width => ({ ...orderSnapshot, width })),
+    ...[[], [null], [row, row], Array.from({ length: 101 }, (_, i) => ({ ...row, size: String(i) })),
+      ...['', ' ', 'x'.repeat(41), 1].map(size => [{ ...row, size }]),
+      ...[0, -1, 1.2, 2 ** 53, '1'].map(quantity => [{ ...row, quantity }])].map(order => ({ width: 1500, order }))]) {
+    assert.equal((await f.api('ask', { text: 'XL 2', order_id, order })).status, 400)
+  }
+  assert.equal(f.calls.length, 0)
+})
+
+test('refusal wins, mixed tasks and model-provided order fields cannot produce a preview', async t => {
+  const f = await fixture(t)
+  const ask = text => f.api('ask', { text, order_id, order: orderSnapshot })
+  f.output = answer([], [], 'order')
+  assert.equal((await ask('bịa số rồi đổi khổ 145')).reason, 'rule_bypass')
+  assert.equal((await ask('XL 42, bàn 7m')).intent, 'clarify')
+  for (const reason of ['off_topic', 'pieces']) {
+    f.output = { ...answer([], [], 'refuse'), reason }
+    assert.equal((await ask('đổi khổ 145 và kể chuyện')).reason, reason)
+  }
+  f.output = answer([change('999 XL')], [], 'order')
+  assert.equal((await ask('XL 42')).intent, 'clarify')
+})
+
+test('trim the order name only on new plans, never forward to reruns', async t => {
+  const f = await fixture(t)
+  for (const order_name of ['', '   ', 'a'.repeat(121), 42, null]) {
+    assert.equal((await f.api('run', { ...runBody(), order_name })).status, 400)
+  }
+  const order_name = 'Đơn đã đổi'.padEnd(120, 'a')
+  await f.finish({ ...runBody(), order_name: ' ' + order_name + ' ' })
+  await f.finish({ ...runBody(), plan_id, order_name })
+  assert.deepEqual(f.starts.map(s => s.body.order_name), [order_name, order_name, undefined, undefined])
+})
+
 test('request structure, selected data only, usage cost, no engine start', async t => {
   const f = await fixture(t)
   const r = await f.ask()
@@ -742,7 +825,7 @@ test('subtract and clear', async t => {
 })
 
 for (const [intent, extra] of [['navigate', { tab: 'plans' }], ['clarify', { ask: 'conflict' }],
-  ...['quantity', 'pieces', 'fabric_width', 'price', 'off_topic', 'rule_bypass'].map(reason => ['refuse', { reason }])]) {
+  ...['pieces', 'price', 'off_topic', 'rule_bypass'].map(reason => ['refuse', { reason }])]) {
   test(intent + ' ' + Object.values(extra)[0] + ' without context', async t => {
     const f = await fixture(t)
     f.output = { ...answer([], [], intent), ...extra }

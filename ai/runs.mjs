@@ -7,7 +7,9 @@ import { differences, modeWarning, validSettings } from './understand.mjs'
 const UNCLEAR_DENOMINATOR = 200n // 1/200 = 0.5%
 export const validId = id => typeof id === 'string' && /^[a-f0-9]{16}$/i.test(id)
 
-function validRun({ request_id, plan_id, order_id, base, minutes = 1, scenarios, goal }) {
+function validRun({ request_id, plan_id, order_id, order_name, base, minutes = 1, scenarios, goal }) {
+  if (order_name !== undefined && (typeof order_name !== 'string' || !order_name.trim() ||
+      [...order_name.trim()].length > 120)) return false
   if (typeof request_id !== 'string' || !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(request_id) ||
       !(plan_id || order_id) || !Number.isInteger(minutes) || minutes < 1 || minutes > 5 ||
       !validSettings(base) || !Array.isArray(scenarios)) return false
@@ -192,11 +194,14 @@ export function createRuns(engine, pollMs, signal, { goalRunningMs, goalQueuedMs
     }
   }
 
-  async function startPlan(it, { plan_id, order_id, minutes = 1 }) {
+  async function startPlan(it, { plan_id, order_id, order_name, minutes = 1 }) {
     it.state = 'queued'
     const path = plan_id ? `/plans/${plan_id}/rerun` : '/plans'
     const body = { ...it.settings, max_minutes: minutes }
-    if (!plan_id) body.order_id = order_id
+    if (!plan_id) {
+      body.order_id = order_id
+      if (order_name) body.order_name = order_name.trim()
+    }
     try {
       const result = await engine(path, body)
       if (!validId(result?.plan_id)) throw new Error()

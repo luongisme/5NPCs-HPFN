@@ -56,9 +56,9 @@ export function Answer({ exchange, busy, onTopic, goTo, latest = true }: Actions
 
 function Turn({ user, children }: { user: string, children: ReactNode }) {
   return <div data-turn="" className="grid min-w-0 gap-3">
-    <div className="max-w-[80%] justify-self-end rounded-lg bg-(--primary-soft) px-4 py-2.5 whitespace-pre-wrap">
+    {user && <div className="max-w-[80%] justify-self-end rounded-lg bg-(--primary-soft) px-4 py-2.5 whitespace-pre-wrap">
       <span className="sr-only">Bạn</span>{user}
-    </div>
+    </div>}
     {children}
   </div>
 }

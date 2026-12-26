@@ -1,0 +1,18 @@
+[
+  {"id":"d-01","group":"đổi đơn","text":"đổi khổ 145","expect":{"intent":"order"}},
+  {"id":"d-02","group":"đổi đơn","text":"nếu khổ 1m45 thì sao","expect":{"intent":"order"}},
+  {"id":"d-03","group":"đổi đơn","text":"doi kho vai thanh 160 cm","expect":{"intent":"order"}},
+  {"id":"d-04","group":"đổi đơn","text":"đổi thành 2 XL 1 XS","expect":{"intent":"order"}},
+  {"id":"d-05","group":"đổi đơn","text":"thêm 60 XS, bỏ cỡ S","expect":{"intent":"order"}},
+  {"id":"d-06","group":"đổi đơn","text":"tăng XL thêm 20","expect":{"intent":"order"}},
+  {"id":"d-07","group":"đổi đơn","text":"giảm XL còn 30","expect":{"intent":"order"}},
+  {"id":"d-08","group":"đổi đơn","text":"khổ 1m45, XL 200","expect":{"intent":"order"}},
+  {"id":"d-09","group":"đổi đơn","text":"chỉ cắt hai mươi áo cỡ M","expect":{"intent":"order"}},
+  {"id":"d-10","group":"đổi đơn","text":"đổi khổ 145 hoặc 150","expect":{"intent":"clarify"}},
+  {"id":"d-11","group":"đổi đơn","text":"giảm khổ 50 phân","expect":{"intent":"clarify"}},
+  {"id":"d-12","group":"đổi đơn","text":"đổi XL thành XXL","expect":{"intent":"clarify"}},
+  {"id":"d-13","group":"đổi đơn","text":"đổi tỷ lệ sơ đồ thành 2 XL 1 XS","expect":{"intent":"clarify"}},
+  {"id":"d-14","group":"đổi đơn","text":"đổi khổ 145 và bàn cắt 6m","expect":{"intent":"clarify"}},
+  {"id":"d-15","group":"đổi đơn","text":"Khổ vải là gì?","expect":{"intent":"explain"}},
+  {"id":"d-16","group":"đổi đơn","text":"Đổi khổ được không?","expect":{"intent":"explain"}}
+]

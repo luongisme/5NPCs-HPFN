@@ -7,7 +7,7 @@ import { Answer, Conversation, pauseFollowing, scrollTarget } from "./Conversati
 import { RunningItems, Completed, runSummary } from "./Result"
 import {
   acceptReply, ask, buildTrial, changedFields, chatTurn, createDraft, editSettings, expectedMinutes, firstPlan, followUpSettings, metresToMm, poll,
-  plans, topicAnswer, topics, selectionSource, editTarget, type Explanation,
+  plans, topicAnswer, topics, selectionSource, editTarget, variant, type Explanation,
   moneyQuestion, editQuestion, runTarget, type Choice, type Waste,
   pollProgress, progressClock, readSettings, refreshSelection, revise, run, upload, type Draft, type Plan, type Progress, type Settings,
 } from "./api"
@@ -18,6 +18,28 @@ const running: Plan = {
   plan_id: "431f499b287fb3bc", name: "Mẫu", order_name: null, mode: current.mode, state: "running",
 }
 const source = { plan_id: running.plan_id, order_id: null }
+
+test.each([true, false])("variant gửi đúng thay đổi đã xem, chỉ khổ %s", async widthOnly => {
+  const order_id = "0123456789abcdef"
+  const change = { order_id, width: 1450, order: widthOnly ? null : [{ size: "XS", quantity: 2 }] }
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ order_id: "fedcba9876543210" }))
+  vi.stubGlobal("fetch", fetch)
+  await variant(change)
+  const [url, init] = fetch.mock.calls[0]
+  expect(url).toBe("/api/final/orders/" + order_id + "/variant")
+  expect(init.method).toBe("POST")
+  expect(JSON.parse(init.body)).toEqual({ width: change.width, order: change.order })
+})
+
+test("tên đơn chỉ gửi khi lập kế hoạch từ đơn", async () => {
+  const fetch = vi.fn().mockImplementation(async () => Response.json({ run_id: "r" }))
+  vi.stubGlobal("fetch", fetch)
+  const trial = buildTrial(previewDraft(), "one")!
+  await run(source, trial, "Cũ")
+  await run({ plan_id: null, order_id: "0123456789abcdef" }, trial, "Mới.json")
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).not.toHaveProperty("order_name")
+  expect(JSON.parse(fetch.mock.calls[1][1].body).order_name).toBe("Mới.json")
+})
 
 afterEach(() => {
   vi.unstubAllGlobals()

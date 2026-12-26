@@ -5,6 +5,7 @@ import { pricedModel, provider } from './openai.mjs'
 import { understand, understanding, validSettings } from './understand.mjs'
 import { choose } from './choose.mjs'
 import { waste } from './waste.mjs'
+import { readOrderChange, validOrder } from './order.mjs'
 import { createRuns, validId } from './runs.mjs'
 import { explain, loadKnowledge } from './knowledge.mjs'
 
@@ -85,6 +86,7 @@ async function ask(body, ai, engine, index, runs) {
   const { text, previous = [], draft, plan_id, order_id, tied = false, one_way = false } = body
   const short = value => typeof value === 'string' && [...value].length <= 500
   if (typeof tied !== 'boolean' || typeof one_way !== 'boolean') fail(400)
+  if (body.order !== undefined && !validOrder(body.order)) fail(400)
   if (Object.hasOwn(body, 'run_id') && (typeof body.run_id !== 'string' ||
       !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(body.run_id))) fail(400)
   if (!short(text) || !text.trim() || !Array.isArray(previous) || previous.length > 2 ||
@@ -117,7 +119,21 @@ async function ask(body, ai, engine, index, runs) {
       if (error.engineStatus !== 404) throw error
     }
   }
-  if (result.intent === 'waste') {
+  if (result.intent === 'order') {
+    if (!plan_id && order_id && !body.order) fail(400)
+    const source = plan_id ? await loadPlan('/order') : order_id && body.order
+    if (!source) {
+      result = { ...result, intent: 'clarify', message: 'Bạn chọn một kế hoạch hoặc tải đơn trước nhé.' }
+    } else {
+      const id = plan_id ? source.order_id : order_id
+      if (!validId(id) || !validOrder(source)) fail(502, 'engine_down')
+      const preview = readOrderChange(text, {
+        width: source.width, order: source.order.map(({ size, quantity }) => ({ size, quantity })),
+      })
+      result = preview.question ? { ...result, intent: 'clarify', message: preview.question }
+        : { ...result, ...preview, change: { order_id: id, ...preview.change } }
+    }
+  } else if (result.intent === 'waste') {
     result = await waste(result, plan_id, loadPlan)
   } else if (result.intent === 'choose') {
     const run = runs.get(body.run_id)

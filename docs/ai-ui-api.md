@@ -69,6 +69,7 @@ Gửi JSON với `Content-Type: application/json`, tối đa 64 KB. `Settings` l
 - `text` từ 1 đến 500 ký tự. Gửi `plan_id` hoặc `order_id`, không cần cả hai.
 - `draft` là `Settings` đang xem trước, hoặc `null`. `previous` là tối đa 2 lượt gần nhất, dạng `{user, bot}`.
 - Có thể thêm `run_id` (UUID), `tied`, `one_way`. Component đã tự gửi.
+- Đơn chưa có kế hoạch thì gửi thêm `order`: `{"width":1500,"order":[{"size":"S","quantity":245}]}`, lấy từ câu trả lời của `POST /orders` hoặc `/variant`. Thiếu trường này thì câu đổi khổ, đổi cỡ nhận lỗi 400.
 
 Mọi câu trả lời có `intent` và `message`. Các trường khác tùy `intent`:
 
@@ -78,8 +79,11 @@ Mọi câu trả lời có `intent` và `message`. Các trường khác tùy `in
 | `choose` | Bảng phương án: `rows`, `best`, `price`, `warning` |
 | `waste` | Bảng vải thừa theo sơ đồ: `option`, `marker_id`, `rows` |
 | `explain` | `topics`, `related`, `facts`, `tab` |
+| `order` | Đổi khổ vải, số lượng, cỡ: `before`, `after`, `change`. Chưa tạo đơn |
 | `navigate` | `tab` cần mở |
 | `clarify`, `refuse` | Chỉ có `message`, thêm `reason` khi từ chối |
+
+Với `order`, `change` có dạng `{order_id, width, order}`, phần không đổi là `null`. Khi người dùng bấm “Tạo đơn mới”, giao diện gửi `width` và `order` tới `POST /api/final/orders/{order_id}/variant`. Danh sách `order` luôn đủ mọi cỡ, kể cả cỡ giữ nguyên.
 
 ### POST /api/ai/run
 
@@ -92,6 +96,7 @@ Chỉ gọi khi người dùng bấm “Chạy thử”.
 ```
 
 - `request_id` là UUID do trình duyệt tạo. Gửi lại cùng mã thì không chạy hai lần.
+- `order_name` (1 đến 120 ký tự, có thể bỏ) là tên hiện trong lịch sử khi chạy từ `order_id`.
 - `minutes` từ 1 đến 5. Tối đa 3 `scenarios`, có `goal` thì từ 1 đến 4.
 - Mỗi lượt là một kế hoạch thật trong lịch sử, dùng chung hàng đợi với `POST /plans`.
 
@@ -114,4 +119,5 @@ Luôn có dạng `{"error":"câu tiếng Việt","code":"mã"}`.
 
 - Đơn từ `POST /orders/{order_id}/variant` dùng được với bot như mọi đơn khác, sau khi đã có kế hoạch.
 - Component tự hiện `warnings` khi tải đơn và khi chọn kế hoạch, ví dụ cỡ ước tính chưa có rập thật.
-- Bot chưa đổi được khổ vải hay số lượng, người dùng đổi ở trang đơn hàng. Câu “đổi khổ 145” bị từ chối. Câu “đổi thành 2 XL 1 XS” có khi chỉ nhận lời giải thích về cỡ.
+- Bot hiểu câu đổi khổ vải, số lượng và cỡ, như “đổi khổ 145” hay “đổi thành 2 XL 1 XS”. Thẻ xem trước là `OrderChange.tsx`. Bấm “Tạo đơn mới” thì bot chuyển sang đơn mới, đơn gốc giữ nguyên.
+- Bot không đổi được hình rập. Muốn đổi thì tải file mới.
