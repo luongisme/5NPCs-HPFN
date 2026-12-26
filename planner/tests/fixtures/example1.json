@@ -1,0 +1,1 @@
+{"markers":[{"marker_id":1,"spreads":[30]}],"placements":[{"marker_id":1,"set_id":1,"size":"S","piece_id":"R1","vertices":[[0,0],[60,0],[60,80],[0,80]]},{"marker_id":1,"set_id":2,"size":"S","piece_id":"R1","vertices":[[120,80],[60,80],[60,0],[120,0]]},{"marker_id":1,"set_id":3,"size":"M","piece_id":"R1","vertices":[[120,0],[184,0],[184,84],[120,84]]}]}
