@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react"
-import { Layers, LayoutGrid, Moon, ReceiptText, Sun } from "lucide-react"
+import { Bot, Layers, LayoutGrid, Moon, ReceiptText, Sun } from "lucide-react"
 import Order from "./features/order/Order"
 import Plans from "./features/plans/Plans"
 import Marker from "./features/marker/Marker"
+import NpcBot from "./features/npcbot/NpcBot"
 
 const tabs = [
   { name: "Đơn hàng", short: "Đơn hàng", Icon: ReceiptText, Screen: Order },
   { name: "Phương án cắt", short: "Phương án", Icon: Layers, Screen: Plans },
   { name: "Sơ đồ giác", short: "Sơ đồ", Icon: LayoutGrid, Screen: Marker },
+  { name: "NPC-Bot", short: "NPC-Bot", Icon: Bot, Screen: null },
 ]
 
 export default function App() {
@@ -41,9 +43,11 @@ export default function App() {
       </div>
     </header>
     <main className="wrap">
-      <h1>{tabs[tab].name}</h1>
+      <h1 className={tabs[tab].Screen ? undefined : "sr-only"}>{tabs[tab].name}</h1>
       {/* Giữ mọi màn hình trong cây để không mất dữ liệu đang nhập khi đổi tab. */}
-      {tabs.map(({ name, Screen }, i) => <div key={name} hidden={tab !== i}><Screen /></div>)}
+      {tabs.map(({ name, Screen }, i) => <div key={name} hidden={tab !== i}>
+        {Screen ? <Screen /> : <NpcBot active={tab === i} goTo={target => setTab({ order: 0, plans: 1, marker: 2 }[target])} />}
+      </div>)}
     </main>
   </>
 }

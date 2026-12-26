@@ -1,0 +1,410 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import { ChevronDown, CircleHelp, Send, Upload, X } from "lucide-react"
+import {
+  acceptReply, ask, chatTurn, editQuestion, followUpSettings, health, moneyQuestion, plans, planWarnings, poll, refreshSelection,
+  run, runTarget, selectable,
+  selectionSource, topicAnswer, topics, upload, type CatalogTopic, type Topic,
+  type Draft, type Exchange, type Plan, type Question, type Selection, type SelectionSnapshot, type Tab, type Trial,
+} from "./api"
+import Preview from "./Preview"
+import { Conversation, TopicButtons, type TopicActions } from "./Conversation"
+import type { ChatRun } from "./Result"
+
+const states = { queued: "Đang chờ", running: "Đang chạy", done: "Đã xong", failed: "Thất bại", stopped: "Đã dừng" }
+export const reasons = {
+  no_key: "Chưa cấu hình khóa API.", budget: "Đã hết hạn mức.", model: "Model AI này chưa có giá nên chưa bật.",
+}
+const planLabel = (plan: Plan) => [plan.order_name || "Đơn không tên", plan.name, states[plan.state]].join(" · ")
+type Props = { active: boolean, goTo: (tab: Tab) => void }
+
+export function planActions(busy: boolean, plan: Plan | undefined, error: string, chatReady: boolean) {
+  const canRun = !busy && !(plan && error)
+  return { canRun, canSend: canRun && chatReady }
+}
+
+export function PlanError({ error, busy, retry }: { error: string, busy: boolean, retry: () => void }) {
+  return <div className="flex flex-wrap items-center gap-2">
+    <p role="alert" className="wrap-anywhere">{error}</p>
+    <button className="npc-chip px-2! py-1!" disabled={busy} onClick={retry}>Thử lại</button>
+  </div>
+}
+
+// Ví dụ cỡ chưa có rập thật, engine phải ước tính. Người dùng cần thấy trước khi cắt.
+export function OrderWarnings({ list }: { list: string[] }) {
+  if (!list.length) return null
+  return <ul role="status" aria-label="Cảnh báo của đơn"
+    className="npc-scroll mt-2 max-h-20 overflow-y-auto rounded-md bg-(--accent-soft) px-2 py-1 text-xs text-(--accent)">
+    {list.map(text => <li key={text}>{text}</li>)}
+  </ul>
+}
+
+export function AiNotice({ list, busy, onTopic }: TopicActions & { list: CatalogTopic[] }) {
+  const privacy = list.find(item => item.id === "privacy")
+  return <p className="mt-1.5 text-xs leading-relaxed wrap-anywhere text-(--fg-muted)">
+    NPC-Bot dùng AI của OpenAI để hiểu câu hỏi, có thể hiểu sai. Mọi con số do phần mềm tính.{" "}
+    {privacy && <button type="button" disabled={busy} onClick={() => onTopic(privacy)}
+      className="min-h-6! max-w-full border-0! bg-transparent! p-0! text-xs! font-normal! text-(--primary)! underline underline-offset-2">
+      Dữ liệu gửi cho AI
+    </button>}
+  </p>
+}
+
+export function TopicMenu({ list, reason, busy, onTopic, children }: TopicActions & {
+  list: CatalogTopic[], reason: string | null, children?: ReactNode
+}) {
+  const menu = useRef<HTMLDialogElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  function choose(topic: Topic) {
+    menu.current?.close()
+    onTopic(topic)
+  }
+  return <>
+    <div className="flex items-center gap-2">
+      {children}
+      <button ref={trigger} className="shrink-0 max-sm:w-11 max-sm:px-0!" aria-label="Hỏi đáp"
+        aria-haspopup="dialog" disabled={!list.length} aria-disabled={busy || undefined}
+        onClick={() => { if (!busy) menu.current?.showModal() }}>
+        <CircleHelp aria-hidden="true" /><span className="hidden sm:inline">Hỏi đáp</span>
+      </button>
+    </div>
+    {list.length > 0 && <dialog ref={menu} aria-labelledby="npc-topics" onClose={() => trigger.current?.focus()}
+      onClick={e => { if (e.target === e.currentTarget) e.currentTarget.close() }}
+      className="m-auto w-[min(42rem,92vw)] overflow-hidden rounded-lg border border-(--border) bg-(--surface) text-(--fg) backdrop:bg-black/40">
+      <div className="npc-scroll max-h-[85dvh] overflow-y-auto px-4 pb-4 sm:px-6">
+        <div className="sticky top-0 flex items-center justify-between gap-3 border-b border-(--border) bg-(--surface) py-2">
+          <h2 id="npc-topics">Hỏi về phần mềm</h2>
+          <button aria-label="Đóng" className="w-11 px-0!" onClick={() => menu.current?.close()}>
+            <X aria-hidden="true" />
+          </button>
+        </div>
+        {Object.entries(Object.groupBy(list, t => t.group)).map(([group, items]) =>
+          <div key={group} className="mt-4">
+            <h3 className="font-semibold text-(--primary)">{group}</h3>
+            <TopicButtons items={items!} busy={busy} onTopic={choose} />
+          </div>)}
+      </div>
+    </dialog>}
+    {reason && <p role="alert">NPC-Bot chưa sẵn sàng. {reason}
+      {list.length > 0 && " Phần hỏi đáp có sẵn vẫn dùng được."}</p>}
+  </>
+}
+
+// Bàn phím ảo có thể thu hẹp vùng nhìn mà không đổi chiều cao dvh.
+function useChatViewport(active: boolean) {
+  useLayoutEffect(() => {
+    const viewport = window.visualViewport
+    const root = document.getElementById("root")
+    if (!active || !viewport || !root) return
+    const update = () => {
+      root.style.setProperty("--visible-height", viewport.height + "px")
+      root.style.setProperty("--visible-top", viewport.offsetTop + "px")
+    }
+    update()
+    viewport.addEventListener("resize", update)
+    viewport.addEventListener("scroll", update)
+    return () => {
+      viewport.removeEventListener("resize", update)
+      viewport.removeEventListener("scroll", update)
+      root.style.removeProperty("--visible-height")
+      root.style.removeProperty("--visible-top")
+    }
+  }, [active])
+}
+
+function useHealth(active: boolean) {
+  const [reason, setReason] = useState<string | null>(null)
+  useEffect(() => {
+    if (!active) return
+    setReason(null)
+    return poll(15000, health, value => {
+      setReason(value.ready ? "" : value.reason ? reasons[value.reason] : "Máy chủ chưa sẵn sàng.")
+      return false
+    }, error => setReason(error.message))
+  }, [active])
+  return reason
+}
+
+// Mỗi lượt chạy thử sinh một kế hoạch mới. Nhớ kế hoạch người dùng đã chọn để lần sau không mở nhầm.
+const planKey = "hpfn-npc-plan"
+
+// Trình duyệt có thể chặn bộ nhớ. Khi đó vẫn chọn kế hoạch được, chỉ không nhớ.
+function rememberedPlan() {
+  try { return localStorage.getItem(planKey) } catch { return null }
+}
+
+function rememberPlan(id: string) {
+  try { localStorage.setItem(planKey, id) } catch { /* Không nhớ được thì bỏ qua. */ }
+}
+
+export default function NpcBot({ active, goTo }: Props) {
+  useChatViewport(active)
+  const reason = useHealth(active)
+  const [catalog, setCatalog] = useState<CatalogTopic[]>([])
+  const [options, setOptions] = useState<Plan[]>([])
+  const [selected, setSelected] = useState<Selection>()
+  const selection = useRef<SelectionSnapshot>({ selection: undefined, revision: 0 })
+  const [uploading, setUploading] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [planError, setPlanError] = useState("")
+  const [retry, setRetry] = useState(0)
+  const [sourceError, setSourceError] = useState("")
+  const [history, setHistory] = useState<Exchange[]>([])
+  const [question, setQuestion] = useState<Question>({ text: "" })
+  const { text } = question
+  const [pending, setPending] = useState("")
+  const asking = !!pending
+  const [askError, setAskError] = useState("")
+  const [destination, setDestination] = useState<Tab | null>(null)
+  const [draft, setDraft] = useState<Draft | null>(null)
+  const [previewKey, setPreviewKey] = useState("")
+  const [starting, setStarting] = useState(false)
+  const [runError, setRunError] = useState("")
+  const [runs, setRuns] = useState<ChatRun[]>([])
+  const [warnings, setWarnings] = useState<string[]>([])
+  const input = useRef<HTMLTextAreaElement>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
+
+  const plan = selected && "plan_id" in selected ? selected : undefined
+  const order = selected && !("plan_id" in selected) ? selected : undefined
+  const source = selectionSource(selected)
+  const sourceMode = plan?.mode ?? "set"
+  const base = followUpSettings(draft, sourceMode)
+  const busy = asking || starting || loading || uploading || !!destination
+  const { canRun, canSend } = planActions(busy, plan, planError, reason === "" && (!draft || !!base))
+
+  const finishRun = useCallback((id: string) => {
+    setRuns(list => list.map(r => r.id === id ? { ...r, done: true } : r))
+  }, [])
+
+  function priceRun(id: string) {
+    setQuestion(moneyQuestion(id))
+    input.current?.focus({ preventScroll: true })
+  }
+
+  function changeDraft(value: Draft | null) {
+    setDraft(value)
+    setRunError("")
+  }
+
+  function selectSource(next: Selection | undefined, refresh = false) {
+    const snapshot = { selection: next, revision: selection.current.revision }
+    const keep = refresh && acceptReply(selection.current, snapshot)
+    if (!keep) snapshot.revision++
+    selection.current = snapshot
+    setSelected(next)
+    if (keep) return
+    setWarnings([])
+    setPending("")
+    setStarting(false)
+    setUploading(false)
+    setDestination(null)
+    setSourceError("")
+    setHistory([])
+    setAskError("")
+    changeDraft(null)
+    setRuns([])
+    setQuestion(q => ({ text: q.text }))
+  }
+
+  useEffect(() => {
+    if (!active) return
+    return poll(15000, topics, list => {
+      setCatalog(list)
+      return true
+    }, error => {
+      setCatalog([])
+      return error.status === 404
+    })
+  }, [active])
+
+  useEffect(() => {
+    if (!active) return
+    const controller = new AbortController()
+    const { signal } = controller
+    setLoading(true)
+    setSourceError("")
+    plans(AbortSignal.any([signal, AbortSignal.timeout(10000)])).then(list => {
+      if (signal.aborted) return
+      const next = refreshSelection(selection.current.selection ?? list.find(p => p.plan_id === rememberedPlan()), list)
+      setOptions(list)
+      selectSource(next, true)
+      setPlanError("")
+    }).catch(error => {
+      if (!signal.aborted) setPlanError(error.message)
+    }).finally(() => {
+      if (!signal.aborted) setLoading(false)
+    })
+    return () => controller.abort()
+  }, [active, retry])
+
+  useEffect(() => {
+    if (!active || !plan?.plan_id) return
+    const controller = new AbortController()
+    const { signal } = controller
+    planWarnings(plan.plan_id, AbortSignal.any([signal, AbortSignal.timeout(15000)]))
+      .catch(() => ["Chưa đọc được cảnh báo của đơn này."])
+      .then(list => { if (!signal.aborted) setWarnings(list) })
+    return () => controller.abort()
+  }, [active, plan?.plan_id])
+
+  useLayoutEffect(() => {
+    const field = input.current
+    if (!field || !active) return
+    const resize = () => {
+      field.style.height = "auto"
+      field.style.height = field.scrollHeight + "px"
+    }
+    resize()
+    window.addEventListener("resize", resize)
+    return () => window.removeEventListener("resize", resize)
+  }, [text, active])
+
+  useEffect(() => {
+    if (!destination) return
+    if (!active) {
+      setDestination(null)
+      return
+    }
+    const timer = setTimeout(() => {
+      setDestination(null)
+      goTo(destination)
+    }, 1200)
+    return () => clearTimeout(timer)
+  }, [destination, active, goTo])
+
+  async function chooseFile(file: File) {
+    const sent = selection.current
+    setUploading(true)
+    setSourceError("")
+    try {
+      const { order_id, warnings = [] } = await upload(file)
+      if (acceptReply(sent, selection.current)) {
+        selectSource({ order_id, name: file.name })
+        setWarnings(warnings)
+      }
+    } catch (error) {
+      if (acceptReply(sent, selection.current)) setSourceError((error as Error).message)
+    } finally {
+      if (acceptReply(sent, selection.current)) setUploading(false)
+    }
+  }
+
+  function openTopic(topic: Topic) {
+    void send(topic.name, topic.id)
+  }
+
+  async function send(user: string, topicId?: string) {
+    if (busy || (!topicId && (!canSend || !user.trim()))) return
+    const sent = selection.current
+    const target = runTarget(runs, question)
+    if (!topicId) {
+      input.current?.focus({ preventScroll: true })
+      setQuestion({ text: "" })
+    }
+    setPending(user)
+    setAskError("")
+    try {
+      const reply = topicId ? await topicAnswer(topicId, source.plan_id) :
+        await ask(source, user, base, history, target?.id, question.runId && target ? true : undefined)
+      if (!acceptReply(sent, selection.current)) return
+      const turn = chatTurn(user, reply, draft, target?.number)
+      setHistory([...history, turn.exchange])
+      if (turn.destination) setDestination(turn.destination)
+      if (turn.proposal && turn.draft) {
+        setPreviewKey(turn.draft.request_id)
+        changeDraft(turn.draft)
+      } else if (turn.draft !== draft) setDraft(turn.draft)
+    } catch (error) {
+      if (acceptReply(sent, selection.current)) {
+        if (!topicId) setQuestion(editQuestion(question, user))
+        setAskError((error as Error).message)
+      }
+    } finally {
+      if (acceptReply(sent, selection.current)) setPending("")
+    }
+  }
+
+  async function start(trial: Trial) {
+    if (!canRun || !draft || draft.sent) return
+    const sent = selection.current
+    setStarting(true)
+    setRunError("")
+    try {
+      const { run_id } = await run(source, trial)
+      if (!acceptReply(sent, selection.current)) return
+      setDraft({ ...draft, sent: true })
+      setRuns(previous => [{ id: run_id, minutes: trial.minutes, base: trial.base, goal: trial.goal, after: history.length }, ...previous])
+    } catch (error) {
+      if (acceptReply(sent, selection.current)) setRunError((error as Error).message)
+    } finally {
+      if (acceptReply(sent, selection.current)) setStarting(false)
+    }
+  }
+
+  const placeholder = order ? order.name : loading ? "Đang tải…" : "Chưa có kế hoạch nào đã xong"
+  const selectedLabel = plan ? planLabel(plan) : placeholder
+  return <div className="npc-chat mx-auto grid w-full max-w-[820px] grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto] content-end"
+    data-active={active || undefined}>
+    <div className="border-b border-(--border) py-2 sm:py-3">
+      <TopicMenu list={catalog} reason={reason} busy={busy} onTopic={openTopic}>
+        <label className="relative flex-1 rounded-md border border-(--border-strong) bg-(--surface) focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-(--ring)">
+          <select aria-label="Kế hoạch đã có" title={selectedLabel} className="absolute inset-0 mt-0! h-full! cursor-pointer opacity-0"
+            value={plan?.plan_id ?? ""} disabled={busy || !!planError || !options.length}
+            onChange={e => {
+              rememberPlan(e.target.value)
+              selectSource(options.find(p => p.plan_id === e.target.value))
+            }}>
+            {!plan && <option value="" disabled>{placeholder}</option>}
+            {options.map(p => <option key={p.plan_id} value={p.plan_id} disabled={!selectable(p)}>
+              {planLabel(p)}
+            </option>)}
+          </select>
+          <span aria-hidden="true" className="pointer-events-none flex min-h-[42px] items-center justify-between gap-1 px-2 py-1 text-sm font-normal">
+            <span className="min-w-0 truncate">{selectedLabel}</span><ChevronDown />
+          </span>
+        </label>
+        <button aria-label="Tải đơn" className="shrink-0 max-sm:w-11 max-sm:px-0!" disabled={busy}
+          onClick={() => fileInput.current?.click()}>
+          <Upload aria-hidden="true" /><span className="hidden sm:inline">Tải đơn</span>
+        </button>
+        <input hidden ref={fileInput} type="file" accept=".json,application/json" disabled={busy}
+          onChange={e => {
+            const file = e.target.files?.[0]
+            e.target.value = ""
+            if (file) void chooseFile(file)
+          }} />
+      </TopicMenu>
+      {reason === null && <p className="hint">Đang kiểm tra kết nối…</p>}
+      {sourceError && <p role="alert">{sourceError}</p>}
+      {planError && <PlanError error={planError} busy={busy} retry={() => setRetry(n => n + 1)} />}
+      <OrderWarnings list={warnings} />
+    </div>
+    <Conversation active={active} history={history} pending={pending} runs={runs} busy={busy}
+      onDone={finishRun} onMoney={priceRun} goTo={goTo} onTopic={openTopic} canSend={canSend} onExample={send}>
+      {draft && <Preview key={previewKey} draft={draft} sourceMode={sourceMode} busy={!canRun} error={runError}
+        onChange={changeDraft} onRun={start} />}
+    </Conversation>
+    <div className="py-2 sm:py-3">
+      {askError && <p role="alert" className="mb-2">{askError}</p>}
+      {draft && !base && <p role="alert" className="mb-2">Kiểm tra lại thiết lập chung trước khi gửi.</p>}
+      <div className="flex items-end gap-1 rounded-lg border border-(--border-strong) bg-(--surface) p-1 focus-within:border-(--ring) focus-within:ring-1 focus-within:ring-(--ring)">
+        <label className="flex-1">
+          <span className="sr-only">Yêu cầu của bạn</span>
+          <textarea className="block max-h-[calc(5lh+1.25rem)] min-h-11 w-full resize-none overflow-y-auto px-2 py-2.5 text-base leading-6 font-normal outline-none! placeholder:text-(--fg-muted)"
+            ref={input} value={text} rows={1} maxLength={500} placeholder="Ví dụ, bàn cắt dài 5 mét"
+            disabled={reason !== ""} readOnly={asking} onChange={e => setQuestion(editQuestion(question, e.target.value))}
+            onKeyDown={e => {
+              if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing || e.keyCode === 229) return
+              e.preventDefault()
+              void send(text)
+            }} />
+        </label>
+        <button className="primary w-11 shrink-0 px-0!" aria-label="Gửi"
+          disabled={!canSend || !text.trim()} onClick={() => send(text)}>
+          <Send aria-hidden="true" />
+        </button>
+      </div>
+      <AiNotice list={catalog} busy={busy} onTopic={openTopic} />
+    </div>
+  </div>
+}

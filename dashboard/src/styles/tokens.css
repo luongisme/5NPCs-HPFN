@@ -188,3 +188,34 @@ tbody tr:hover { background: var(--bg) }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important }
 }
+
+/* Only the visible chat consumes the space left by the header and mobile navigation. */
+#root:has(.npc-chat[data-active]) {
+  --chat-height: min(100dvh, var(--visible-height, 100dvh));
+  & main { padding-block: 0 calc(var(--tab-bar-height, 0px) + env(safe-area-inset-bottom)) }
+  & main > div:not([hidden]) { height: 100% }
+  & .npc-chat { height: max(360px, 100dvh) }
+  @media (min-height: 480px) {
+    position: fixed;
+    inset-inline: 0;
+    top: var(--visible-top, 0px);
+    height: var(--chat-height);
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+    & main { min-height: 0 }
+    & .npc-chat { height: 100% }
+    & nav { bottom: max(0px, 100% - var(--chat-height) - var(--visible-top, 0px)) }
+  }
+}
+.npc-chat .npc-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+  scrollbar-gutter: stable;
+}
+.npc-chat :is(td, tbody th) { font-family: inherit }
+.npc-chat .npc-chip { min-height: 32px }
+.npc-chat button:disabled { opacity: 1; color: var(--fg-muted); background: var(--surface-muted) }
+@media (any-pointer: coarse) {
+  .npc-chat :is(button, select, summary, input:not([type=checkbox])) { min-height: 44px; min-width: 44px }
+}
