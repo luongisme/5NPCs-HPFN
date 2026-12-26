@@ -67,3 +67,20 @@ export function toPlt(marker: Marker, pieces: ServerPiece[]): string {
   }
   return out + "PU0,0;SP0;";
 }
+
+/** The contest's result file, built here only for single markers; plans use the server's checked export. */
+export function toContest(detail: OptionDetail, pieces: ServerPiece[]): string {
+  const index = pieceIndex(pieces);
+  return JSON.stringify({
+    markers: detail.markers.map((m) => ({ marker_id: m.marker_id, spreads: m.spreads })),
+    placements: detail.markers.flatMap((m) =>
+      m.placements.map((p) => ({
+        marker_id: m.marker_id,
+        set_id: p.set_id,
+        size: p.size,
+        piece_id: p.piece_id,
+        vertices: placedPoints(index, p).map(([x, y]) => [Number(x.toFixed(6)), Number(y.toFixed(6))]),
+      })),
+    ),
+  });
+}

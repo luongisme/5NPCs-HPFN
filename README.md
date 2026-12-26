@@ -31,12 +31,18 @@ Mở http://localhost:5173. `.\check.ps1` chạy test, kiểm kiểu và dựng 
 
 ## Bản mẫu giao diện
 
-Mở `docs/prototype-2026-12-26/index.html` bằng trình duyệt: bản bấm được của 4 trang (Xếp sơ đồ, Lịch sử, Kết quả đo, Đơn hàng & tiền vải). Sơ đồ đơn 228 là kết quả thật, các số còn lại là minh họa. Mã React của các trang này chưa viết.
+Mở `docs/prototype-2026-12-26/index.html` bằng trình duyệt: bản bấm được của 4 trang (Xếp sơ đồ, Lịch sử, Kết quả đo, Đơn hàng & tiền vải). Sơ đồ đơn 228 là kết quả thật, các số còn lại là minh họa.
 
-`dashboard/src/lib/` có phần đọc đơn (`order.ts`), gọi máy chủ (`api.ts`), hình học mảnh (`geometry.ts`), xuất DXF và PLT (`exportFile.ts`), tên lần chạy (`runs.ts`). Máy chủ Node thử (`npm run server`) đã bỏ.
+`dashboard/src/lib/` có phần đọc đơn (`order.ts`), gọi máy chủ (`api.ts`), hình học mảnh (`geometry.ts`), xuất DXF và PLT (`exportFile.ts`), tên lần chạy (`runs.ts`) và giác một sơ đồ (`single.ts`).
 
 ## Nối với máy chủ
 
 Máy chủ là `hpfn-web` của đội, chạy ở cổng 8090. Khi chạy `npm run dev`, các đường dẫn `/api/final` và `/healthz` được chuyển tới `http://127.0.0.1:8090`. Kiểu dữ liệu của API khai ở `dashboard/src/lib/api.ts`, JSON của đề ở `dashboard/src/lib/plan.ts`.
+
+Máy chủ không lưu lịch sử của lệnh `/nest`, nên các lần chạy "Một sơ đồ" nằm trong trình duyệt (`localStorage`, 30 lần gần nhất).
+
+## Nghiệm thu
+
+Chạy `hpfn-web` ở cổng 8090, rồi trong `dashboard` chạy `npm run e2e`. Playwright dùng Chrome có sẵn trên máy và kiểm lại file JSON xuất ra theo đề: đủ số lượng từng cỡ, đủ mảnh, không biến dạng, đúng chiều, nằm trong khổ. Bài này chưa tự kiểm chồng lấn; phần đó dựa vào máy chủ. `check.ps1` không chạy các bài này.
 
 File `228.json` lấy từ [bộ đề của BTC](https://github.com/miqua2308/dataset-FinalHackathon).

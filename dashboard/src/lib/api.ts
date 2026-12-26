@@ -102,6 +102,9 @@ export type CheckResult = {
   incomplete_sets: { set_id: number; size: string; missing: string[] }[];
   more_problems?: boolean;
 };
+export type NestView = { state: State; elapsed_s: number; marker: Marker | null; error?: string };
+/** Which order, mode and limits a layout is judged by. */
+export type LayoutOwner = { plan_id: string } | { order_id: string; mode: Mode };
 export type PlanRequest = {
   order_id: string;
   order_name: string | null;
@@ -197,13 +200,41 @@ export function stopPlan(id: string, signal?: AbortSignal): Promise<void> {
   return request("POST", `${planPath(id)}/stop`, undefined, signal);
 }
 
+export function startNest(
+  body: { order_id: string; mode: Mode; ratio: Ratio | null; max_sets: number | null; table_len: number | null; seconds: number },
+  signal?: AbortSignal,
+): Promise<{ nest_id: string }> {
+  return request("POST", "/nest", JSON.stringify(body), signal);
+}
+
+export function startRenest(
+  owner: LayoutOwner,
+  ratio: Ratio,
+  placements: Placed[],
+  seconds: number,
+  signal?: AbortSignal,
+): Promise<{ nest_id: string }> {
+  return request("POST", "/renest", JSON.stringify({ ...owner, ratio, placements, seconds }), signal);
+}
+
+/** Polls until the nest ends; the server has no way to stop one early. */
+export async function waitNest(id: string, signal?: AbortSignal): Promise<Marker> {
+  for (;;) {
+    const view = await request<NestView>("GET", `/nest/${encodeURIComponent(id)}`, undefined, signal);
+    if (view.marker) return view.marker;
+    if (view.state === "failed") throw new ApiError(422, view.error ?? "Không tìm thấy sơ đồ hợp lệ.");
+    await new Promise((done) => setTimeout(done, 500));
+    signal?.throwIfAborted();
+  }
+}
+
 export function checkMarker(
-  id: string,
+  owner: LayoutOwner,
   ratio: Ratio,
   placements: Placed[],
   signal?: AbortSignal,
 ): Promise<CheckResult> {
-  return request("POST", "/check", JSON.stringify({ plan_id: id, ratio, placements }), signal);
+  return request("POST", "/check", JSON.stringify({ ...owner, ratio, placements }), signal);
 }
 
 export function saveMarker(

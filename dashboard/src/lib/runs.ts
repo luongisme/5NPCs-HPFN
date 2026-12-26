@@ -1,4 +1,4 @@
-import type { PlanRow } from "./api.ts";
+import type { OptionDetail, PlanRow } from "./api.ts";
 import { num } from "./format.ts";
 
 export type RunKind = "order" | "single";
@@ -16,6 +16,16 @@ export function parseRunName(name: string): { kind: RunKind; sets: number } | nu
   const sets = Number(match[2].replaceAll(".", ""));
   // Round trip rejects odd grouping such as "1.2.3" or leading zeros.
   return runName(kind, sets) === name ? { kind, sets } : null;
+}
+
+/** Sets really cut per size: sets in the marker times all its plies. */
+export function produced(detail: OptionDetail): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const m of detail.markers) {
+    const plies = m.spreads.reduce((sum, n) => sum + n, 0);
+    for (const r of m.ratio) out.set(r.size, (out.get(r.size) ?? 0) + r.sets * plies);
+  }
+  return out;
 }
 
 /** The rank 1 finished row of each order; single-set runs are left out. */
