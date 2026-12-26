@@ -6,7 +6,6 @@
   "scripts": {
     "dev": "vite --port 5173",
     "build": "tsc --noEmit && vite build",
-    "server": "node server/index.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

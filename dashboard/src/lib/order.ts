@@ -54,12 +54,23 @@ export function sizesOf(pieces: Piece[]): string[] {
   return [...SIZE_ORDER.filter((s) => seen.has(s)), ...others];
 }
 
-export function setAreas(pieces: Piece[]): Record<string, number> {
-  const out: Record<string, number> = {};
-  for (const p of pieces) {
-    out[p.size] = (out[p.size] ?? 0) + polygonArea(p.vertices) * p.quantity;
+/** Body for POST /orders. Rotation choices belong to POST /plans. */
+export function toServerOrder(
+  data: Order,
+  quantities: Record<string, number>,
+  width: number,
+): string {
+  const order: Record<string, number> = {};
+  for (const [size, n] of Object.entries(quantities)) {
+    if (n > 0) order[size] = n;
   }
-  return out;
+  const pieces = data.pieces.map(({ id, size, quantity, vertices }) => ({
+    id,
+    size,
+    quantity,
+    vertices,
+  }));
+  return JSON.stringify({ W: width, order, pieces });
 }
 
 export function parseOrder(

@@ -33,10 +33,10 @@ Mở http://localhost:5173. `.\check.ps1` chạy test, kiểm kiểu và dựng 
 
 Mở `docs/prototype-2026-12-26/index.html` bằng trình duyệt: bản bấm được của 4 trang (Xếp sơ đồ, Lịch sử, Kết quả đo, Đơn hàng & tiền vải). Sơ đồ đơn 228 là kết quả thật, các số còn lại là minh họa. Mã React của các trang này chưa viết.
 
-`dashboard/src/lib/` có thêm phần đọc đơn (`order.ts`), lập phương án (`planner.ts`), chỉ số (`metrics.ts`) và kiểm sơ đồ (`check.ts`). `npm run server` chạy máy chủ thử ở cổng 8090, cần biến `HPFN_ENGINE` trỏ tới file chạy của lõi có lệnh `marker`.
+`dashboard/src/lib/` có phần đọc đơn (`order.ts`), gọi máy chủ (`api.ts`), hình học mảnh (`geometry.ts`), xuất DXF và PLT (`exportFile.ts`), tên lần chạy (`runs.ts`). Máy chủ Node thử (`npm run server`) đã bỏ.
 
-## Nối với lõi
+## Nối với máy chủ
 
-Dữ liệu vào và ra theo đúng JSON của đề, khai ở `dashboard/src/lib/plan.ts`. Khi chạy `npm run dev`, các đường dẫn `/jobs`, `/dataset` và `/healthz` được chuyển tới `hpfn-server` ở `http://127.0.0.1:8080`, như repo `hpfn-team`. Server hiện chưa có API cho kế hoạch cắt.
+Máy chủ là `hpfn-web` của đội, chạy ở cổng 8090. Khi chạy `npm run dev`, các đường dẫn `/api/final` và `/healthz` được chuyển tới `http://127.0.0.1:8090`. Kiểu dữ liệu của API khai ở `dashboard/src/lib/api.ts`, JSON của đề ở `dashboard/src/lib/plan.ts`.
 
 File `228.json` lấy từ [bộ đề của BTC](https://github.com/miqua2308/dataset-FinalHackathon).

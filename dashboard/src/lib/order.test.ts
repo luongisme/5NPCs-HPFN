@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import type { Piece } from "./order.ts";
-import { parseOrder, polygonArea, setAreas, sizesOf } from "./order.ts";
+import { parseOrder, polygonArea, sizesOf, toServerOrder } from "./order.ts";
 
 const DATASET_DIR = fileURLToPath(new URL("../../../data/sample", import.meta.url));
 const datasetFiles = readdirSync(DATASET_DIR)
@@ -54,13 +54,21 @@ describe("order helpers", () => {
     ]);
   });
 
-  it("computes setAreas including piece quantity", () => {
-    const pieces: Piece[] = [
-      { id: "front", size: "M", quantity: 1, vertices: rect(100, 200) },
-      { id: "sleeve", size: "M", quantity: 2, vertices: rect(50, 100) },
-      { id: "front", size: "L", quantity: 1, vertices: rect(110, 200) },
-    ];
-    expect(setAreas(pieces)).toEqual({ M: 30000, L: 22000 });
+});
+
+describe("toServerOrder", () => {
+  it("turns a file with only pieces into a server order", () => {
+    const res = parseOrder(
+      JSON.stringify({ pieces: [{ id: "body", angles: [0], vertices: rect(200, 300) }] }),
+    );
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const body: unknown = JSON.parse(toServerOrder(res.value.data, { M: 12, L: 0 }, 1600));
+    expect(body).toEqual({
+      W: 1600,
+      order: { M: 12 },
+      pieces: [{ id: "body", size: "M", quantity: 1, vertices: rect(200, 300) }],
+    });
   });
 });
 
