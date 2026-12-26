@@ -1,8 +1,10 @@
 import { useSyncExternalStore } from "react"
+import type { Message } from "./ChatPanel"
 import { measure, splitPlies, type PlanKey } from "./cutplan"
 import { num } from "./format"
+import { addPast, loadPast, storePast, type PastOrder } from "./pastOrders"
 import {
-  defaults, efficiencyOf, emptyItems, fabricOf, findProblems, findSpot, isValid, lengthOf, nextId, shapeOf, slideDistance,
+  defaults, efficiencyOf, emptyItems, fabricOf, findProblems, findSpot, isValid, lengthOf, nextId, setsPerPly, shapeOf, slideDistance,
   turn, usableWidth, type Fabric, type Item, type Settings,
 } from "./layout"
 import { sizes, type Order, type Point, type Ratio, type Size } from "../../lib/plan"
@@ -75,6 +77,9 @@ export type State = {
   ordered: Record<string, Ratio>
   /** Giá vải theo mã hàng, đồng mỗi mét. */
   prices: Record<string, number>
+  /** Các đơn đã chốt, mới nhất đứng đầu. */
+  past: PastOrder[]
+  chat: Message[]
   /** Bộ lọc và các mã đang mở ra trong danh sách, giữ lại khi mở một sơ đồ rồi quay về. */
   list: { query: string; status: Status | null; open: ReadonlySet<string> }
 }
@@ -138,7 +143,7 @@ function firstMarkers(): Marker[] {
 export const firstState = (): State => ({
   markers: firstMarkers(), id: "m1", selection: new Set(), tool: "select", solid: false, tab: "piece", solidTab: "layers",
   plan: "A", table: 0, layers: null, highlight: null, grain: true, nudge: 10, toast: null, prices: {},
-  ordered: Object.fromEntries(orders.map(o => [o.code, o.ordered])),
+  ordered: Object.fromEntries(orders.map(o => [o.code, o.ordered])), past: loadPast(), chat: [],
   list: { query: "", status: null, open: new Set() },
 })
 let state = firstState()
@@ -412,8 +417,29 @@ export function setOrdered(code: string, ordered: Ratio) {
   setState({ ordered: { ...state.ordered, [code]: ordered } })
   return () => { setOrdered(code, before) }
 }
-/** Phương án cắt ghi sẵn chỉ đúng với số lượng lúc lập. */
-export const isOriginalOrder = (code: string, ordered: Ratio) => sizes.every(size => ordered[size] === orderOf(code).ordered[size])
+/** Lý do chưa xem được phương án cắt; các phương án ghi sẵn chỉ đúng với số lượng và vải lúc lập. */
+export function missingPlans(code: string, ordered: Ratio, { width, direction, margin, gap }: Settings) {
+  const order = orderOf(code)
+  if (!order.cutting) return "Mã hàng này chưa có phương án ghi sẵn."
+  const changed = sizes.some(size => ordered[size] !== order.ordered[size]) ? ["số lượng", "bước Đơn, rập, vải"]
+    : width !== order.width || direction ? ["khổ và chiều vải", "bước Đơn, rập, vải"]
+      : margin || gap ? ["biên và khoảng cách", "tab Vải của chế độ 2D"] : null
+  return changed && `Chưa có phương án ghi sẵn cho ${changed[0]} này. Đổi lại ở ${changed[1]} để xem.`
+}
+
+/** Thay số lượng, vải và giá của một mã đang có, hoàn tác được. Trả về sơ đồ cần mở, hoặc null khi chưa đổi được. */
+function replaceOrder(code: string, next: { ordered: Ratio; fabric: Partial<Fabric>; price: number | null }, message: string) {
+  const [first] = sameCode(state.markers, code), before = { ordered: state.ordered[code], fabric: fabricOf(first.settings), price: state.prices[code] ?? null }
+  const put = ({ ordered, fabric, price }: typeof next) => {
+    if (!changeFabric(code, fabric)) return false
+    setOrdered(code, ordered)
+    setPrice(code, price)
+    return true
+  }
+  if (!put(next)) return null
+  toast(message, () => { put(before) })
+  return active().code === code ? state.id : first.id
+}
 
 /**
  * Nhận đơn từ file JSON của đề và trả về sơ đồ cần mở. Rập đã có thì chỉ thay số lượng và khổ vải của mã đó;
@@ -427,11 +453,36 @@ export function importOrder(name: string, order: Order) {
     toast(`Đã thêm mã hàng ${code}.`)
     return addMarker(code, ratio, Math.min(...sizes.filter(size => ratio[size]).map(size => amounts[size])))
   }
-  const { code } = known, [first] = sameCode(state.markers, code), { width } = first.settings
-  if (!changeFabric(code, { width: order.W })) return null
-  const restore = setOrdered(code, amounts)
-  toast(`Đã nhập đơn của mã ${code}.`, () => { if (changeFabric(code, { width })) restore() })
-  return active().code === code ? state.id : first.id
+  const { code } = known, price = state.prices[code] ?? null
+  return replaceOrder(code, { ordered: amounts, fabric: { width: order.W }, price }, `Đã nhập đơn của mã ${code}.`)
+}
+
+/* ---------- lịch sử đơn hàng ---------- */
+export function orderNow(code: string): PastOrder {
+  const { name, recorded, source } = orderOf(code), { settings } = sameCode(state.markers, code)[0]
+  return {
+    at: Date.now(), code, name, ordered: state.ordered[code], fabric: fabricOf(settings), price: state.prices[code] ?? null,
+    ...(!recorded.length && { pieces: source }),
+  }
+}
+function setPast(past: PastOrder[]) {
+  setState({ past })
+  if (!storePast(past)) toast("Trình duyệt không cho lưu. Lịch sử chỉ còn đến khi tải lại trang.")
+}
+export const rememberOrder = (code: string) => { if (setsPerPly(state.ordered[code])) setPast(addPast(state.past, orderNow(code))) }
+export function clearPast() {
+  const { past } = state
+  setPast([])
+  toast("Đã xóa lịch sử đơn hàng.", () => setPast(past))
+}
+/** Mở lại một đơn cũ, trả về sơ đồ cần mở. Mã nhập từ file không còn sau khi tải lại trang thì thêm lại. */
+export function openPast({ code, ordered, fabric, price, pieces }: PastOrder) {
+  const known = pieces ? orderWithPattern(pieces) : orderOf(code)
+  if (known) return replaceOrder(known.code, { ordered, fabric, price }, `Đã mở lại đơn ${known.code}, ${num(setsPerPly(ordered))} sản phẩm.`)
+  const id = importOrder(code, { W: fabric.width, order: ordered, pieces: pieces! })!, added = state.markers.find(m => m.id === id)!.code
+  changeFabric(added, fabric)
+  setPrice(added, price)
+  return id
 }
 
 /* ---------- các lần chạy ---------- */

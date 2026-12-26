@@ -2,7 +2,7 @@ import type { ReactNode } from "react"
 import { Lock, LockOpen, Inbox } from "lucide-react"
 import { Button, Choices, Notice, NumberField, Row, Tabs } from "./ui"
 import { cm, num } from "./format"
-import { isValid, shapeOf, type Problems, type Settings } from "./layout"
+import { isValid, problemText, shapeOf, type Problems, type Settings } from "./layout"
 import { markerHash, readPlace } from "./place"
 import { directions } from "./presets"
 import { pieces } from "../../demo/orders"
@@ -25,15 +25,7 @@ export function Inspector({ problems }: { problems: Problems }) {
 
 function Status({ problems }: { problems: Problems }) {
   const { items, settings } = useEditor(activeMarker), waiting = items.filter(i => !i.placed).length
-  if (!isValid(problems)) {
-    const { overlaps, outside, wrongWay } = problems
-    const limit = `${num(settings.maxLength / 1000, settings.maxLength % 1000 ? 1 : 0)} m`
-    return <Notice kind="bad" title="Sơ đồ chưa hợp lệ">{[
-      overlaps && `${overlaps} chỗ chồng lấn`,
-      outside.size && `${outside.size} chi tiết ra ngoài khổ vải hoặc quá ${limit}`,
-      wrongWay.size && `${wrongWay.size} chi tiết sai chiều vải`,
-    ].filter(Boolean).join(", ")}, tô đỏ trên sơ đồ</Notice>
-  }
+  if (!isValid(problems)) return <Notice kind="bad" title="Sơ đồ chưa hợp lệ">{problemText(problems, settings)}, tô đỏ trên sơ đồ</Notice>
   if (waiting) return <Notice kind="warn" title={`Còn ${waiting} chi tiết chưa đặt`}>Xem ô viền đỏ trong khay</Notice>
   return <Notice kind="good" title="Sơ đồ hợp lệ">Không chồng lấn, không vượt khổ, đủ {items.length} chi tiết</Notice>
 }

@@ -4,13 +4,14 @@ import type { Order } from "../../lib/plan"
 import file228 from "../../../../data/sample/228.json"
 import { findProblems, isValid, lengthOf, pliesLimit } from "./layout"
 import {
-  activeMarker, addMarker, approve, changeFabric, changeSettings, choosePlan, dragBy, drop, firstState, getState, importOrder, isOriginalOrder,
-  isStale, nest, planMetrics, readyRuns, redo, reopen, requestReview, run, runQueue, saveHand, select, setOrdered, setState, startDrag,
-  statusOf, stopJob, tablesOf, tick, undo, undoToast,
+  activeMarker, addMarker, approve, changeFabric, changeSettings, choosePlan, dragBy, drop, firstState, getState, importOrder, isStale,
+  missingPlans, nest, openPast, planMetrics, readyRuns, redo, rememberOrder, reopen, requestReview, run, runQueue, saveHand, select, setOrdered, setPrice, setState,
+  startDrag, statusOf, stopJob, tablesOf, tick, undo, undoToast,
 } from "./store"
 
 const marker = () => activeMarker(getState())
 const statuses = () => getState().markers.map(statusOf)
+const plansMissing = () => missingPlans("228", getState().ordered["228"], marker().settings)
 const length = () => lengthOf(pieces, marker().items)
 beforeEach(() => setState(firstState()))
 
@@ -208,10 +209,10 @@ const file: Order = { ...(file228 as unknown as Order), W: 1450, order: { S: 10,
 test("nhập file có rập đã biết thì thay số lượng và khổ vải của mã đó, hoàn tác được", () => {
   expect(importOrder("don-moi", file)).toBe("m1")
   expect(getState().ordered["228"]).toEqual({ S: 10, M: 20, L: 0, XL: 0 })
-  expect(isOriginalOrder("228", getState().ordered["228"])).toBe(false)
+  expect(plansMissing()).toMatch("số lượng")
   expect(marker().settings.width).toBe(1450)
   undoToast()
-  expect(isOriginalOrder("228", getState().ordered["228"])).toBe(true)
+  expect(plansMissing()).toBeNull()
   expect(marker().settings.width).toBe(1500)
 })
 
@@ -224,7 +225,48 @@ test("nhập file có rập mới thì thêm một mã hàng với sơ đồ tr�
 
 test("đổi số lượng đặt rồi khôi phục", () => {
   const restore = setOrdered("228", { S: 1, M: 2, L: 3, XL: 0 })
-  expect(isOriginalOrder("228", getState().ordered["228"])).toBe(false)
+  expect(plansMissing()).toMatch("số lượng")
   restore()
-  expect(isOriginalOrder("228", getState().ordered["228"])).toBe(true)
+  expect(plansMissing()).toBeNull()
+})
+
+test("chốt đơn vào lịch sử, chốt lại đúng đơn cũ thì không thêm dòng", () => {
+  rememberOrder("228")
+  setOrdered("228", { S: 1, M: 2, L: 3, XL: 0 })
+  rememberOrder("228")
+  setOrdered("228", { S: 245, M: 245, L: 190, XL: 130 })
+  rememberOrder("228")
+  expect(getState().past.map(p => p.ordered.S)).toEqual([245, 1])
+  setOrdered("228", { S: 0, M: 0, L: 0, XL: 0 })
+  rememberOrder("228")
+  expect(getState().past).toHaveLength(2)
+})
+
+test("mở lại đơn cũ trả về đúng số lượng, vải và giá, hoàn tác được", () => {
+  setPrice("228", 95_000)
+  rememberOrder("228")
+  const [old] = getState().past
+  setPrice("228", null)
+  changeFabric("228", { width: 1400, direction: 2 })
+  setOrdered("228", { S: 1, M: 0, L: 0, XL: 0 })
+  expect(openPast(old)).toBe("m1")
+  expect(getState().prices["228"]).toBe(95_000)
+  expect(marker().settings).toMatchObject({ width: 1500, direction: 0 })
+  expect(plansMissing()).toBeNull()
+  undoToast()
+  expect(getState().prices["228"]).toBeUndefined()
+  expect(marker().settings).toMatchObject({ width: 1400, direction: 2 })
+  expect(getState().ordered["228"].S).toBe(1)
+})
+
+test("đơn của mã nhập từ file lưu kèm rập, mở lại thì thêm lại mã đó", () => {
+  importOrder("ma-tam", { ...file, pieces: file.pieces.slice(3, 6) })
+  rememberOrder("ma-tam")
+  const [saved] = getState().past
+  expect(saved.pieces).toHaveLength(3)
+  const other = { ...saved, pieces: file.pieces.slice(6, 9), fabric: { ...saved.fabric, direction: 1 as const }, price: 50_000 }
+  const id = openPast(other), added = getState().markers.find(m => m.id === id)!
+  expect(added.code).toBe("ma-tam (2)")
+  expect(added.settings).toMatchObject({ width: 1450, direction: 1 })
+  expect(getState().prices[added.code]).toBe(50_000)
 })

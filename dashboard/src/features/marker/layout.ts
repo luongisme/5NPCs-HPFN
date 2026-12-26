@@ -1,5 +1,6 @@
 import { bounds, boxesNear, moveBox, moveShape, overlaps, signedArea, tooClose, type Shape } from "./geometry"
 import { sizes, type OrderPiece, type Point, type Ratio, type Size } from "../../lib/plan"
+import { num } from "../../lib/format"
 
 export type Angle = 0 | 180
 export type Piece = { key: string; size: Size; name: string; quantity: number; points: Point[]; area: number }
@@ -97,6 +98,14 @@ export type Problems = {
   wrongWay: Set<number>
 }
 export const isValid = (p: Problems) => !p.overlaps && !p.outside.size && !p.wrongWay.size
+/** Liệt kê lỗi vị trí thành một câu. */
+export function problemText({ overlaps, outside, wrongWay }: Problems, { maxLength }: Settings) {
+  return [
+    overlaps && `${overlaps} chỗ chồng lấn`,
+    outside.size && `${outside.size} chi tiết ra ngoài khổ vải hoặc quá ${num(maxLength / 1000, maxLength % 1000 ? 1 : 0)} m`,
+    wrongWay.size && `${wrongWay.size} chi tiết sai chiều vải`,
+  ].filter(Boolean).join(", ")
+}
 export const problemCount = (p: Problems) => p.overlaps + p.outside.size + p.wrongWay.size
 
 const setKey = (pieces: Pieces, item: Item) => `${pieces.get(item.piece)!.size}${item.set}`

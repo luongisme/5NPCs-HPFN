@@ -1,4 +1,4 @@
-import { useRef, useState, type DragEvent, type ReactNode } from "react"
+import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react"
 import { Check, ChevronDown, Play, TriangleAlert, Upload } from "lucide-react"
 import { Button, Field } from "./ui"
 import { FabricPanel, SavePreset } from "./FabricPanel"
@@ -9,7 +9,8 @@ import { setsPerPly } from "./layout"
 import { checkPattern, kindsOf, type Check as PatternCheck } from "./pattern"
 import { markerHash } from "./place"
 import { addPreset, loadPresets, storePresets, type Preset } from "./presets"
-import { activeMarker, importOrder, setOrdered, toast, useEditor } from "./store"
+import { sameOrder } from "./pastOrders"
+import { activeMarker, getState, importOrder, orderNow, rememberOrder, setOrdered, toast, useEditor } from "./store"
 import { parseOrder } from "../../lib/order"
 import { readTable, toOrdered } from "../../lib/orderTable"
 import { sizes, type Order, type Ratio } from "../../lib/plan"
@@ -22,6 +23,11 @@ export function OrderStep({ whole, askPrice, header }: { whole: boolean; askPric
   const order = orderOf(code), checks = checkPattern(order.pieceList, ordered, settings), bad = checks.filter(c => !c.ok)
   const blocked = !setsPerPly(ordered) ? "Chưa có số lượng đặt" : bad.length > 1 ? `${bad.length} lỗi rập` : bad[0]?.title
 
+  // Sửa đơn rồi rời bước này bằng đường nào thì đơn cũng vào lịch sử.
+  useEffect(() => {
+    const opened = orderNow(code)
+    return () => { if (!sameOrder(opened, orderNow(code))) rememberOrder(code) }
+  }, [code])
   function keepPresets(next: Preset[], message: string, undo?: () => void) {
     setPresets(next)
     toast(storePresets(next) ? message : "Trình duyệt không cho lưu. Mẫu chỉ còn đến khi tải lại trang.", undo)
@@ -38,7 +44,7 @@ export function OrderStep({ whole, askPrice, header }: { whole: boolean; askPric
         {blocked ? <TriangleAlert className="size-4" aria-hidden="true" /> : <Check className="size-4" aria-hidden="true" />}{blocked ?? "Đủ dữ liệu để giác"}
       </span>
       <Button onClick={() => setSaving(true)}>Lưu mẫu cài đặt vải</Button>
-      <Button kind="primary" disabled={!!blocked} onClick={() => { location.hash = markerHash(id, { whole }) }}>
+      <Button kind="primary" disabled={!!blocked} onClick={() => { rememberOrder(code); location.hash = markerHash(id, { whole }) }}>
         <Play className="size-3.5 fill-current" aria-hidden="true" />Tiếp tục giác
       </Button>
     </div>)}
@@ -81,12 +87,15 @@ async function importFile(file: File, code: string, whole: boolean) {
       return toast(`Trang này chỉ nhận các cỡ ${sizes.join(", ")}.`)
     }
     const id = importOrder(file.name.replace(/\.json$/i, ""), data as Order)
-    if (id) location.hash = markerHash(id, { whole, step: "order" })
+    if (!id) return
+    rememberOrder(getState().markers.find(m => m.id === id)!.code)
+    location.hash = markerHash(id, { whole, step: "order" })
     return
   }
   const table = await readTable(file).then(toOrdered).catch(() => null)
   if (!table) return toast(`Không đọc được ${file.name}. File cần các cột ${sizes.join(", ")}.`)
   const undo = setOrdered(code, table.ordered)
+  rememberOrder(code)
   toast(`Đã nhập ${file.name}: ${num(setsPerPly(table.ordered))} sản phẩm${table.lines > 1 ? `, cộng từ ${table.lines} dòng` : ""}.`, undo)
 }
 

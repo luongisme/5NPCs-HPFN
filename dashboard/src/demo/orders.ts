@@ -32,6 +32,8 @@ export type DemoOrder = {
   pieceNames: string[]
   recorded: RecordedMarker[]
   cutting?: CutPlans
+  /** Rập đúng như trong file, để lưu lại đơn nhập từ file. */
+  source: OrderPiece[]
 }
 
 // Đề chỉ ghi mã chi tiết. Tên tiếng Việt suy từ mã và hình dạng.
@@ -52,7 +54,7 @@ function load(code: string, name: string, order: Order, names: Record<string, st
   const pieceList = order.pieces.map(p => ({ ...toPiece(p, names[plainId(p.id)] ?? plainId(p.id)), key: keyOf(code, p) }))
   const used = new Set(pieceList.map(p => p.name))
   return {
-    code, name, ordered: { S: 0, M: 0, L: 0, XL: 0, ...order.order }, width: order.W, pieceList, recorded, cutting,
+    code, name, ordered: { S: 0, M: 0, L: 0, XL: 0, ...order.order }, width: order.W, pieceList, recorded, cutting, source: order.pieces,
     pieces: new Map(pieceList.map(p => [p.key, p])), pieceNames: [...new Set([...Object.values(names), ...used])].filter(n => used.has(n)),
   }
 }

@@ -2,7 +2,7 @@
 
 Website cho bài chung kết IT Hackathon 2026: nhập đơn hàng theo cỡ, so sánh các phương án cắt, xem sơ đồ giác. Repo này chỉ chứa giao diện. Lõi HPFN nằm ở repo `con-meo-xep-quan`.
 
-Có 5 trang. Xếp sơ đồ, Lịch sử, Kết quả đo, Đơn hàng & tiền vải chạy với `hpfn-web`. Giác sơ đồ (danh sách sơ đồ, đơn hàng, rập và vải, 2D, 3D, phương án cắt, so sánh và duyệt) đang chạy bằng số liệu ghi sẵn của đơn 228 và V3207-BLUE.
+Trang chính là Giác sơ đồ. Thanh trên cùng chỉ có logo (về danh sách sơ đồ), Trợ lý, Lịch sử đơn hàng và nút sáng tối. Bốn trang cũ chạy với `hpfn-web` không còn trên thanh nhưng vẫn mở được bằng địa chỉ: `#xep`, `#lich-su`, `#ket-qua`, `#don-hang`. Giác sơ đồ (danh sách sơ đồ, đơn hàng, rập và vải, 2D, 3D, phương án cắt, so sánh và duyệt) đang chạy bằng số liệu ghi sẵn của đơn 228 và V3207-BLUE.
 
 ## Chạy
 
@@ -63,6 +63,10 @@ Nút Nhập file nhận ba loại:
 
 - JSON của đề: có cả đơn, rập và khổ vải. Rập trùng với một mã đang có thì chỉ thay số lượng và khổ vải của mã đó, rập mới thì thêm một mã hàng.
 - Excel (`.xlsx`) và CSV: chỉ thay số lượng. Cần các cột S, M, L, XL; đơn có nhiều dòng thì cộng lại theo cỡ.
+
+Lịch sử đơn hàng (`OrderHistory.tsx`, `pastOrders.ts`) giữ 30 đơn mới nhất trong `localStorage`, gồm số lượng, vải, giá và rập nếu mã nhập từ file. Đơn được lưu khi nhập file, bấm Tiếp tục giác, hoặc sửa xong rồi sang bước khác. Các sơ đồ đã giác không được lưu.
+
+Trợ lý (`ChatPanel.tsx`) trả lời theo từ khóa bằng số liệu đang mở, chưa gọi mô hình nào. Khi có máy chủ, thay hàm `answer` trong `answers.ts`.
 
 Trang so sánh (`Compare.tsx`) chỉ liệt kê các bản đủ chi tiết và còn đúng cài đặt vải. Giá vải lấy từ trang đơn hàng. Mỗi lần duyệt gắn với một lần chạy: lưu bản chỉnh tay hoặc giác lại thì sơ đồ về "Đã giác" và phải duyệt lại.
 

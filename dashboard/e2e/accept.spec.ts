@@ -70,7 +70,7 @@ async function json(page: Page): Promise<Contest> {
 }
 
 test("cả đơn: 3 phương án, giới hạn đề xuất, bảng kế hoạch, JSON đúng đề", async ({ page }) => {
-  await page.goto("/")
+  await page.goto("/#xep")
   await run(page)
   for (const label of ["Tận dụng", "Vải thừa (WA)", "Thời gian", "Tổng vải", "Số sơ đồ", "Số bàn trải", "Định mức TB"])
     await expect(page.getByText(label, { exact: true }).first()).toBeVisible()
@@ -83,9 +83,10 @@ test("cả đơn: 3 phương án, giới hạn đề xuất, bảng kế hoạch
   const last = await page.locator(".marker-svg").getAttribute("aria-label")
   expect(last).not.toBe("Sơ đồ 1")
 
-  await btn(page, "Lịch sử").click()
+  const opened = page.url()
+  await page.goto("/#lich-su")
   await expect(page.getByText("Đơn · 810 bộ").first()).toBeVisible()
-  await btn(page, "Xếp sơ đồ").click()
+  await page.goto(opened)
   await page.reload()
   await expect(btn(page, "Chỉnh")).toBeVisible()
   await page.goBack()
@@ -93,7 +94,7 @@ test("cả đơn: 3 phương án, giới hạn đề xuất, bảng kế hoạch
 })
 
 test("chỉnh tay: chồng nhau thì không lưu, khóa rồi giác lại giữ nguyên chỗ", async ({ page }) => {
-  await page.goto("/")
+  await page.goto("/#xep")
   await btn(page, "Tự do").click()
   await run(page)
   await btn(page, "Chỉnh").click()
@@ -123,7 +124,7 @@ test("chỉnh tay: chồng nhau thì không lưu, khóa rồi giác lại giữ 
 })
 
 test("một sơ đồ: đúng một sơ đồ, có gợi ý, không có bàn trải, còn trong lịch sử", async ({ page }) => {
-  await page.goto("/")
+  await page.goto("/#xep")
   await btn(page, "Một sơ đồ").click()
   await btn(page, "Gợi ý").click()
   await expect(btn(page, "Gợi ý")).toBeEnabled({ timeout: 30_000 })
@@ -137,7 +138,7 @@ test("một sơ đồ: đúng một sơ đồ, có gợi ý, không có bàn tr�
   const out = await json(page)
   expect(out.markers).toHaveLength(1)
   verify(out, sample, "set", { M: 2, L: 2, XL: 1 })
-  await btn(page, "Lịch sử").click()
+  await page.goto("/#lich-su")
   await btn(page, "Lẻ").click()
   await expect(page.getByText("Lẻ · 5 bộ").first()).toBeVisible()
   await page.reload()
@@ -149,7 +150,7 @@ test("một sơ đồ: đúng một sơ đồ, có gợi ý, không có bàn tr�
 })
 
 test("bàn ngắn hơn chi tiết: báo rõ lý do, không có kết quả", async ({ page }) => {
-  await page.goto("/")
+  await page.goto("/#xep")
   const pcs = { W: 1500, order: { M: 5 }, pieces: [{ id: "DAY", size: "M", quantity: 1, vertices: [[0, 0], [1435, 0], [1435, 60], [0, 60]] }] }
   await page.locator("input[type=file]").setInputFiles({ name: "dai.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(pcs)) })
   await page.getByLabel("Dài bàn tối đa").fill("1.400")
@@ -169,7 +170,7 @@ test("lần chạy không còn: báo rõ và có đường quay lại", async ({
 })
 
 test("phương án vừa lưu vẫn mở, thời gian lấy lúc chạy xong", async ({ page }) => {
-  await page.goto("/")
+  await page.goto("/#xep")
   await run(page, 6)
   const id = (await page.evaluate(() => location.hash)).slice(5)
   const plan = (await (await fetch(`http://127.0.0.1:8090/api/final/plans/${id}`)).json()) as { elapsed_s: number }
@@ -189,7 +190,7 @@ test("phương án vừa lưu vẫn mở, thời gian lấy lúc chạy xong", a
 
 test("thanh điều hướng đứng yên khi cuộn", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 500 })
-  await page.goto("/")
+  await page.goto("/#xep")
   await expect(btn(page, "Chạy xếp")).toBeVisible()
   await page.evaluate(() => scrollTo(0, 400))
   expect((await page.locator("header").boundingBox())!.y).toBe(0)

@@ -6,7 +6,7 @@ import { setsPerPly, type Settings } from "./layout"
 import { sizes } from "../../lib/plan"
 import { orderOf } from "../../demo/orders"
 import { sizeColors } from "./colors"
-import { activeMarker, choosePlan, isOriginalOrder, openMarker, planMetrics, planSheets, useEditor } from "./store"
+import { activeMarker, choosePlan, missingPlans, openMarker, planMetrics, planSheets, useEditor } from "./store"
 
 const keys = Object.keys(planNames) as PlanKey[]
 
@@ -14,12 +14,8 @@ const keys = Object.keys(planNames) as PlanKey[]
 export function CutPlans() {
   const { code, settings } = useEditor(activeMarker), markers = useEditor(s => s.markers), plan = useEditor(s => s.plan)
   const [details, setDetails] = useState(false)
-  const { cutting, width } = orderOf(code), ordered = useEditor(s => s.ordered[code])
-  if (!cutting) return <p className="mt-2 text-muted">Mã hàng này chưa có phương án ghi sẵn.</p>
-  const changed = !isOriginalOrder(code, ordered) ? ["số lượng", "bước Đơn, rập, vải"]
-    : settings.width !== width || settings.direction ? ["khổ và chiều vải", "bước Đơn, rập, vải"]
-      : settings.margin || settings.gap ? ["biên và khoảng cách", "tab Vải của chế độ 2D"] : null
-  if (changed) return <p className="mt-2 text-muted">Chưa có phương án ghi sẵn cho {changed[0]} này. Đổi lại ở {changed[1]} để xem.</p>
+  const ordered = useEditor(s => s.ordered[code]), missing = missingPlans(code, ordered, settings)
+  if (missing) return <p className="mt-2 text-muted">{missing}</p>
   const metrics = Object.fromEntries(keys.map(key => [key, planMetrics(markers, code, key, settings)])) as Record<PlanKey, Metrics>
   const now = metrics[plan]
   return <>
@@ -34,7 +30,7 @@ export function CutPlans() {
       <Row label="Hiệu suất">{percent(now.efficiency)}</Row>
       <Row label="Vải thừa">{num(now.waste, 1)} m</Row>
       <Row label="Đủ đơn">{num(now.sets)}/{num(setsPerPly(ordered))} sp</Row>
-      <Row label="Thời gian xử lý">{cutting.seconds} giây</Row>
+      <Row label="Thời gian xử lý">{orderOf(code).cutting!.seconds} giây</Row>
     </div>
     <div>
       <strong className="text-xs">Bàn trải, cao theo số lớp</strong>
