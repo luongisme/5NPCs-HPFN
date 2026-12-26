@@ -51,10 +51,10 @@ fn internal(e: impl std::fmt::Display) -> NestError {
     NestError::Internal(e.to_string())
 }
 
-struct Stop<'a> {
-    flag: &'a AtomicBool,
-    deadline: Option<Instant>,
-    on_poll: &'a (dyn Fn() + Sync),
+pub(crate) struct Stop<'a> {
+    pub(crate) flag: &'a AtomicBool,
+    pub(crate) deadline: Option<Instant>,
+    pub(crate) on_poll: &'a (dyn Fn() + Sync),
 }
 impl Stop<'_> {
     fn check(&self) -> Result<(), NestError> {
@@ -93,10 +93,10 @@ fn in_bounds(b: Bounds, width: f64) -> bool {
     b.lo[0] >= -EPS && b.lo[1] >= -EPS && b.hi[1] <= width + EPS && b.hi[0].is_finite()
 }
 
-struct Group {
-    keys: Vec<Key>,
-    rotation: Option<Rot>,
-    start: Option<Placed>,
+pub(crate) struct Group {
+    pub(crate) keys: Vec<Key>,
+    pub(crate) rotation: Option<Rot>,
+    pub(crate) start: Option<Placed>,
 }
 impl Group {
     fn pinned(&self) -> bool {
@@ -104,7 +104,11 @@ impl Group {
     }
 }
 
-fn groups(o: &Order, r: &NestRequest, stop: &Stop) -> Result<(Vec<Group>, bool), NestError> {
+pub(crate) fn groups(
+    o: &Order,
+    r: &NestRequest,
+    stop: &Stop,
+) -> Result<(Vec<Group>, bool), NestError> {
     if r.ratio.len() != o.sizes.len() || !o.width.is_finite() || o.width <= 0. {
         return Err(internal("invalid ratio or width"));
     }

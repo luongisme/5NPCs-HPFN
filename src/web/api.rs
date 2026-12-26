@@ -384,8 +384,8 @@ fn resume(a: &Arc<App>, p: &[String], b: Bytes) -> Reply {
     a.resume(&p[0], store::minutes(minutes)?)?;
     ok(json!({"plan_id":p[0]}))
 }
-fn common(c: &Choice) -> Value {
-    let mut v = json!({"key":c.key,"name":c.name(),"edited":c.edited});
+fn common(c: &Choice, all: &[Choice]) -> Value {
+    let mut v = json!({"key":c.key,"name":c.name(all),"edited":c.edited});
     if c.reference {
         v["reference"] = json!(true);
     }
@@ -409,7 +409,7 @@ fn status(a: &Arc<App>, p: &[String], _: Bytes) -> Reply {
         .iter()
         .zip(v.scores.iter())
         .map(|(c, m)| {
-            let mut row = common(c);
+            let mut row = common(c, &s.options);
             row["valid"] = json!(c.valid);
             row["efficiency"] = json!(m.efficiency);
             row["total_m"] = json!(m.total_m);
@@ -471,7 +471,7 @@ fn detail(v: &View, key: &str) -> Reply {
         .enumerate()
         .map(|(i, l)| marker(&v.order, &l.marker, i, &l.spreads, m.efficiencies_pct[i]))
         .collect();
-    let mut row = common(c);
+    let mut row = common(c, &s.options);
     row["mode"] = json!(s.settings.mode);
     row["width"] = json!(v.order.width);
     row["proposed"] = bounds(s.proposed());

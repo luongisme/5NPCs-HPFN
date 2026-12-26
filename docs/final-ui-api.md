@@ -131,6 +131,8 @@ Trả về của `POST /plans/{plan_id}/stop`. Kế hoạch đang chờ được
 {"state":"stopped"}
 ```
 
+`name` do máy chủ đặt, giao diện hiện đúng chữ này. Phương án B tên là `Ít sơ đồ` khi có ít sơ đồ hơn A hoặc trùng A (`same_as`), còn lại là `Phương án khác`. Engine tìm phương án ít sơ đồ hơn với lượng vải tăng tối đa 0,5 %, không có thì tối đa 3 %.
+
 Trả về của `GET /plans/{plan_id}`. `state` là `queued`, `running`, `done`, `stopped` hoặc `failed`. Kế hoạch có thể chuyển sang `done` trước thời hạn khi không thể rút ngắn thêm bất kỳ sơ đồ nào. `queue_place` đếm từ 1 khi chờ, còn lại là 0. `step` nêu lý do nếu thất bại. `best` là mã phương án dùng ít vải nhất trong số các phương án có `"valid":true`, hoặc `null` nếu không có phương án hợp lệ. Sau khi khởi động lại, kế hoạch chưa kết thúc chuyển thành `stopped`. Ngay khi xếp hàng, `proposed` giữ nguyên giới hạn đã nhập. Giới hạn tự động là `null` khi chưa có phương án A. Nếu chạy lại và kế thừa được phương án A, máy chủ tính ngay các giới hạn tự động từ phương án đó.
 
 Khi khôi phục, `store::read` dùng `measure_length` để đo lại chiều dài từng sơ đồ từ các đỉnh trên vải trước khi kiểm tra và xếp hạng. Máy chủ dùng chiều dài chưa làm tròn để tính lượng vải, bỏ qua chiều dài ghi trong tệp lưu. `Choice::checked_export` gọi `check_export` một lần cho mỗi phương án đọc được và máy chủ dùng lại kết quả khi trả tiến độ.

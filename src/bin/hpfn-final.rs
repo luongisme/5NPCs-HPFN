@@ -1,5 +1,8 @@
 use clap::{Args, Parser};
-use hpfn::nest::SparrowNester;
+use hpfn::{
+    nest::SparrowNester,
+    pack::{DuoNester, PackNester},
+};
 use hpfn_planner::{
     Limits, Line, Mode, NestRequest, Nester, Order, Plan, PlanOption, Search, SearchError,
     SearchOptions, Summary, Update, check_export, export, metrics, parse_order,
@@ -90,6 +93,12 @@ enum Cli {
         start: Option<PathBuf>,
         #[arg(long, hide = true)]
         symmetric: bool,
+        #[arg(long, hide = true, value_parser = ["sparrow", "pack"])]
+        engine: Option<String>,
+        #[arg(long, hide = true, default_value_t = 1)]
+        threads: usize,
+        #[arg(long, hide = true, default_value_t = 0.25, value_parser = share)]
+        big_first: f64,
         #[arg(long)]
         out: PathBuf,
     },
@@ -119,6 +128,8 @@ enum Cli {
         symmetric_share: f64,
         #[arg(long, hide = true, default_value_t = SearchOptions::default().symmetric_runs)]
         symmetric_runs: usize,
+        #[arg(long, hide = true, value_delimiter = ',', value_parser = share)]
+        pack_shares: Option<Vec<f64>>,
         #[arg(long, default_value_t = SearchOptions::default().threads)]
         threads: usize,
         #[arg(long, default_value_t = SearchOptions::default().seed)]
@@ -282,6 +293,9 @@ fn run(cli: Cli) -> CliResult<()> {
             gap,
             start,
             symmetric,
+            engine,
+            threads,
+            big_first,
             out,
             ..
         } => {
@@ -292,7 +306,7 @@ fn run(cli: Cli) -> CliResult<()> {
             }
             let budget = hpfn::compact::NestBudget::new(Instant::now(), seconds)
                 .ok_or("invalid time budget")?;
-            let req = NestRequest {
+            let mut req = NestRequest {
                 ratio: parse_ratio(&order, &ratio)?,
                 mode,
                 seconds: budget.nest_seconds,
@@ -309,11 +323,24 @@ fn run(cli: Cli) -> CliResult<()> {
                     None
                 },
             };
-            let nester = SparrowNester {
-                gap,
-                ..Default::default()
+            if engine.as_deref() == Some("pack") && gap != SparrowNester::default().gap {
+                return Err("--gap needs --engine sparrow".into());
+            }
+            let nester: &dyn Nester = if engine.as_deref() == Some("pack") {
+                &PackNester { threads, big_first }
+            } else {
+                &SparrowNester {
+                    gap,
+                    ..Default::default()
+                }
             };
             let symmetric = req.use_symmetry(&order);
+            // The translation LP moves partners independently. Spend its time
+            // inside the paired search instead.
+            let paired_pack = symmetric && engine.as_deref() == Some("pack");
+            if paired_pack {
+                req.seconds = seconds;
+            }
             let marker = nester
                 .nest(&order, &req, &stop)
                 .map_err(|e| format!("{e:?}"))?;
@@ -323,15 +350,19 @@ fn run(cli: Cli) -> CliResult<()> {
                 table_len: max_len,
                 ..Default::default()
             };
-            let marker = hpfn_planner::search::checked_compaction(
-                &nester,
-                &order,
-                &marker,
-                &limits,
-                budget.deadline(),
-                &stop,
-            )
-            .unwrap_or(marker);
+            let marker = if paired_pack {
+                marker
+            } else {
+                hpfn_planner::search::checked_compaction(
+                    nester,
+                    &order,
+                    &marker,
+                    &limits,
+                    budget.deadline(),
+                    &stop,
+                )
+                .unwrap_or(marker)
+            };
             let plan = Plan {
                 lines: vec![Line {
                     marker,
@@ -340,12 +371,14 @@ fn run(cli: Cli) -> CliResult<()> {
             };
             write_checked(&order, mode, &limits, &plan, &out, true)?;
             let marker = &plan.lines[0].marker;
-            println!(
-                "{}",
-                json!({"file":file, "ratio":ratio, "mode":mode, "seed":seed,
+            let mut info = json!({"file":file, "ratio":ratio, "mode":mode, "seed":seed,
                 "seconds":seconds, "length":marker.length, "pieces":marker.placed.len(), "symmetric":symmetric,
-                "efficiency":metrics(&order, &plan, 0.).overall_efficiency_pct})
-            );
+                "efficiency":metrics(&order, &plan, 0.).overall_efficiency_pct});
+            // Keep the original JSON contract for callers that omit --engine.
+            if let Some(engine) = engine {
+                info["engine"] = json!(engine);
+            }
+            println!("{info}");
         }
         Cli::Check {
             result,
@@ -375,6 +408,7 @@ fn run(cli: Cli) -> CliResult<()> {
             cold_share,
             symmetric_share,
             symmetric_runs,
+            pack_shares,
             threads,
             seed,
             out,
@@ -405,27 +439,32 @@ fn run(cli: Cli) -> CliResult<()> {
                     return Err("Thư mục kết quả chứa chính file đơn hàng".into());
                 }
             }
+            let mut nester = DuoNester::default();
+            if let Some(shares) = pack_shares {
+                nester.shares = shares.try_into().map_err(|_| "expected three shares")?;
+            }
             let start = Instant::now();
             let elapsed = || start.elapsed().as_secs_f64();
-            let plans = Search::run(
-                &order,
-                mode,
-                &limits,
-                options,
-                &SparrowNester::default(),
-                &stop,
-                |update| match update {
-                    Update::Log(message) => eprintln!("{message}"),
-                    Update::Plan(p) => {
-                        let m = metrics(&order, &p.a.plan, 0.);
-                        eprintln!(
-                            "{}",
-                            json!({"elapsed":elapsed(), "efficiency":m.overall_efficiency_pct,
+            let plans =
+                Search::run(
+                    &order,
+                    mode,
+                    &limits,
+                    options,
+                    &nester,
+                    &stop,
+                    |update| match update {
+                        Update::Log(message) => eprintln!("{message}"),
+                        Update::Plan(p) => {
+                            let m = metrics(&order, &p.a.plan, 0.);
+                            eprintln!(
+                                "{}",
+                                json!({"elapsed":elapsed(), "efficiency":m.overall_efficiency_pct,
                             "total_m":m.fabric_m, "markers":m.marker_count})
-                        );
-                    }
-                },
-            )?;
+                            );
+                        }
+                    },
+                )?;
             let mut report = json!({"file":file, "mode":mode, "elapsed":elapsed(),
                 "limits":{"max_plies":limits.max_plies, "max_sets":limits.max_sets, "table_len":limits.table_len}});
             fs::create_dir_all(&out)?;
