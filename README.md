@@ -61,7 +61,7 @@ Bấm đúp `run.bat`, hoặc chạy `npm run dev` trong `dashboard`, rồi mở
 
 - File đầu vào là JSON của đề. Khổ vải lấy từ file và sửa được trên trang.
 - Cỡ lấy từ file. Có thể thêm cỡ từ XXS đến XXXL. Cỡ không có rập riêng được phóng hoặc thu từ các cỡ đã có, và luôn ghi là ước tính.
-- Số lớp tối đa điền sẵn 80 và chiều dài bàn điền sẵn 8 m, theo thông báo của ban tổ chức. Hai số này là mức trần: nhập cao hơn thì về mức trần, xóa trống cũng vậy. NPC-Bot không đề xuất vượt mức trần.
+- Số lớp tối đa điền sẵn 80 và chiều dài bàn điền sẵn 8 m. Hai số này là mức trần: nhập cao hơn thì về mức trần, xóa trống cũng vậy. NPC-Bot không đề xuất vượt mức trần.
 - Đơn đã tải lên mà chưa chạy kế hoạch sẽ mất khi máy chủ khởi động lại. Kế hoạch đã chạy thì được lưu trong thư mục `state`.
 
 ## Thư mục

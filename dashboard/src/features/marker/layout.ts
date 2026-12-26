@@ -45,7 +45,7 @@ export const fabricOf = ({ width, direction, maxLength, maxPlies }: Fabric): Fab
 
 export const lengthLimit = 8000
 export const pliesLimit = 80
-/** Mức trần của ban tổ chức. Xóa trống thì về mức trần, không để máy tự đề xuất cao hơn. */
+/** Mức trần của sản phẩm. Xóa trống thì về mức trần, không để máy tự đề xuất cao hơn. */
 export function capLimit(key: "max_plies" | "table_len" | "max_sets", value: number | null) {
   const cap = key === "max_plies" ? pliesLimit : key === "table_len" ? lengthLimit : null
   return cap == null ? value : Math.min(value ?? cap, cap)

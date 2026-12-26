@@ -7,7 +7,7 @@ import { mixedOrder } from './order.mjs'
 const modes = ['one', 'set', 'free']
 const modeNames = { one: 'Tất cả 1 chiều', set: 'Mỗi bộ 1 chiều', free: 'Tự do (xoay 180°)' }
 const names = { table_len: 'Bàn cắt', max_sets: 'Số bộ', max_plies: 'Số lớp', mode: 'Chiều hướng giác' }
-// Old plans may hold more than today's limits, so reading them stays wide. New proposals stop at the organisers' caps.
+// Old plans may hold more than today's limits, so reading them stays wide. New proposals stop at the product caps.
 const maxima = { table_len: 100000, max_sets: 100, max_plies: 1000 }
 export const caps = { table_len: 8000, max_sets: 100, max_plies: 80 }
 const steps = { table_len: 1000, max_sets: 2 }
@@ -374,7 +374,7 @@ function interpret(result, current, plan, sources, index, tied, oneWay) {
       const old = start.limits[field]
       let value
       if (op === 'clear') {
-        // The organisers' caps cannot be lifted: clearing a lower limit goes back up to the cap.
+        // The product caps cannot be lifted: clearing a lower limit goes back up to the cap.
         if (field !== 'max_sets' && old === caps[field] && !(current.limits[field] > caps[field])) {
           return clarify(`${names[field]} đã ở mức tối đa ${display(field, caps[field])}, mình không bỏ giới hạn này được.`)
         }

@@ -253,7 +253,7 @@ export function createRuns(engine, pollMs, signal, { goalRunningMs, goalQueuedMs
 
   async function start(body) {
     const { minutes = 1, goal } = body
-    // An automatic or older limit never reaches the engine above the organisers' caps.
+    // An automatic or older limit never reaches the engine above the product caps.
     // Compare and name what really runs, and run each different setting once.
     const base = capped(body.base)
     const scenarios = []
