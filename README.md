@@ -2,7 +2,7 @@
 
 Website cho bài chung kết IT Hackathon 2026: nhập đơn hàng theo cỡ, so sánh các phương án cắt, xem sơ đồ giác. Repo này chỉ chứa giao diện. Lõi HPFN nằm ở repo `con-meo-xep-quan`.
 
-Có 5 trang. Xếp sơ đồ, Lịch sử, Kết quả đo, Đơn hàng & tiền vải chạy với `hpfn-web`. Giác sơ đồ (danh sách sơ đồ, 2D, 3D, phương án cắt, so sánh và duyệt) đang chạy bằng số liệu ghi sẵn của đơn 228 và V3207-BLUE.
+Có 5 trang. Xếp sơ đồ, Lịch sử, Kết quả đo, Đơn hàng & tiền vải chạy với `hpfn-web`. Giác sơ đồ (danh sách sơ đồ, đơn hàng, rập và vải, 2D, 3D, phương án cắt, so sánh và duyệt) đang chạy bằng số liệu ghi sẵn của đơn 228 và V3207-BLUE.
 
 ## Chạy
 
@@ -52,11 +52,19 @@ Mã nằm trọn trong `dashboard/src/features/marker/`: `store.ts` giữ trạn
 | `#giac/danh-sach` | Danh sách sơ đồ |
 | `#giac/m2` | Một sơ đồ |
 | `#giac/m2/ca-ma` | Cả mã hàng của sơ đồ đó, có hàng tab để chuyển qua lại |
+| `#giac/m2/don` | Đơn hàng, rập và vải của mã hàng; `#giac/m2/don/gia-vai` mở và đặt sẵn con trỏ ở ô giá vải |
 | `#giac/m2/so-sanh` | So sánh hai bản của sơ đồ, duyệt rồi xuất SVG, CSV, PLT, DXF |
 
 Trang này chưa gọi máy chủ, nên tải lại trang là về trạng thái mẫu. Dữ liệu mẫu nằm ở `dashboard/src/demo/orders.ts`: đơn 228 có bản ghi các lần giác (`228-runs.json`) để nút Giác tự động phát lại, V3207-BLUE chỉ có hai sơ đồ đã giác xong. Sơ đồ không có bản ghi, hoặc đã đổi khổ vải, khoảng cách, chiều vải thì xếp tạm vào chỗ trống. Khi nối máy chủ, thay chỗ dùng `recorded` trong `store.ts`.
 
-Trang so sánh (`Compare.tsx`) chỉ liệt kê các bản đủ chi tiết và còn đúng cài đặt vải. Giá vải nhập ngay ở trang này, dùng chung cho cả mã hàng. Mỗi lần duyệt gắn với một lần chạy: lưu bản chỉnh tay hoặc giác lại thì sơ đồ về "Đã giác" và phải duyệt lại.
+Trang đơn hàng (`OrderStep.tsx`, `FabricPanel.tsx`) dùng chung cho mọi sơ đồ của một mã hàng. Đổi khổ vải, chiều vải, độ co hoặc hoa văn thì các sơ đồ đang chạy và đang chờ của mã đó dừng lại, các lần chạy cũ được nhắc giác lại. Độ co mới dùng để kiểm tra rập, hoa văn mới chỉ được lưu lại; cả hai chưa tính vào sơ đồ. Mẫu cài đặt vải nằm trong trình duyệt (`localStorage`).
+
+Nút Nhập file nhận ba loại:
+
+- JSON của đề: có cả đơn, rập và khổ vải. Rập trùng với một mã đang có thì chỉ thay số lượng và khổ vải của mã đó, rập mới thì thêm một mã hàng.
+- Excel (`.xlsx`) và CSV: chỉ thay số lượng. Cần cột Màu và các cột S, M, L, XL.
+
+Trang so sánh (`Compare.tsx`) chỉ liệt kê các bản đủ chi tiết và còn đúng cài đặt vải. Giá vải lấy từ trang đơn hàng. Mỗi lần duyệt gắn với một lần chạy: lưu bản chỉnh tay hoặc giác lại thì sơ đồ về "Đã giác" và phải duyệt lại.
 
 ## Nghiệm thu
 

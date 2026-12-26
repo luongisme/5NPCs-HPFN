@@ -10,7 +10,7 @@ import { sizeColors } from "./colors"
 import { outline } from "./geometry"
 import { markerHash } from "./place"
 import { StatusChip, statusNames } from "./StatusChip"
-import { addMarker, nest, setState, statusOf, stopJob, useEditor, type Marker, type Status } from "./store"
+import { addMarker, nest, orderedOf, setState, statusOf, stopJob, useEditor, type Marker, type Status } from "./store"
 
 const filters: Status[] = ["running", "queued", "review", "approved"]
 const go = (hash: string) => { location.hash = hash }
@@ -84,7 +84,7 @@ export function MarkerList() {
 }
 
 function Group({ code, all, open, onToggle, children }: { code: string; all: Marker[]; open: boolean; onToggle: () => void; children: ReactNode }) {
-  const { name, ordered } = orderOf(code), approved = all.filter(m => statusOf(m) === "approved").length
+  const { name } = orderOf(code), colors = useEditor(s => s.colors[code]), approved = all.filter(m => statusOf(m) === "approved").length
   return <>
     <tr onClick={onToggle} className="cursor-pointer hover:bg-panel">
       <th scope="row" className="font-normal">
@@ -98,7 +98,7 @@ function Group({ code, all, open, onToggle, children }: { code: string; all: Mar
         </span>
       </th>
       <td>{all.length} sơ đồ</td>
-      <td>{num(setsPerPly(ordered))} sp</td>
+      <td>{num(setsPerPly(orderedOf(colors)))} sp</td>
       <td>Đã duyệt {approved}/{all.length}</td>
       <td colSpan={3} />
       <td className="text-right"><Button onClick={e => { e.stopPropagation(); go(markerHash(all[0].id, { whole: true })) }}>Mở cả mã</Button></td>
@@ -113,7 +113,7 @@ const MarkerRow = memo(function MarkerRow({ marker }: { marker: Marker }) {
   // Danh sách hiện bản đã lưu; đang giác thì hiện kết quả tốt nhất tới lúc này.
   const run = runs.find(r => r.id === marker.run), items = status === "running" ? marker.items : run?.items ?? marker.items
   const best = job?.curve.at(-1), figures = job ? best && { efficiency: best[1], length: lengthOf(pieces, items) } : status === "running" ? null : run
-  const open = () => go(markerHash(id)), compare = () => go(markerHash(id, { compare: true }))
+  const open = () => go(markerHash(id)), compare = () => go(markerHash(id, { step: "compare" }))
   return <tr className="bg-panel/50">
     <th scope="row" className="pl-28! font-semibold">{name}</th>
     <td>{items.some(i => i.placed)

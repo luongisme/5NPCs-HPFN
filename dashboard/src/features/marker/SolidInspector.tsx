@@ -2,10 +2,10 @@ import { Row, Tabs } from "./ui"
 import { cm, num } from "./format"
 import { lengthOf, setsPerPly } from "./layout"
 import { sizes } from "../../lib/plan"
-import { orderOf, pieces } from "../../demo/orders"
+import { pieces } from "../../demo/orders"
 import { sizeColors } from "./colors"
 import { CutPlans } from "./CutPlans"
-import { activeMarker, setState, tablesOf, useEditor } from "./store"
+import { activeMarker, orderedOf, setState, tablesOf, useEditor } from "./store"
 
 /** Khung bên phải của chế độ 3D. */
 export function SolidInspector() {
@@ -18,9 +18,9 @@ export function SolidInspector() {
 
 function Layers() {
   const marker = useEditor(activeMarker), table = useEditor(s => s.table), layers = useEditor(s => s.layers), highlight = useEditor(s => s.highlight)
-  const tables = tablesOf(marker), full = tables[table]
+  const colors = useEditor(s => s.colors[marker.code]), tables = tablesOf(marker), full = tables[table]
   if (!full) return <p className="mt-2 text-muted">Sơ đồ này chưa có lớp vải nào trong phương án đang chọn.</p>
-  const { ratio, items, settings } = marker, { ordered } = orderOf(marker.code), shown = Math.min(layers ?? full, full), length = lengthOf(pieces, items)
+  const { ratio, items, settings } = marker, ordered = orderedOf(colors), shown = Math.min(layers ?? full, full), length = lengthOf(pieces, items)
   const before = tables.slice(0, table).reduce((sum, n) => sum + n, 0)
   return <>
     <label className="flex flex-col gap-1 text-xs text-muted">Bàn cắt
@@ -40,7 +40,7 @@ function Layers() {
     <div className="flex flex-col gap-1.5">
       <strong>Số lượng từng cỡ, cộng dồn</strong>
       {sizes.filter(size => ratio[size]).map(size => {
-        const done = before * ratio[size], now = done + shown * ratio[size], share = (n: number) => `${Math.min(100, n / ordered[size] * 100)}%`
+        const done = before * ratio[size], now = done + shown * ratio[size], share = (n: number) => `${n && Math.min(100, n / ordered[size] * 100)}%`
         return <button key={size} type="button" title={`Làm nổi cỡ ${size}`} aria-pressed={highlight === size}
           onClick={() => setState({ highlight: highlight === size ? null : size })}
           className="w-full rounded border border-line bg-surface px-2.25 py-1.75 text-left hover:border-control aria-pressed:border-accent aria-pressed:bg-accent-soft">

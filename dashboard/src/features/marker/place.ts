@@ -1,16 +1,21 @@
 import { useSyncExternalStore } from "react"
 
-/** Chỗ đang mở trong trang giác: `#giac`, `#giac/danh-sach`, `#giac/m1`; thêm `/ca-ma` khi mở cả mã hàng, `/so-sanh` khi so sánh và duyệt. */
-export type Place = { list: boolean; id?: string; whole: boolean; compare: boolean }
+/** Các bước của một sơ đồ. `price` là bước đơn hàng với con trỏ đặt sẵn ở ô giá vải. */
+const steps = { order: "/don", price: "/don/gia-vai", marker: "", compare: "/so-sanh" }
+export type Step = keyof typeof steps
+
+/** Chỗ đang mở trong trang giác: `#giac`, `#giac/danh-sach`, `#giac/m1`; thêm `/ca-ma` khi mở cả mã hàng, rồi tới bước đang làm. */
+export type Place = { list: boolean; id?: string; whole: boolean; step: Step }
 
 export const listHash = "#giac/danh-sach"
-export const markerHash = (id: string, { whole = false, compare = false } = {}) =>
-  `#giac/${id}${whole ? "/ca-ma" : ""}${compare ? "/so-sanh" : ""}`
+export const markerHash = (id: string, { whole = false, step = "marker" as Step } = {}) =>
+  `#giac/${id}${whole ? "/ca-ma" : ""}${steps[step]}`
 
 export function readPlace(hash: string): Place {
   const [, id, ...rest] = hash.slice(1).split("/")
-  return id === "danh-sach" ? { list: true, whole: false, compare: false }
-    : { list: false, id: id || undefined, whole: rest.includes("ca-ma"), compare: rest.includes("so-sanh") }
+  if (id === "danh-sach") return { list: true, whole: false, step: "marker" }
+  const step = rest.includes("gia-vai") ? "price" : rest.includes("don") ? "order" : rest.includes("so-sanh") ? "compare" : "marker"
+  return { list: false, id: id || undefined, whole: rest.includes("ca-ma"), step }
 }
 
 function subscribe(onChange: () => void) {

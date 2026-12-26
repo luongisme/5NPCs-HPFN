@@ -2,12 +2,13 @@ import type { ReactNode } from "react"
 import { Lock, LockOpen, Inbox } from "lucide-react"
 import { Button, Choices, Notice, NumberField, Row, Tabs } from "./ui"
 import { cm, num } from "./format"
-import { isValid, shapeOf, type Direction, type Problems, type Settings } from "./layout"
+import { isValid, shapeOf, type Problems, type Settings } from "./layout"
+import { markerHash, readPlace } from "./place"
+import { directions } from "./presets"
 import { pieces } from "../../demo/orders"
-import { activeMarker, changeSettings, run, setState, useEditor } from "./store"
+import { activeMarker, changeSettings, isStale, run, setState, useEditor } from "./store"
 
 const tabs = [["piece", "Chi tiết"], ["fabric", "Vải"], ["run", "Tối ưu"]] as const
-const directions = [[0, "Hai chiều, cho xoay 180°"], [1, "Một chiều theo bó"], [2, "Một chiều cả sơ đồ"]] as const
 
 /** Khung bên phải của chế độ 2D. */
 export function Inspector({ problems }: { problems: Problems }) {
@@ -16,7 +17,7 @@ export function Inspector({ problems }: { problems: Problems }) {
     <Tabs value={tab} tabs={tabs} onChange={next => setState({ tab: next })} />
     {tab === "piece" ? <PieceInfo /> : tab === "fabric" ? <FabricFields settings={marker.settings} /> : <RunFields settings={marker.settings} />}
     <div className="mt-auto flex shrink-0 flex-col gap-2">
-      {marker.stale && <Notice kind="warn" title="Cài đặt vải đã đổi">Các lần chạy cũ tính theo cài đặt trước. Nên giác lại.</Notice>}
+      {isStale(marker) && <Notice kind="warn" title="Cài đặt vải đã đổi">Các lần chạy cũ tính theo cài đặt trước. Nên giác lại.</Notice>}
       {!marker.job && <Status problems={problems} />}
     </div>
   </>
@@ -63,15 +64,20 @@ function PieceInfo() {
   </>
 }
 
+/** Khổ và chiều vải thuộc về mã hàng nên chỉ sửa ở bước Đơn, rập, vải; ở đây chỉ nhắc lại. */
 function FabricFields({ settings }: { settings: Settings }) {
+  const id = useEditor(s => s.id), { whole } = readPlace(location.hash)
   return <>
     <div className="grid grid-cols-2 gap-2 pt-0.5">
-      <NumberField label="Khổ vải" unit="cm" min={60} max={320} value={settings.width / 10} onChange={v => changeSettings({ width: v * 10 })} />
       <NumberField label="Biên mỗi bên" unit="cm" max={20} step={0.5} value={settings.margin / 10} onChange={v => changeSettings({ margin: v * 10 })} />
       <NumberField label="Khoảng cách" unit="mm" max={50} step={0.5} value={settings.gap} onChange={gap => changeSettings({ gap })} />
       <NumberField label="Đầu bàn" unit="cm" max={50} step={0.5} value={settings.endLoss / 10} onChange={v => changeSettings({ endLoss: v * 10 })} />
     </div>
-    <Choices<Direction> label="Chiều vải" value={settings.direction} options={directions} onChange={direction => changeSettings({ direction })} />
+    <div>
+      <Row label="Khổ vải">{cm(settings.width, settings.width % 10 ? 1 : 0)} cm</Row>
+      <Row label="Chiều vải">{directions[settings.direction].name}</Row>
+    </div>
+    <a href={markerHash(id, { whole, step: "order" })} className="font-semibold text-accent hover:underline">Sửa khổ vải, chiều vải</a>
   </>
 }
 

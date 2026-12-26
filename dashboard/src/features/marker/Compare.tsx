@@ -1,9 +1,9 @@
-import { useState, type ReactNode } from "react"
+import type { ReactNode } from "react"
 import { Download } from "lucide-react"
-import { money, parseBig } from "../../lib/format"
+import { money } from "../../lib/format"
 import { save } from "../../lib/save"
 import { pieces } from "../../demo/orders"
-import { Button, Dialog, NumberField, Row } from "./ui"
+import { Button, NumberField, Row } from "./ui"
 import { Cloth, EndLine } from "./Cloth"
 import { normsCsv, savings, usage } from "./usage"
 import { markerDxf, markerPlt, toSvg } from "./exportMarker"
@@ -11,7 +11,7 @@ import { FabricPiece } from "./FabricPiece"
 import { meters, num, percent } from "./format"
 import { setsPerPly } from "./layout"
 import { markerHash } from "./place"
-import { changeSettings, runName, setPrice, useEditor, type Marker, type Run } from "./store"
+import { changeSettings, isStale, runName, useEditor, type Marker, type Run } from "./store"
 
 export type Pair = { chosen?: Run; other?: Run }
 const lower = (run: Run) => runName(run).toLowerCase()
@@ -35,7 +35,7 @@ export function Compare({ marker, runs, pair, approved, whole, onPick }: {
   if (!chosen) return <div className="mx-auto flex w-full max-w-350 flex-col items-start gap-3 px-4 py-6">
     <h2 className="text-xl">Chưa có kết quả để so sánh</h2>
     <p>{marker.job ? "Sơ đồ đang chạy. Đợi chạy xong hoặc dừng để giữ kết quả tốt nhất."
-      : marker.stale ? "Cài đặt vải đã đổi, các lần chạy cũ không còn đúng. Giác lại để so sánh."
+      : isStale(marker) ? "Cài đặt vải đã đổi, các lần chạy cũ không còn đúng. Giác lại để so sánh."
         : "Cần ít nhất một lần chạy hợp lệ, đặt đủ chi tiết."}</p>
     <a href={back} className="font-semibold text-accent hover:underline">Đến màn giác</a>
   </div>
@@ -57,7 +57,7 @@ export function Compare({ marker, runs, pair, approved, whole, onPick }: {
         onPick={run => onPick({ chosen: run, other: run === other ? chosen : other })} />
     </div>
     <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-[2fr_1.1fr_1fr]">
-      <Figures marker={marker} chosen={chosen} other={other} />
+      <Figures marker={marker} chosen={chosen} other={other} priceHash={markerHash(marker.id, { whole, step: "price" })} />
       <Norms marker={marker} run={chosen} />
       <Handover marker={marker} run={chosen} approved={approved} />
     </div>
@@ -100,8 +100,9 @@ function Card({ title, note, children }: { title: string; note: string; children
   </section>
 }
 
-function Figures({ marker, chosen, other }: { marker: Marker; chosen: Run; other?: Run }) {
-  const price = useEditor(s => s.prices[marker.code]), [asking, setAsking] = useState(false)
+/** Giá vải nhập ở bước Đơn, rập, vải; `priceHash` mở đúng ô đó. */
+function Figures({ marker, chosen, other, priceHash }: { marker: Marker; chosen: Run; other?: Run; priceHash: string }) {
+  const price = useEditor(s => s.prices[marker.code])
   const now = usage(marker, chosen), before = other && usage(marker, other)
   const shorter = other && signed((chosen.length - other.length) / 10, 1, " cm")
   const rows: [string, string | undefined, string, string | undefined][] = [
@@ -125,32 +126,15 @@ function Figures({ marker, chosen, other }: { marker: Marker; chosen: Run; other
             <th scope="row">Tiền tiết kiệm được</th>
             <td colSpan={2} className="text-muted">
               {gain ? <>{gain.metres < 0 && "−"}{num(Math.abs(gain.metres), 3)} m × {money(price)}/m </> : "Chưa có giá vải"}
-              {gain && <button type="button" onClick={() => setAsking(true)} className="ml-1 font-semibold text-accent hover:underline">Sửa giá</button>}
+              {gain && <a href={priceHash} className="ml-1 font-semibold text-accent hover:underline">Sửa giá</a>}
             </td>
             <td>{gain ? <strong className="whitespace-nowrap">{gain.money < 0 && "−"}{money(Math.abs(gain.money))}</strong>
-              : <Button onClick={() => setAsking(true)}>Nhập giá</Button>}</td>
+              : <Button onClick={() => { location.hash = priceHash }}>Nhập giá</Button>}</td>
           </tr>}
         </tbody>
       </table>
     </div>
-    {asking && <PriceDialog code={marker.code} price={price} onClose={() => setAsking(false)} />}
   </Card>
-}
-
-/** Giá vải dùng chung cho mọi sơ đồ của mã hàng. */
-function PriceDialog({ code, price, onClose }: { code: string; price?: number; onClose: () => void }) {
-  const [text, setText] = useState(price ? num(price) : ""), value = parseBig(text), wrong = text.trim() !== "" && value === null
-  const submit = () => { if (!wrong) { setPrice(code, value); onClose() } }
-  return <Dialog title={`Giá vải của mã ${code}`} onClose={onClose} actions={<>
-    <Button onClick={onClose}>Hủy</Button><Button kind="primary" disabled={wrong} onClick={submit}>Lưu</Button>
-  </>}>
-    <label className="flex flex-col gap-1 text-xs text-muted">Đơn giá (đ/m)
-      <input inputMode="numeric" autoComplete="off" autoFocus placeholder="Ví dụ 95.000" value={text} aria-invalid={wrong}
-        onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); submit() } }}
-        className="min-h-9 rounded border border-control bg-surface px-2.5 text-[13px] font-semibold text-ink aria-[invalid=true]:border-bad" />
-      {wrong && <span className="text-bad">Đơn giá phải là số lớn hơn 0.</span>}
-    </label>
-  </Dialog>
 }
 
 function Norms({ marker, run }: { marker: Marker; run: Run }) {

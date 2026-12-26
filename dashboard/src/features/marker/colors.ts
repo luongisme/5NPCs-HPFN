@@ -15,6 +15,9 @@ const nightColors: Record<Size, { fill: string; line: string }> = {
 }
 const pair = (size: Size, part: "fill" | "line") => `light-dark(${paperColors[size][part]}, ${nightColors[size][part]})`
 
+/** Màu của hình rập không nói về cỡ nào. */
+export const pieceTint = "light-dark(#9db4df, #5b78b4)"
+
 /** Màu trên màn hình, tự đổi theo giao diện sáng hoặc tối. */
 export const sizeColors: Record<Size, { fill: string; line: string }> = {
   S: { fill: pair("S", "fill"), line: pair("S", "line") },

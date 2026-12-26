@@ -34,16 +34,26 @@ export type Settings = {
   /** Phần trăm vải dự phòng cộng vào định mức. */
   reserve: number
   direction: Direction
+  /** Độ co dọc và ngang, phần trăm. */
+  shrinkX: number
+  shrinkY: number
+  /** Hoa văn: 0 trơn, 1 kẻ dọc, 2 kẻ ngang, 3 caro. */
+  print: number
   quick: boolean
   maxSeconds: number
   goal: number
   stopAtGoal: boolean
 }
+/** Phần cài đặt thuộc về vải, dùng chung cho mọi sơ đồ của một mã hàng. */
+export type Fabric = Pick<Settings, "width" | "direction" | "maxLength" | "maxPlies" | "shrinkX" | "shrinkY" | "print">
+export const fabricOf = ({ width, direction, maxLength, maxPlies, shrinkX, shrinkY, print }: Settings): Fabric =>
+  ({ width, direction, maxLength, maxPlies, shrinkX, shrinkY, print })
+
 export const lengthLimit = 8000
 export const pliesLimit = 80
 export const defaults: Settings = {
   width: 1500, margin: 0, maxLength: lengthLimit, gap: 0, endLoss: 0, maxPlies: pliesLimit, reserve: 3,
-  direction: 0, quick: false, maxSeconds: 100, goal: 86, stopAtGoal: false,
+  direction: 0, shrinkX: 0, shrinkY: 0, print: 0, quick: false, maxSeconds: 100, goal: 86, stopAtGoal: false,
 }
 
 export function toPiece({ id, size, quantity, vertices }: OrderPiece, name: string): Piece {

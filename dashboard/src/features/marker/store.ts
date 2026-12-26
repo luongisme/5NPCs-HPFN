@@ -2,11 +2,12 @@ import { useSyncExternalStore } from "react"
 import { measure, splitPlies, type PlanKey } from "./cutplan"
 import { num } from "./format"
 import {
-  defaults, efficiencyOf, emptyItems, findProblems, findSpot, isValid, lengthOf, nextId, shapeOf, slideDistance,
-  turn, usableWidth, type Item, type Settings,
+  defaults, efficiencyOf, emptyItems, fabricOf, findProblems, findSpot, isValid, lengthOf, nextId, shapeOf, slideDistance,
+  turn, usableWidth, type Fabric, type Item, type Settings,
 } from "./layout"
-import type { Point, Ratio, Size } from "../../lib/plan"
-import { orderOf, orders, pieces, type RecordedPlacement } from "../../demo/orders"
+import type { ColorRow } from "../../lib/orderTable"
+import { sizes, type Order, type Point, type Ratio, type Size } from "../../lib/plan"
+import { addOrder, orderOf, orders, orderWithPattern, pieces, type RecordedPlacement } from "../../demo/orders"
 
 export type Curve = [seconds: number, efficiency: number][]
 export type Run = {
@@ -39,8 +40,8 @@ export type Marker = Snapshot & {
   plies: number
   settings: Settings
   runs: Run[]
-  /** Cài đặt vải đã đổi sau lần chạy gần nhất. */
-  stale: boolean
+  /** Cài đặt lúc có lần chạy gần nhất, để biết vải đã đổi từ đó hay chưa. */
+  ran: Settings
   undo: Snapshot[]
   redo: Snapshot[]
   job: Job | null
@@ -70,7 +71,9 @@ export type State = {
   grain: boolean
   /** Bước nhích bằng phím mũi tên, mm. */
   nudge: number
-  toast: string | null
+  toast: { text: string; undo?: () => void } | null
+  /** Số lượng đặt theo từng màu của mỗi mã hàng. */
+  colors: Record<string, ColorRow[]>
   /** Giá vải theo mã hàng, đồng mỗi mét. */
   prices: Record<string, number>
   /** Bộ lọc và các mã đang mở ra trong danh sách, giữ lại khi mở một sơ đồ rồi quay về. */
@@ -96,7 +99,7 @@ function addRun(marker: Marker, kind: Run["kind"], seconds: number, items: Item[
     id: nextId(), kind, number: marker.runs.filter(r => r.kind === kind).length + 1, seconds, length, width, gap: marker.settings.gap, items, curve,
     efficiency: efficiencyOf(pieces, items, length, width), placed: items.filter(i => i.placed).length,
   }
-  return { ...marker, items, runs: [...marker.runs, run], run: run.id, dirty: false, stale: false }
+  return { ...marker, items, runs: [...marker.runs, run], run: run.id, dirty: false, ran: marker.settings }
 }
 export const runName = ({ kind, number }: Run) =>
   kind === "plan" ? "Bản phương án" : kind === "hand" ? `Chỉnh tay ${number}` : `Lần ${number}`
@@ -104,11 +107,12 @@ export const runName = ({ kind, number }: Run) =>
 const sameCode = (markers: Marker[], code: string) => markers.filter(m => m.code === code)
 
 function newMarker(markers: Marker[], code: string, ratio: Ratio, plies: number): Marker {
-  const { pieces, width } = orderOf(code), mates = sameCode(markers, code)
+  const { pieces, width } = orderOf(code), mates = sameCode(markers, code), fabric = mates[0] ? fabricOf(mates[0].settings) : { width }
+  const settings = { ...defaults, ...fabric, goal: markers.length ? 84 : defaults.goal }
   return {
     id: `m${markers.length + 1}`, code, name: `SD-${String(mates.length + 1).padStart(2, "0")}`, team: mates[0]?.team ?? "Tổ sơ đồ 1",
-    recording: null, ratio, plies, settings: { ...defaults, width, goal: markers.length ? 84 : defaults.goal },
-    items: emptyItems(pieces, ratio), run: null, dirty: false, runs: [], stale: false, undo: [], redo: [],
+    recording: null, ratio, plies, settings, ran: settings,
+    items: emptyItems(pieces, ratio), run: null, dirty: false, runs: [], undo: [], redo: [],
     job: null, filling: false, queued: false, review: null,
   }
 }
@@ -135,6 +139,7 @@ function firstMarkers(): Marker[] {
 export const firstState = (): State => ({
   markers: firstMarkers(), id: "m1", selection: new Set(), tool: "select", solid: false, tab: "piece", solidTab: "layers",
   plan: "A", table: 0, layers: null, highlight: null, grain: true, nudge: 10, toast: null, prices: {},
+  colors: Object.fromEntries(orders.map(o => [o.code, [{ name: "Vải chính", amounts: { ...o.ordered } }]])),
   list: { query: "", status: null, open: new Set() },
 })
 let state = firstState()
@@ -158,10 +163,15 @@ function patch(change: (marker: Marker) => Marker, id = state.id, rest: Partial<
 }
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined
-export function toast(text: string) {
+export function toast(text: string, undo?: () => void) {
   clearTimeout(toastTimer)
-  toastTimer = setTimeout(() => setState({ toast: null }), 4200)
-  setState({ toast: text })
+  toastTimer = setTimeout(() => setState({ toast: null }), undo ? 9000 : 4200)
+  setState({ toast: { text, undo } })
+}
+export function undoToast() {
+  const undo = state.toast?.undo
+  setState({ toast: null })
+  undo?.()
 }
 const limitText = (s: Settings) => `${num(s.maxLength / 1000, s.maxLength % 1000 ? 1 : 0)} m`
 
@@ -367,12 +377,67 @@ export function run(command: Command) {
 }
 
 /* ---------- cài đặt ---------- */
-const fabricKeys: (keyof Settings)[] = ["width", "margin", "gap", "direction"]
-export function changeSettings(change: Partial<Settings>) {
-  patch(m => ({
-    ...m, settings: { ...m.settings, ...change },
-    stale: m.stale || m.runs.length > 0 && fabricKeys.some(key => key in change && change[key] !== m.settings[key]),
-  }))
+/** Đổi một trong các mục này thì các lần chạy cũ không còn đúng. */
+const fabricKeys: (keyof Settings)[] = ["width", "margin", "gap", "direction", "shrinkX", "shrinkY", "print"]
+const outdates = (m: Marker, change: Partial<Settings>) => fabricKeys.some(key => key in change && change[key] !== m.settings[key])
+export const isStale = (m: Marker) => m.runs.length > 0 && outdates(m, m.ran)
+const withSettings = (m: Marker, change: Partial<Settings>): Marker => ({ ...m, settings: { ...m.settings, ...change } })
+export const changeSettings = (change: Partial<Settings>) => patch(m => withSettings(m, change))
+
+/** Bỏ lần giác đang chạy hoặc đang chờ, trả sơ đồ về như trước khi chạy. */
+const halt = (m: Marker): Marker =>
+  ({ ...m, ...(m.job && { ...m.job.before, undo: m.undo.slice(0, -1) }), job: null, queued: false })
+
+/** Đổi vải cho mọi sơ đồ của mã hàng. Trả về false khi chưa đổi được. */
+export function changeFabric(code: string, change: Partial<Fabric>) {
+  const mates = sameCode(state.markers, code), affected = mates.some(m => outdates(m, change))
+  if (affected && mates.some(m => m.filling)) {
+    toast("Đang xếp chi tiết cho mã này. Đợi xong rồi đổi vải.")
+    return false
+  }
+  const stops = affected && mates.some(m => m.job || m.queued)
+  setState({
+    markers: state.markers.map(m => m.code === code ? withSettings(affected ? halt(m) : m, change) : m), table: 0, layers: null,
+  })
+  if (stops) {
+    toast(`Đã dừng các sơ đồ đang chạy và đang chờ của mã ${code} vì vải thay đổi.`)
+    runQueue()
+  }
+  return true
+}
+
+/* ---------- đơn hàng ---------- */
+export const orderedOf = (colors: ColorRow[]) =>
+  Object.fromEntries(sizes.map(size => [size, colors.reduce((sum, c) => sum + c.amounts[size], 0)])) as Ratio
+/** Trả về hàm khôi phục các dòng màu trước khi đổi. */
+export function setColors(code: string, rows: ColorRow[]) {
+  const before = state.colors[code]
+  setState({ colors: { ...state.colors, [code]: rows } })
+  return () => { setColors(code, before) }
+}
+/** Phương án cắt ghi sẵn chỉ đúng với đơn một màu và đúng số lượng lúc lập. */
+export const isOriginalOrder = (code: string, colors: ColorRow[]) => {
+  const { ordered } = orderOf(code)
+  return colors.length === 1 && sizes.every(size => colors[0].amounts[size] === ordered[size])
+}
+
+/**
+ * Nhận đơn từ file JSON của đề và trả về sơ đồ cần mở. Rập đã có thì chỉ thay số lượng và khổ vải của mã đó;
+ * rập mới thì thêm một mã hàng với một sơ đồ trống, mỗi cỡ có đặt một bộ.
+ */
+export function importOrder(name: string, order: Order) {
+  const known = orderWithPattern(order.pieces), amounts: Ratio = { S: 0, M: 0, L: 0, XL: 0, ...order.order }
+  if (!known) {
+    const { code } = addOrder(name, order), ratio = Object.fromEntries(sizes.map(size => [size, amounts[size] ? 1 : 0])) as Ratio
+    setColors(code, [{ name: "Vải chính", amounts }])
+    toast(`Đã thêm mã hàng ${code}.`)
+    return addMarker(code, ratio, Math.min(...sizes.filter(size => ratio[size]).map(size => amounts[size])))
+  }
+  const { code } = known, [first] = sameCode(state.markers, code), [before] = state.colors[code], { width } = first.settings
+  if (!changeFabric(code, { width: order.W })) return null
+  const restore = setColors(code, [{ name: before.name, amounts }])
+  toast(`Đã nhập đơn của mã ${code}.`, () => { if (changeFabric(code, { width })) restore() })
+  return active().code === code ? state.id : first.id
 }
 
 /* ---------- các lần chạy ---------- */
@@ -393,7 +458,7 @@ export function statusOf(m: Marker): Status {
   if (isRunning(m)) return "running"
   if (m.queued) return "queued"
   if (m.run === null) return "new"
-  if (m.review?.run === m.run && !m.stale) return m.review.approved ? "approved" : "review"
+  if (m.review?.run === m.run && !isStale(m)) return m.review.approved ? "approved" : "review"
   return "done"
 }
 /** Các lần chạy đủ chi tiết và còn đúng với cài đặt vải hiện tại; chỉ những bản này được so sánh và duyệt. */
@@ -402,10 +467,10 @@ export const readyRuns = ({ runs, settings }: Pick<Marker, "runs" | "settings">)
 
 /** Gửi lần chạy đang xem sang bước duyệt. Chỉ nhận sơ đồ đã lưu, hợp lệ và đủ chi tiết. */
 export function requestReview() {
-  const { run, dirty, stale, items, settings, name, code } = active()
+  const marker = active(), { run, dirty, items, settings, name, code } = marker
   if (isBusy(state) || run === null) return
   if (dirty) return toast("Lưu bản chỉnh tay trước khi duyệt.")
-  if (stale) return toast("Cài đặt vải đã đổi. Giác lại trước khi duyệt.")
+  if (isStale(marker)) return toast("Cài đặt vải đã đổi. Giác lại trước khi duyệt.")
   if (items.some(i => !i.placed) || !isValid(findProblems(pieces, items, settings))) return toast("Sơ đồ chưa đủ chi tiết hoặc chưa hợp lệ.")
   patch(m => ({ ...m, review: { run, approved: false } }))
   toast(`Đã gửi duyệt ${name} của mã ${code}.`)
@@ -416,7 +481,7 @@ export function approve(id: number) {
   if (!found || isBusy(state)) return
   patch(m => ({
     ...(id === m.run && !m.dirty ? m : remember(m)),
-    items: found.items, run: id, dirty: false, stale: false, queued: false, review: { run: id, approved: true },
+    items: found.items, run: id, dirty: false, ran: m.settings, queued: false, review: { run: id, approved: true },
   }), state.id, { selection: new Set() })
   toast(`Đã duyệt ${runName(found).toLowerCase()} của ${marker.code} ${marker.name}.`)
 }

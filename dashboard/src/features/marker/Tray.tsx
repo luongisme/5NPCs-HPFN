@@ -7,11 +7,11 @@ import { sizeColors } from "./colors"
 import { dragPieces, over, track, type Surfaces } from "./pointer"
 import { activeMarker, fillTray, getState, isBusy, placeOne, pullFromTray, useEditor } from "./store"
 
-/** Hình cỡ M của từng loại chi tiết, thu vừa ô 96×32. */
+/** Hình của từng loại chi tiết, ưu tiên cỡ M, thu vừa ô 96×32. */
 function samplesOf(code: string) {
   const { pieceNames, pieceList } = orderOf(code)
   return pieceNames.map(name => {
-    const { points } = pieceList.find(p => p.name === name && p.size === "M")!, box = bounds(points)
+    const same = pieceList.filter(p => p.name === name), { points } = same.find(p => p.size === "M") ?? same[0], box = bounds(points)
     const w = box.right - box.left, h = box.bottom - box.top, scale = Math.max(w / 92, h / 30)
     return { name, scale, path: outline(points), viewBox: `${box.left - (96 * scale - w) / 2} ${box.top - (32 * scale - h) / 2} ${96 * scale} ${32 * scale}` }
   })

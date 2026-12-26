@@ -2,11 +2,11 @@ import { useMemo, useState, type ReactNode } from "react"
 import { Button, Dialog, Row } from "./ui"
 import { planNames, sizeAreas, splitPlies, type Metrics, type PlanKey } from "./cutplan"
 import { num, percent, ratioText } from "./format"
-import { setsPerPly, usableWidth, type Settings } from "./layout"
+import { setsPerPly, type Settings } from "./layout"
 import { sizes } from "../../lib/plan"
 import { orderOf } from "../../demo/orders"
 import { sizeColors } from "./colors"
-import { activeMarker, choosePlan, openMarker, planMetrics, planSheets, useEditor } from "./store"
+import { activeMarker, choosePlan, isOriginalOrder, openMarker, planMetrics, planSheets, useEditor } from "./store"
 
 const keys = Object.keys(planNames) as PlanKey[]
 
@@ -14,11 +14,12 @@ const keys = Object.keys(planNames) as PlanKey[]
 export function CutPlans() {
   const { code, settings } = useEditor(activeMarker), markers = useEditor(s => s.markers), plan = useEditor(s => s.plan)
   const [details, setDetails] = useState(false)
-  const { cutting, ordered, width } = orderOf(code)
+  const { cutting, ordered, width } = orderOf(code), colors = useEditor(s => s.colors[code])
   if (!cutting) return <p className="mt-2 text-muted">Mã hàng này chưa có phương án ghi sẵn.</p>
-  if (usableWidth(settings) !== width || settings.gap || settings.direction) {
-    return <p className="mt-2 text-muted">Chưa có phương án ghi sẵn cho cài đặt vải này. Đổi lại khổ, khoảng cách và chiều vải ở chế độ 2D để xem.</p>
-  }
+  const changed = !isOriginalOrder(code, colors) ? ["số lượng", "bước Đơn, rập, vải"]
+    : settings.width !== width || settings.direction ? ["khổ và chiều vải", "bước Đơn, rập, vải"]
+      : settings.margin || settings.gap ? ["biên và khoảng cách", "tab Vải của chế độ 2D"] : null
+  if (changed) return <p className="mt-2 text-muted">Chưa có phương án ghi sẵn cho {changed[0]} này. Đổi lại ở {changed[1]} để xem.</p>
   const metrics = Object.fromEntries(keys.map(key => [key, planMetrics(markers, code, key, settings)])) as Record<PlanKey, Metrics>
   const now = metrics[plan]
   return <>

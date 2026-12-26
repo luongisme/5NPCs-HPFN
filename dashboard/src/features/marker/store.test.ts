@@ -1,9 +1,12 @@
 import { beforeEach, expect, test } from "vitest"
 import { orderOf, pieces } from "../../demo/orders"
+import type { Order } from "../../lib/plan"
+import file228 from "../../../../data/sample/228.json"
 import { findProblems, isValid, lengthOf, pliesLimit } from "./layout"
 import {
-  activeMarker, addMarker, approve, changeSettings, choosePlan, dragBy, drop, firstState, getState, nest, planMetrics, readyRuns, redo, reopen,
-  requestReview, run, runQueue, saveHand, select, setState, startDrag, statusOf, stopJob, tablesOf, tick, undo,
+  activeMarker, addMarker, approve, changeFabric, changeSettings, choosePlan, dragBy, drop, firstState, getState, importOrder, isOriginalOrder,
+  isStale, nest, orderedOf, planMetrics, readyRuns, redo, reopen, requestReview, run, runQueue, saveHand, select, setColors, setState, startDrag,
+  statusOf, stopJob, tablesOf, tick, undo, undoToast,
 } from "./store"
 
 const marker = () => activeMarker(getState())
@@ -81,9 +84,9 @@ test("giác tự động phát lại bản ghi, hoàn tác về sơ đồ cũ", 
 
 test("đổi cài đặt vải thì nhắc giác lại, đổi mục tiêu thì không", () => {
   changeSettings({ goal: 90 })
-  expect(marker().stale).toBe(false)
+  expect(isStale(marker())).toBe(false)
   changeSettings({ direction: 2 })
-  expect(marker().stale).toBe(true)
+  expect(isStale(marker())).toBe(true)
   expect(isValid(findProblems(pieces, marker().items, marker().settings))).toBe(false)
 })
 
@@ -177,4 +180,51 @@ test("chỉ so sánh các bản đủ chi tiết và còn đúng cài đặt v�
   expect(marker().review).toBeNull()
   changeSettings({ gap: 0, width: 1600 })
   expect(ready()).toBe(0)
+})
+
+test("đổi vải ở bước đơn hàng áp cho mọi sơ đồ của mã, đổi lại thì lần duyệt cũ còn hiệu lực", () => {
+  const approved = () => getState().markers.find(m => m.id === "m7")!
+  expect(statusOf(approved())).toBe("approved")
+  const { width } = approved().settings
+  expect(changeFabric("V3207-BLUE", { width: width - 20 })).toBe(true)
+  expect(getState().markers.filter(m => m.settings.width === width - 20).map(m => m.code)).toEqual(["V3207-BLUE", "V3207-BLUE"])
+  expect(statusOf(approved())).toBe("done")
+  changeFabric("V3207-BLUE", { width })
+  expect(statusOf(approved())).toBe("approved")
+})
+
+test("đổi vải thì dừng các sơ đồ đang chạy và đang chờ của mã đó, đổi số lớp tối đa thì không", async () => {
+  runQueue()
+  await expect.poll(statuses).toContain("running")
+  changeFabric("228", { maxPlies: 60 })
+  expect(statuses()).toContain("running")
+  changeFabric("228", { direction: 1 })
+  expect(statuses().filter(s => s === "running" || s === "queued")).toEqual([])
+  expect(getState().markers.every(m => m.job === null)).toBe(true)
+})
+
+const file: Order = { ...(file228 as unknown as Order), W: 1450, order: { S: 10, M: 20 } }
+
+test("nhập file có rập đã biết thì thay số lượng và khổ vải của mã đó, hoàn tác được", () => {
+  expect(importOrder("don-moi", file)).toBe("m1")
+  expect(orderedOf(getState().colors["228"])).toEqual({ S: 10, M: 20, L: 0, XL: 0 })
+  expect(isOriginalOrder("228", getState().colors["228"])).toBe(false)
+  expect(marker().settings.width).toBe(1450)
+  undoToast()
+  expect(isOriginalOrder("228", getState().colors["228"])).toBe(true)
+  expect(marker().settings.width).toBe(1500)
+})
+
+test("nhập file có rập mới thì thêm một mã hàng với sơ đồ trống", () => {
+  const id = importOrder("ma-moi", { ...file, pieces: file.pieces.slice(0, 3) })
+  expect(getState().markers.at(-1)).toMatchObject({ id, code: "ma-moi", name: "SD-01", ratio: { S: 1, M: 1, L: 0, XL: 0 }, plies: 10, run: null })
+  expect(getState().markers.at(-1)!.settings.width).toBe(1450)
+  expect(orderedOf(getState().colors["ma-moi"])).toEqual({ S: 10, M: 20, L: 0, XL: 0 })
+})
+
+test("cộng số lượng của các màu", () => {
+  const amounts = { S: 1, M: 2, L: 3, XL: 0 }, restore = setColors("228", [{ name: "Đen", amounts }, { name: "Xanh", amounts }])
+  expect(orderedOf(getState().colors["228"])).toEqual({ S: 2, M: 4, L: 6, XL: 0 })
+  restore()
+  expect(isOriginalOrder("228", getState().colors["228"])).toBe(true)
 })

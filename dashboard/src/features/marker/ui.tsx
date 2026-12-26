@@ -13,6 +13,18 @@ export function Button({ kind = "plain", className = "", ...props }: ComponentPr
   return <button type="button" className={`${buttonBase} ${buttonKinds[kind]} ${className}`} {...props} />
 }
 
+/** Nhãn, khung nhập và đơn vị. `large` dùng cho vài ô chính của một trang. */
+export function Field({ label, unit, large, children }: { label: string; unit?: string; large?: boolean; children: ReactNode }) {
+  return <label className={`flex min-w-0 flex-col gap-1 text-muted ${large ? "text-[13px]" : "text-xs"}`}>
+    {label}
+    <span className={`flex items-center gap-1 rounded border border-control bg-surface text-ink focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-accent has-[[aria-invalid=true]]:border-bad
+      ${large ? "min-h-11 px-3 text-xl" : "min-h-8.5 px-2 text-[13px]"}`}>
+      {children}
+      {unit && <span className={`whitespace-nowrap text-muted ${large ? "text-[13px]" : "text-xs"}`}>{unit}</span>}
+    </span>
+  </label>
+}
+
 type NumberFieldProps = {
   label: string
   unit: string
@@ -20,25 +32,22 @@ type NumberFieldProps = {
   min?: number
   max?: number
   step?: number
+  large?: boolean
   onChange: (value: number) => void
 }
 /** Ô nhập số. Chỉ ghi nhận khi rời ô hoặc bấm Enter, và ép về trong khoảng cho phép. */
-export function NumberField({ label, unit, value, min = 0, max = Infinity, step = 1, onChange }: NumberFieldProps) {
+export function NumberField({ label, unit, value, min = 0, max = Infinity, step = 1, large, onChange }: NumberFieldProps) {
   const [draft, setDraft] = useState<string | null>(null)
   const commit = () => {
     const next = draft?.trim() ? Number(draft) : NaN
     if (Number.isFinite(next)) onChange(Math.min(max, Math.max(min, next)))
     setDraft(null)
   }
-  return <label className="flex min-w-0 flex-col gap-1 text-xs text-muted">
-    {label}
-    <span className="flex min-h-8.5 items-center gap-1 rounded border border-control bg-surface px-2 text-[13px] text-ink focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-accent">
-      <input type="number" className="w-full min-w-0 font-semibold outline-none" min={min} max={Number.isFinite(max) ? max : undefined}
-        step={step} value={draft ?? value} onChange={e => setDraft(e.target.value)} onBlur={commit}
-        onKeyDown={e => { if (e.key === "Enter") commit() }} />
-      <span className="text-xs whitespace-nowrap text-muted">{unit}</span>
-    </span>
-  </label>
+  return <Field label={label} unit={unit} large={large}>
+    <input type="number" className="w-full min-w-0 font-semibold outline-none" min={min} max={Number.isFinite(max) ? max : undefined}
+      step={step} value={draft ?? value} onChange={e => setDraft(e.target.value)} onBlur={commit}
+      onKeyDown={e => { if (e.key === "Enter") commit() }} />
+  </Field>
 }
 
 export function Choices<T extends string | number>({ label, value, options, onChange }: {
