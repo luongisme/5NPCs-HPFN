@@ -93,9 +93,9 @@ export function useEntries(compare = false) {
   return { all: compare ? all : all.filter(isRun), error, limit, more: () => setLimit(n => n + 100) }
 }
 
-const duration = (n?: number) => n == null ? "–" : [Math.floor(Math.round(n) / 60), Math.round(n) % 60].map(v => String(v).padStart(2, "0")).join(":")
-const direction = (e: Entry) => directions[e.direction]?.name ?? "–"
-const width = (e: Entry) => e.width ? cm(e.width, e.width % 10 ? 1 : 0) + " cm" : "–"
+export const duration = (n?: number) => n == null ? "–" : [Math.floor(Math.round(n) / 60), Math.round(n) % 60].map(v => String(v).padStart(2, "0")).join(":")
+export const direction = (e: Entry) => directions[e.direction]?.name ?? "–"
+export const width = (e: Entry) => e.width ? cm(e.width, e.width % 10 ? 1 : 0) + " cm" : "–"
 
 export function runLabel(e: Entry) {
   const title = e.run ? e.run.name + " · " + runName(e.run) : "Kế hoạch · " + e.code

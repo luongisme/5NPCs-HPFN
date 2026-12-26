@@ -2,7 +2,7 @@
 
 @theme {
   --font-sans: "Be Vietnam Pro", sans-serif;
-  --font-mono: "JetBrains Mono", monospace;
+  --font-mono: "Be Vietnam Pro", sans-serif;
 
   /* Names used by the marker page; they follow the theme below. */
   --color-ink: var(--fg);
@@ -56,7 +56,7 @@
   --sweep: #33729e;
   --fl: 88%;
   --st: 36%;
-  --mono: "JetBrains Mono", monospace;
+  --mono: "Be Vietnam Pro", sans-serif;
   --brand: #042854;
   --pattern: #dfebf5;
   --end-line: #415970;
@@ -372,4 +372,4 @@
 @media (max-width: 840px) { .npc-chat :is(th, td) { padding: 8px } }
 .utility.bar-link { display: inline-flex; align-items: center; gap: 6px; width: auto; padding-inline: 10px; font-size: 13px; font-weight: 600; white-space: nowrap }
 .bar-link[aria-current] { background: rgb(255 255 255 / .16) }
-@media (max-width: 1500px) { .utility.bar-link { width: 32px; padding: 0; & span { display: none } } }
+@media (max-width: 1400px) { .utility.bar-link { width: 32px; padding: 0; & span { display: none } } }

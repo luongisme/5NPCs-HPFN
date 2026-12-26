@@ -219,7 +219,7 @@ export function History({
   return (
     <>
       <div className="flex items-center gap-3 mb-[18px] flex-wrap">
-        <h1 className="text-[25px] leading-[1.25] tracking-[-0.025em] font-semibold mr-auto m-0">
+        <h1 className="text-[22px] leading-[1.25] tracking-[-0.025em] font-semibold mr-auto m-0">
           Lịch sử
         </h1>
         <div className="w-[260px] max-[600px]:w-full">
@@ -253,7 +253,7 @@ export function History({
 
       {filtered.length > 0 && (
         <>
-          <Panel className="overflow-x-auto">
+          <Panel className="relative overflow-x-auto">
             <table className="w-full border-collapse whitespace-nowrap text-right text-[13px]">
               <thead>
                 <tr className="bg-(--surface-muted) text-(--fg-muted)">

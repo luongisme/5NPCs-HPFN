@@ -18,7 +18,7 @@ input[readonly] {border-color:var(--border);color:var(--fg-muted)}
 input[type=number], .pattern-piece b, [class~="font-(--mono)"], .run-card strong, dd.tabular-nums {font-family:var(--mono);}
 dd.tabular-nums {font-weight:600;letter-spacing:-.025em}
 @media(max-width:440px) {dd.tabular-nums {font-size:14px;white-space:normal}}
-.panel, .run-card, .workbench section.rounded.border,.workbench div.overflow-x-auto.rounded.border {border-radius:8px;box-shadow:0 1px 2px #071d3c08}
+.panel, .workbench section.rounded.border,.workbench div.overflow-x-auto.rounded.border {border-radius:8px;box-shadow:0 1px 2px #071d3c08}
 .panel > div:first-child:has(>h2) {background:var(--surface-muted);}
 .pattern-piece {position:relative; background:var(--surface);}
 .pattern-piece svg {background-image:radial-gradient(circle,var(--grid-line) .75px, transparent 1px); background-size:12px 12px;stroke-width:1.3;}
@@ -29,10 +29,11 @@ table thead th {font-weight:600!important}
 table tfoot tr {background:var(--primary-soft);border-top:2px solid var(--border-strong);color:var(--brand)}
 table tbody tr {transition:background-color 100ms}
 table tbody tr:hover:not(.bg-accent-soft) {background-color:color-mix(in srgb,var(--primary-soft) 65%,var(--surface))}
-.order-group {background:var(--surface-muted)}
+.order-group {background:var(--surface)}
 .order-group:hover {background:var(--primary-soft)}
 .marker-row td:nth-child(5),.marker-row td:nth-child(6) {font-family:var(--mono)}
 .workbench [role=toolbar] button {font-size:11px; font-weight:600;}
+.workbench [role=toolbar] button span.text-muted {font-size:10px;font-weight:400}
 .workbench [role=toolbar] button[aria-pressed=true] {box-shadow:inset 3px 0 var(--primary);}
 .workbench [role=toolbar] button:disabled {opacity:.57}
 .workbench section[aria-label="Khay chi tiết"] button {font-size:11px}
@@ -68,7 +69,7 @@ dialog::backdrop {background:#071d3c77}
 .utility {width:32px;height:32px;justify-content:center;flex:none;cursor:pointer;border-radius:5px}
 .utility svg {width:16px;height:16px}
 .utility svg.mascot {width:26px;height:26px}
-.identity {flex:0 0 116px;line-height:1.35;border-right:1px solid #425a74;padding-right:6px}
+.identity {flex:0 0 116px;line-height:1.35;margin-left:6px;border-inline:1px solid #425a74;padding-inline:8px}
 .identity > * {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .identity small {color:#bbd2e9;font-size:11px}
 .workspace-slot nav {margin:0 6px;align-self:stretch}
@@ -138,7 +139,7 @@ dialog::backdrop {background:#071d3c77}
   .page-actions {justify-content:space-between}
   .page-actions > div {margin-left:0}
   .page-actions .order-actions > span {max-width:none;flex-basis:100%}
-  .identity {border:0;flex:1}
+  .identity {border-right:0;flex:1}
   .utilities {gap:0;padding-left:3px}
 }
 @media(max-width:560px) {
@@ -153,19 +154,27 @@ dialog::backdrop {background:#071d3c77}
   .page-actions .review-state {flex-direction:column}
 }
 @media(pointer:coarse) {
-  .page-actions button:not(dialog *),.utility,.workspace-slot nav a,.workbench button:not([aria-label*="đã đặt"]) {min-height:44px}
-  .utility,.page-actions button[aria-label]:not(dialog *) {min-width:44px}
+  .logo,.utility,.workspace-slot nav a,.page-actions button:not(dialog *),.workbench button:not([aria-label*="đã đặt"]) {min-width:44px;min-height:44px}
+  .workbench :is(select,a,label:has(input[type=checkbox],input[type=radio]),label > span:has(input),label:has(>input[type=search])) {min-height:44px}
 }
 
 .workbench {
-  --spacing:.22rem;
-  --text-xs:.6875rem; --text-sm:.78125rem; --text-base:.875rem;
+  --spacing:.25rem;
+  --text-xs:.75rem; --text-sm:.8125rem; --text-base:.875rem;
   --text-lg:1rem; --text-xl:1.125rem; --text-2xl:1.25rem;
-  font-size:12px;
+  font-size:13px;
 }
-.workbench aside[aria-labelledby="fabric-title"] h2 {background:var(--surface-muted);border-radius:6px;padding:9px 12px}
+/* Màn giác giữ khoảng cách sát hơn để sơ đồ được nhiều chỗ nhất. */
+.workbench.editor {--spacing:.22rem}
+.workbench, .workbench * {scrollbar-width:thin;scrollbar-color:var(--border-strong) transparent}
+.workbench .page-card {
+  min-width:0; padding:20px; border:1px solid var(--border); border-radius:8px; background:var(--surface);
+}
+@media(max-width:599px) {
+  .workbench .page-card {padding:16px}
+  .workbench .page-card button {white-space:normal}
+}
 .workbench .data-table td, .marker-row td:nth-child(6),.marker-row td:nth-child(5) {font-variant-numeric:tabular-nums}
-.workbench section[aria-label="Khay chi tiết"] > div {scrollbar-width:thin}
 .workbench section[aria-label="Khay chi tiết"] > div > div {padding-block:5px}
 .workbench [aria-label="Chỉ số sơ đồ"] strong {transition:color 150ms}
 .workbench [aria-label="Các lần chạy"] > div:first-child {flex-wrap:wrap}
@@ -183,7 +192,7 @@ dialog::backdrop {background:#071d3c77}
   .workbench [aria-label="Các lần chạy"] > div:first-child > span.text-xs {display:none}
 }
 @media(min-width:768px) and (max-height:680px) {
-  .workbench [role=toolbar] button {min-height:34px}
+  @media(pointer:fine) { .workbench [role=toolbar] button {min-height:34px} }
   .workbench section[aria-label="Khay chi tiết"] svg {height:17px}
   .workbench [aria-label="Chỉ số sơ đồ"] {padding-block:3px;min-height:46px}
   .workbench [aria-label="Các lần chạy"] {padding-block:4px}
@@ -203,9 +212,16 @@ dialog::backdrop {background:#071d3c77}
   .page-actions .order-actions > span {flex-basis:auto}
 }
 
+.order-table :is(th,td) {overflow-wrap:anywhere}
+@media(min-width:768px) and (max-width:1100px) {
+  .workbench .order-table :is(th,td) {padding-inline:5px}
+  .workbench .marker-row th {padding-left:32px!important}
+  .workbench .marker-row td span {white-space:normal}
+}
 @media(max-width:767px) {
-  .workbench table:has(.order-group) {min-width:0;table-layout:auto}
-  .workbench table:has(.order-group) thead {display:none}
+  .workbench .order-table,.workbench .order-table tbody {display:block}
+  .workbench .order-table thead {display:none}
+  .workbench .order-table td[colspan="7"] {display:block}
   .workbench :is(.order-group,.marker-row) {display:flex;align-items:center;gap:4px;flex-wrap:wrap;padding:8px}
   .workbench :is(.order-group,.marker-row) > :is(th,td) {padding:4px!important}
   .workbench :is(.order-group,.marker-row) th {width:100%}
@@ -229,6 +245,34 @@ dialog::backdrop {background:#071d3c77}
 
 .masthead[inert], .workbench [inert] {opacity:.55;cursor:not-allowed}
 .editor-sheet.cursor-crosshair [data-item] {pointer-events:none;opacity:.76}
+.run-log {container:run-log / inline-size}
+.run-table :is(th,td) {white-space:normal;overflow-wrap:anywhere}
+.run-table :is(th,td):nth-child(2) {text-align:left}
+.run-table thead th {position:sticky;top:0;background:var(--surface-muted)}
+.run-table tbody tr:last-child td {border-bottom:0}
+.page-card > .run-log :is(th,td):first-child {padding-left:12px}
+.page-card > .run-log :is(th,td):last-child {padding-right:12px}
+@container run-log (width < 900px) {
+  .run-table :is(th,td) {padding:6px 4px}
+  .run-table {font-size:12px}
+}
+/* Dưới 768px hoặc khi bảng nằm cạnh biểu đồ, giữ mã, hiệu suất và nút trên hàng đầu. */
+@container run-log (width < 662px) {
+  .run-table,.run-table tbody {display:block}
+  .run-table thead {position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+  .run-table tbody tr {display:flex;align-items:center;flex-wrap:wrap;gap:2px 8px;padding-block:8px;border-bottom:1px solid var(--border)}
+  .run-table td:first-child {display:contents}
+  .run-table strong {flex:1;color:var(--fg);font-size:13px}
+  .run-table td,.run-table td:first-child span {order:2;padding:0;border:0;color:var(--fg-muted)}
+  .run-table td:nth-child(4),.run-table td:last-child {order:0;color:var(--fg)}
+  .run-table tbody tr::after {content:"";order:1;flex-basis:100%}
+  .run-table td:nth-child(6) {display:none}
+  .page-card > .run-log tbody tr {padding-inline:12px}
+  .page-card > .run-log td:is(:first-child,:last-child) {padding:0}
+}
+@container run-log (width < 300px) {
+  .run-table tbody tr {column-gap:4px;font-size:11px}
+}
 .workbench .comparison {width:100%;table-layout:fixed}
 .workbench .comparison :is(th,td) {white-space:normal;overflow-wrap:anywhere;text-align:right}
 .workbench .comparison th:first-child {text-align:left}

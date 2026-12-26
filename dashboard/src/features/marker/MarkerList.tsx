@@ -44,9 +44,9 @@ export function MarkerList() {
   }
 
   return <main className="workbench min-h-[calc(100dvh-var(--bar-height))]">
-    <div className="mx-auto flex max-w-350 flex-col gap-4 px-4 py-5">
+    <div className="wrap flex flex-col gap-4 py-6">
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="mr-auto text-xl">Danh sách đơn hàng</h1>
+        <h1 className="mr-auto text-[22px]">Danh sách đơn hàng</h1>
         <label className="flex min-h-9 items-center gap-2 rounded border border-control bg-surface px-3 text-muted focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-accent max-sm:w-full">
           <Search className="size-4 shrink-0" aria-hidden="true" />
           <input type="search" aria-label="Tìm sơ đồ" placeholder="Tìm mã hàng, tên hàng, tỉ lệ cỡ" value={query}
@@ -60,15 +60,15 @@ export function MarkerList() {
         </Button>)}
       </div>
       <div className="overflow-x-auto rounded border border-line bg-surface">
-        <table className="w-full min-w-250 table-fixed text-left">
+        <table className="order-table w-full table-fixed text-left">
           <thead className="bg-panel text-xs text-muted">
             <tr className="*:px-3 *:py-2.5 *:font-normal">
               <th scope="col" className="w-[23%]">Mã hàng, sơ đồ</th>
-              <th scope="col" className="w-[13%]">Hình</th>
-              <th scope="col" className="w-[12%]">Cỡ ghép</th>
+              <th scope="col" className="w-[13%]">Sơ đồ</th>
+              <th scope="col" className="w-[12%]">Cỡ, số lượng</th>
               <th scope="col" className="w-[13%]">Trạng thái</th>
-              <th scope="col" className="w-[8%] text-right">Hiệu suất</th>
-              <th scope="col" className="w-[8%] text-right">Dài sơ đồ</th>
+              <th scope="col" className="w-[11%] text-right">Hiệu suất</th>
+              <th scope="col" className="w-[11%] text-right">Dài sơ đồ</th>
               <th scope="col" className="text-right">Việc tiếp theo</th>
             </tr>
           </thead>
@@ -83,7 +83,7 @@ export function MarkerList() {
       </div>
       <section aria-label="Đã chạy">
         <h2 className="mb-2 text-lg">Đã chạy</h2>
-        <HistoryList />
+        <div className="page-card overflow-hidden p-0!"><HistoryList /></div>
       </section>
     </div>
   </main>
@@ -100,10 +100,10 @@ function Group({ code, all, open, onToggle, children }: { code: string; all: Mar
             <ChevronRight className={`size-5 transition-transform ${open ? "rotate-90" : ""}`} aria-hidden="true" />
           </button>
           <Avatar code={code} />
-          <span><strong className="text-[15px]">{code} {sample && "· Mẫu"}</strong><br /><span className="text-muted">{name}</span></span>
+          <span><strong className="text-[15px]">{code} {sample && "· Mẫu"}</strong>{name !== code && <span className="block text-muted">{name}</span>}</span>
         </span>
       </th>
-      <td>{all.length} sơ đồ</td>
+      <td>{all.length ? all.length + " sơ đồ" : <span className="text-muted">Chưa có sơ đồ</span>}</td>
       <td>{num(setsPerPly(ordered))} sp</td>
       <td>{work.busy ? "Đang chạy" : work.error || work.status?.step || "–"}</td>
       <td colSpan={2} />

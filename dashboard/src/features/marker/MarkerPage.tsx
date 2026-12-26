@@ -53,7 +53,7 @@ type StepProps = { whole: boolean; step: Step }
 /** Màn giác cao vừa màn hình, trừ thanh điều hướng đang hiển thị. */
 function Editor({ whole, step }: StepProps) {
   const code = useEditor(s => s.code), id = useEditor(s => s.id), work = useEditor(s => s.work[code])
-  if (step === "order" || step === "price" || step === "marker" && !id && !work.busy && !work.planId && !work.error) return <main className="workbench flex min-h-[calc(100dvh-var(--bar-height))] flex-col bg-surface">
+  if (step === "order" || step === "price" || step === "marker" && !id && !work.busy && !work.planId && !work.error) return <main className="workbench flex min-h-[calc(100dvh-var(--bar-height))] flex-col">
     <OrderStep key={code} whole={whole} askPrice={step === "price"} header={buttons => <Header whole={whole} step="order">{buttons}</Header>} />
   </main>
   if (step === "cost") return <main className="workbench">
@@ -72,7 +72,7 @@ function Editor({ whole, step }: StepProps) {
     <a className="font-semibold text-accent" href={markerHash(orderId(code), { step: "order" })}>Về đơn hàng</a>
   </main>
   const siblings = <Siblings code={code} step={step} />
-  return <main className="workbench flex flex-col md:h-[calc(100dvh-var(--bar-height))]">
+  return <main className="workbench editor flex flex-col md:h-[calc(100dvh-var(--bar-height))]">
     <Header whole={whole} step="marker"><div className="marker-actions flex items-center"><MarkerActions /></div></Header>
     {siblings}
     <Progress />
@@ -86,12 +86,13 @@ function Header({ whole, step, children }: { whole: boolean; step: Step | "list"
   const slot = useContext(ToolbarSlot)
   const code = useEditor(s => s.code), id = useEditor(s => s.id) || orderId(code), name = useEditor(s => activeMarker(s)?.name)
   const order = orderOf(code), byOrder = step === "order" || step === "cost"
-  const subtitle = [!byOrder && name, order.sample ? "Mẫu" : byOrder || !name ? order.name : ""].filter(Boolean).join(" · ")
+  const orderName = order.name === code ? "" : order.name
+  const subtitle = [!byOrder && name, order.sample ? "Mẫu" : byOrder || !name ? orderName : ""].filter(Boolean).join(" · ")
   if (!slot) return null
   return createPortal(<>
-    <div className="identity" title={code + " · " + order.name}>
+    <div className="identity" title={orderName ? code + " · " + orderName : code}>
       <strong>{code}</strong>
-      <small>{subtitle}</small>
+      {subtitle && <small>{subtitle}</small>}
     </div>
     <nav aria-label="Các bước">
       <a href={listHash} aria-current={step === "list" ? "page" : undefined}>Danh sách đơn hàng</a>

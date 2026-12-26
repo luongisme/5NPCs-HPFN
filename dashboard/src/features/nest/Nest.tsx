@@ -153,7 +153,7 @@ export function Nest({
   if (!openId) {
     return (
       <>
-        <h1 className="text-[25px] leading-[1.25] tracking-[-0.025em] font-semibold m-0 mb-[18px]">Xếp sơ đồ</h1>
+        <h1 className="text-[22px] leading-[1.25] tracking-[-0.025em] font-semibold m-0 mb-[18px]">Xếp sơ đồ</h1>
         {sampleError && !draft && (
           <p role="alert" className="text-[13px] text-(--danger) m-0">
             {sampleError}

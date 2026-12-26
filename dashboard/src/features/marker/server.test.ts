@@ -592,6 +592,18 @@ test.each([0, 1, 2] as const)("chạy lại theo rập đơn gốc và thiết l
   } })
 })
 
+test("chi phí trống giải thích thiếu phương án hoặc số lượng và mở đúng đơn", async () => {
+  const { default: Economics } = await import("./Economics")
+  const { markerHash, orderId } = await import("./place")
+  const render = () => renderToStaticMarkup(createElement(Economics, { header: x => x }))
+  const html = render()
+  expect(html).toContain("Chưa tính được chi phí")
+  expect(html).toContain("Hãy lập kế hoạch cắt trước.")
+  expect(html).toContain('href="' + markerHash(orderId(code), { step: "order" }) + '">Mở đơn hàng</a>')
+  setOrdered(code, { S: 0 })
+  expect(render()).toContain("Đơn chưa có số lượng.")
+})
+
 test("chi phí lấy tổng vải đã lưu, không tạo khổ thử", async () => {
   const { default: Economics } = await import("./Economics")
   replies.push(order(), created, status(), detail())
@@ -714,6 +726,16 @@ const field = (html: string, label: string) => {
   if (!value) throw Error("Thiếu giá trị " + label)
   return Number(value)
 }
+
+test("góc từng mảnh ẩn ban đầu, mở sẵn khi đã đặt góc kể cả 0 độ", () => {
+  const closed = orderHtml()
+  expect(closed).toMatch(/aria-expanded="false"[^>]*>Đặt góc từng mảnh/)
+  expect(closed).toMatch(/<label [^>]*hidden=""[^>]*>Góc FRP<select/)
+  setAngle(code, "FRP", 0)
+  const expanded = orderHtml()
+  expect(expanded).toMatch(/aria-expanded="true"[^>]*>Đặt góc từng mảnh/)
+  expect(expanded).toMatch(/<label (?![^>]*hidden)[^>]*>Góc FRP<select/)
+})
 
 test.each([{ spreads: [] }, { spreads: [10] }])("R3.1 mỗi lần giác giữ số lớp riêng $spreads", async ({ spreads }) => {
   vi.stubGlobal("location", { hash: "" })
@@ -1410,6 +1432,44 @@ test("R4.6 sau lưu dùng đề xuất mới kể cả khi xóa giới hạn", a
   setLimits(code, { table_len: 4600 })
   setLimits(code, { table_len: null })
   expect(marker().settings.maxLength).toBe(3840)
+})
+
+test("trục thời gian chuyển từ giây sang phút ở 120 giây", async () => {
+  const { Runs } = await import("./Runs")
+  const { updateWork } = await import("./store")
+  vi.stubGlobal("innerHeight", 1000)
+  replies.push(order(), created, status(), detail())
+  await startPlan(code)
+  const render = (elapsed_s: number) => {
+    updateWork(code, { status: { ...status(), elapsed_s }, curve: [[0, 80], [elapsed_s, 85]] })
+    return renderToStaticMarkup(createElement(Runs))
+  }
+  expect(render(119)).toContain(">119 giây</text>")
+  expect(render(120)).toContain(">0 phút</text>")
+  expect(render(600)).toContain(">7,5 phút</text>")
+  expect(render(1804)).toContain(">22,6 phút</text>")
+})
+
+test("nhật ký tách cột kế hoạch đã xong, trạng thái đang chạy và nút mở nháp", async () => {
+  const { LogList } = await import("./Runs")
+  const { entries } = await import("./comparison")
+  replies.push(order(), created, status(), detail())
+  await startPlan(code)
+  lock()
+  const createdAt = new Date(2026, 11, 27, 4, 13).toISOString()
+  const all = entries(drafts(), [
+    { ...row, order_name: "Đơn 1", created: createdAt, efficiency: 86.71, total_m: 691.58, elapsed_s: 91 },
+    { ...row, plan_id: "running", order_name: "Đơn 2", created: createdAt, state: "running", best: null },
+  ], { [plan]: detail() })
+  const html = renderToStaticMarkup(createElement(LogList, { all, limit: 100, more: vi.fn(), error: "" }))
+  expect(html).toContain('<table class="data-table run-table"><thead>')
+  const rows = html.split("</tr>").slice(1)
+  const done = rows.find(r => r.includes("<strong>Đơn 1</strong>"))!
+  expect(done).not.toContain("Hoàn tất")
+  expect([...done.matchAll(/<td[^>]*>(.*?)<\/td>/g)].map(m => m[1].replace(/<[^>]*>/g, "")).slice(1, 7))
+    .toEqual(["Hai chiều", "150 cm", "86,71 %", "691,580 m", "01:31", "04:13 27/12"])
+  expect(rows.find(r => r.includes("Đơn 2"))).toContain("Đang chạy")
+  expect(rows.find(r => r.includes("Bản nháp"))).toMatch(/<button [^>]*>Mở bản nháp<\/button>/)
 })
 
 test("R4.7 nhật ký chỉ hiện 100 bản mới nhất, mở rộng xem bản cũ", async () => {

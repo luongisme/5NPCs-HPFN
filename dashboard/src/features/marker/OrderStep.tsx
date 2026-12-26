@@ -65,28 +65,33 @@ export function OrderStep({ whole, askPrice, header }: { whole: boolean; askPric
         <Play className="size-3.5 fill-current" aria-hidden="true" />Lập kế hoạch cắt
       </Button>
     </div>)}
-    <div className="grid flex-1 text-sm md:grid-cols-[minmax(0,1fr)_300px] lg:grid-cols-[minmax(0,1fr)_338px]">
-      <div onDragOver={drag(true)} onDragLeave={drag(false)}
-        onDrop={e => { drag(false)(e); const [file] = e.dataTransfer.files; if (file) importFile(file, code, whole) }}
-        className={`flex min-w-0 flex-col gap-6 px-4 py-4 md:px-5 *:w-full *:max-w-260 ${dropping ? "bg-accent-soft outline-2 -outline-offset-8 outline-accent outline-dashed" : ""}`}>
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-          <div className="mr-auto"><h1 className="text-[22px] leading-tight">Mã hàng {code}</h1><span className="text-muted">{order.name}</span></div>
-          {order.sample && <strong className="text-accent">Mẫu</strong>}
-          <Button disabled={!settings.width} onClick={() => setSaving(true)}><Bookmark className="size-4" aria-hidden="true" />Lưu mẫu vải</Button>
-          <FilePicker onPick={file => importFile(file, code, whole)} />
-        </div>
+    <div onDragOver={drag(true)} onDragLeave={drag(false)}
+      onDrop={e => { drag(false)(e); const [file] = e.dataTransfer.files; if (file) importFile(file, code, whole) }}
+      className={`wrap grid flex-1 content-start items-start gap-4 py-6 md:grid-cols-[minmax(0,1fr)_320px] ${dropping ? "bg-accent-soft outline-2 -outline-offset-8 outline-accent outline-dashed" : ""}`}>
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 md:col-span-2">
+        <div className="mr-auto"><h1 className="text-[22px] leading-tight">Mã hàng {code}</h1>{order.name !== code && <span className="text-muted">{order.name}</span>}</div>
+        {order.sample && <strong className="text-accent">Mẫu</strong>}
+        <Button disabled={!settings.width} onClick={() => setSaving(true)}><Bookmark className="size-4" aria-hidden="true" />Lưu mẫu vải</Button>
+        <FilePicker onPick={file => importFile(file, code, whole)} />
+      </div>
+      <div className="flex min-w-0 flex-col gap-4">
         <ConnectionError />
         <fieldset disabled={work.busy} className="min-w-0"><Amounts code={code} ordered={ordered} genuine={genuine} /></fieldset>
-        <section className="grid gap-3 border-t border-line pt-4">
-          <div className="flex flex-wrap items-end gap-2">
-            <div className="w-46"><NumberField label="Thời gian lập kế hoạch" unit="phút" min={1} max={60} value={minutes} onChange={n => setMinutes(code, Math.round(n))} /></div>
-            {[1, 5].map(n => <Button key={n} aria-pressed={minutes === n} onClick={() => setMinutes(code, n)} className="aria-pressed:border-accent aria-pressed:text-accent">{n} phút</Button>)}
-          </div>
-          <div className="flex flex-wrap items-end gap-3">
-            <div className="w-46"><NumberField label="Thời gian giác riêng" unit="giây" min={5} max={300} value={settings.maxSeconds}
-              onChange={n => changeFabric(code, { maxSeconds: Math.round(n) })} /></div>
-            <label className="flex min-h-9 items-center gap-2"><input type="checkbox" checked={automatic} onChange={e => setSingle(code, { automatic: e.target.checked })} />Máy gợi ý</label>
-            <Button disabled={!!singleReason} title={singleReason} onClick={() => start(true)}>Giác một sơ đồ</Button>
+        <section className="page-card grid gap-3">
+          <h2 className="text-[15px]">Thời gian chạy</h2>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="flex flex-wrap content-start items-end gap-2">
+              <strong className="w-full">Cả đơn</strong>
+              <div className="w-40"><NumberField label="Thời gian lập kế hoạch" unit="phút" min={1} max={60} value={minutes} onChange={n => setMinutes(code, Math.round(n))} /></div>
+              {[1, 5].map(n => <Button key={n} aria-pressed={minutes === n} onClick={() => setMinutes(code, n)} className="aria-pressed:border-accent aria-pressed:text-accent">{n} phút</Button>)}
+            </div>
+            <div className="flex flex-wrap content-start items-end gap-2 border-line max-sm:border-t max-sm:pt-4 sm:border-l sm:pl-4">
+              <strong className="w-full">Một sơ đồ</strong>
+              <div className="w-40"><NumberField label="Thời gian giác riêng" unit="giây" min={5} max={300} value={settings.maxSeconds}
+                onChange={n => changeFabric(code, { maxSeconds: Math.round(n) })} /></div>
+              <label className="flex min-h-9 items-center gap-2"><input type="checkbox" checked={automatic} onChange={e => setSingle(code, { automatic: e.target.checked })} />Máy gợi ý</label>
+              <Button disabled={!!singleReason} title={singleReason} onClick={() => start(true)}>Giác một sơ đồ</Button>
+            </div>
           </div>
           {forced && <p className="text-warn">Góc đã đặt chỉ áp dụng khi lập kế hoạch cho cả đơn.</p>}
           {!automatic && <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -152,8 +157,8 @@ function Amounts({ code, ordered, genuine }: { code: string; ordered: Ratio; gen
     const { [size]: _, ...rest } = ordered
     setOrdered(code, rest)
   }
-  return <section aria-labelledby="order-title">
-    <div className="mb-3 flex items-baseline justify-between gap-4">
+  return <section aria-labelledby="order-title" className="page-card">
+    <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
       <h2 id="order-title" className="text-[15px]">Đơn hàng</h2>
       <span className="text-muted">Tổng <strong className="text-xl text-ink">{num(setsPerPly(ordered))}</strong> sản phẩm</span>
     </div>
@@ -161,7 +166,7 @@ function Amounts({ code, ordered, genuine }: { code: string; ordered: Ratio; gen
       <span><strong>Đơn đã đổi</strong> so với file gốc: {changes.join(", ")}.</span>
       <Button onClick={() => backToFile(code)}>Về đơn gốc</Button>
     </div>}
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(130px,1fr))] gap-3">
       {sizes.map(size => <div key={size} className="min-w-0">
         <Field swatch={sizeColors[size]} large label={`Cỡ ${size}`}>
           <Amount value={ordered[size]} onChange={value => setOrdered(code, { ...ordered, [size]: value })} />
@@ -172,7 +177,7 @@ function Amounts({ code, ordered, genuine }: { code: string; ordered: Ratio; gen
             aria-label={`Xóa cỡ ${size}`} onClick={() => remove(size)}>Xóa</button>}
         </div>
       </div>)}
-      {!!available.length && <label className="flex min-w-0 flex-col gap-1 text-muted">Thêm cỡ
+      {!!available.length && <label className="flex min-w-0 flex-col gap-1 text-[13px] text-muted">Thêm cỡ
         <select className="min-h-11 rounded border border-control bg-surface px-2 text-ink" value=""
           onChange={e => setOrdered(code, { ...ordered, [e.target.value]: 0 })}>
           <option disabled value="">Chọn cỡ</option>
@@ -195,10 +200,12 @@ function Amount({ value, onChange }: { value: number; onChange: (value: number) 
 function Pattern({ order, checks }: { order: DemoOrder; checks: PatternCheck[] }) {
   const { direction, forced } = useEditor(s => s.settings[order.code])
   const busy = useEditor(activeWork).busy
+  const [angles, showAngles] = useState(() => Object.keys(forced).length > 0)
   const [asked, setAsked] = useState(false), bad = checks.filter(c => !c.ok), open = asked || bad.length > 0, { size, kinds, perSet } = kindsOf(order.pieceList)
-  return <section aria-labelledby="pattern-title">
+  return <section aria-labelledby="pattern-title" className="page-card">
     <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
       <div><h2 id="pattern-title" className="text-[15px]">Rập</h2><span className="text-[13px] text-muted">Mỗi sản phẩm {perSet} mảnh, hình vẽ cỡ {size}</span></div>
+      {!direction && <Button className="sm:ml-auto" aria-expanded={angles} onClick={() => showAngles(!angles)}>Đặt góc từng mảnh</Button>}
       <button type="button" aria-expanded={open} aria-controls="pattern-checks" onClick={() => setAsked(!asked)}
         className={`flex min-h-8.5 items-center gap-1.75 rounded px-3 font-semibold ${bad.length ? "bg-bad-soft text-bad" : "bg-good-soft text-good"}`}>
         {bad.length ? <TriangleAlert className="size-4" aria-hidden="true" /> : <Check className="size-4" aria-hidden="true" />}
@@ -212,14 +219,14 @@ function Pattern({ order, checks }: { order: DemoOrder; checks: PatternCheck[] }
         <span><strong>{title}</strong><br /><span className="text-[13px] text-muted">{note}</span></span>
       </li>)}
     </ul>
-    <ul className="mt-3.5 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+    <ul className="mt-3.5 grid auto-rows-fr grid-cols-[repeat(auto-fit,minmax(126px,1fr))] gap-2.5">
       {kinds.map(({ name, quantity, piece: { points } }) => {
         const ids = [...new Set(order.pieceList.filter(p => p.name === name).map(p => p.id))]
         const { left, top, right, bottom } = bounds(points)
         return <li key={name} className="flex min-w-0 flex-col gap-2 rounded border border-line p-3">
           <svg aria-hidden="true" viewBox={`${left} ${top} ${right - left} ${bottom - top}`} className="block h-[clamp(48px,10dvh,80px)] w-full"><path transform={`translate(0 ${top + bottom}) scale(1 -1)`} d={outline(points)} fill={pieceTint} stroke="var(--primary)" vectorEffect="non-scaling-stroke" /></svg>
           <span className="flex justify-between gap-2"><span className="wrap-anywhere">{name}</span><strong>×{quantity}</strong></span>
-          {!direction && ids.map(id => <label key={id} className="mt-auto grid gap-1 text-xs text-muted">Góc {id}
+          {!direction && ids.map(id => <label key={id} hidden={!angles} className="mt-auto grid gap-1 text-xs text-muted">Góc {id}
             <select disabled={busy} className="min-h-9 min-w-0 rounded border border-control bg-surface px-1 text-ink"
               value={Object.hasOwn(forced, id) ? forced[id] : ""}
               onChange={e => setAngle(order.code, id, e.target.value === "" ? undefined : e.target.value === "0" ? 0 : 180)}>

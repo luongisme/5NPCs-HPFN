@@ -74,7 +74,7 @@ export function Running({
   return (
     <>
       <div className="flex items-center gap-3 mb-[18px] flex-wrap">
-        <h1 className="text-[25px] leading-[1.25] tracking-[-0.025em] font-semibold mr-auto m-0">
+        <h1 className="text-[22px] leading-[1.25] tracking-[-0.025em] font-semibold mr-auto m-0">
           {fileName}
         </h1>
       </div>

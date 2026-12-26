@@ -32,8 +32,8 @@ export function FabricPanel({ code, settings, price, askPrice, presets, onChange
     const rest = presets.filter(p => p !== preset)
     onChange(rest, `Đã xóa mẫu ${preset.title}.`, () => onChange(addPreset(rest, preset), `Đã giữ lại mẫu ${preset.title}.`))
   }
-  return <aside aria-labelledby="fabric-title" className="flex flex-col gap-5 border-line px-4 py-6 max-md:border-t md:border-l md:px-6">
-    <h2 id="fabric-title" className="text-[17px]">Vải</h2>
+  return <aside aria-labelledby="fabric-title" className="page-card flex flex-col gap-5">
+    <h2 id="fabric-title" className="text-[15px]">Vải</h2>
     {presets.length > 0 && <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-1.5">
       <label className="flex flex-col gap-1 text-[13px] text-muted">Mẫu đã lưu
         <select value={current?.title ?? ""} onChange={e => apply(findPreset(presets, e.target.value)!)} className={select}>
@@ -44,7 +44,7 @@ export function FabricPanel({ code, settings, price, askPrice, presets, onChange
       {current && <button type="button" aria-label={`Xóa mẫu ${current.title}`} onClick={() => remove(current)}
         className="grid h-10.5 w-9 place-items-center rounded text-muted hover:bg-panel hover:text-bad"><Trash2 className="size-4" aria-hidden="true" /></button>}
     </div>}
-    <div className="grid grid-cols-2 gap-3">
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(130px,1fr))] gap-3">
       <NumberField large label="Khổ vải" unit="cm" min={50} max={500} step={0.1} value={fabric.width ? fabric.width / 10 : null} onChange={v => change({ width: v * 10 })} />
       <PriceField price={price} focus={askPrice} onChange={value => setPrice(code, value)} />
     </div>

@@ -4,8 +4,9 @@ import { orderOf } from "../../demo/orders"
 import { assumptions, calculate, scenarios, type Inputs } from "./costModel"
 import { num, ratioText } from "./format"
 import { setsPerPly } from "./layout"
+import { markerHash, orderId } from "./place"
 import { signature, useEditor } from "./store"
-import { Button, Choices, Dialog, NumberField, Row } from "./ui"
+import { Button, Choices, Dialog, NumberField, primaryLink, Row } from "./ui"
 import "./economics.css"
 
 const widthText = (w: number) => num(w / 10, w % 10 ? 1 : 0) + " cm"
@@ -65,9 +66,20 @@ export default function Economics({ header }: { header: (actions: ReactNode) => 
       {field("reserve", "Dự phòng (Ước tính)", "%", 0, 100, 0.1)}
     </div>
   </Dialog>
-  if (!chosen) return <>{controls}{config}<div className="p-6" role="status">
-    {!qty ? "Nhập số lượng trong Đơn, rập, vải." : "Chi phí ước tính – cần phương án đã lưu và giá vải."}
-  </div></>
+  const title = <h1 className="text-[22px]">Chi phí &amp; lợi nhuận</h1>
+  if (!chosen) return <>{controls}{config}
+    <div className="wrap cost-page py-6">
+      {title}
+      <section className="page-card max-w-[560px]" role="status">
+        <h2>Chưa tính được chi phí</h2>
+        <p className="my-3 text-muted">{!qty ? "Đơn chưa có số lượng."
+          : !detail ? "Trang này tính từ phương án cắt đã lưu của đơn. Hãy lập kế hoạch cắt trước."
+          : !plan ? "Phương án đã lưu thiếu số liệu để tính. Hãy lập lại kế hoạch cắt."
+          : "Giá vải đang là 0. Hãy nhập giá vải trong mục Giả định."}</p>
+        <a className={primaryLink} href={markerHash(orderId(code), { step: "order" })}>Mở đơn hàng</a>
+      </section>
+    </div>
+  </>
   const c = chosen, reference = inputs.quoteMeters * qty, delta = c.quote - c.cost
   const share = fob ? 1 : inputs.share / 100
   const threshold = c.gain > 0 && share ? c.gain / (c.fabric * share) : null
@@ -95,8 +107,9 @@ export default function Economics({ header }: { header: (actions: ReactNode) => 
   }
   const open = (label: string) => <button type="button" className="cost-link" onClick={() => show(label)}>{label}</button>
   return <>{controls}{config}
-    <div className="cost-page">
-      <section className="cost-summary">
+    <div className="wrap cost-page py-6">
+      {title}
+      <section className="page-card cost-summary">
         <div className="cost-line">
           <strong>{code} / {num(qty)} sản phẩm / {fob ? "FOB" : "Gia công"}</strong>
           <span className="rounded bg-warn-soft px-2 py-1 text-xs font-semibold text-warn">Vải đã lưu {num(c.metrics.fabric, 3)} m</span>
@@ -124,7 +137,7 @@ export default function Economics({ header }: { header: (actions: ReactNode) => 
       </section>
       <div className="cost-line"><strong>Phương án {detail?.key} · {c.name}</strong>{open("Chi tiết")}</div>
       <div className="cost-trio">
-        <section>
+        <section className="page-card">
           <div className="cost-line"><h2>Phân bổ tiền vải</h2>{open("Định mức")}</div>
           <div className="cost-breakdown">
             <div className="waffle" aria-hidden="true">{Array.from({ length: 100 }, (_, n) =>
@@ -133,15 +146,15 @@ export default function Economics({ header }: { header: (actions: ReactNode) => 
               <span>{label}</span><b>{pct(c.allocation[i])}</b><span>{compact(c.allocation[i] * c.fabric)}</span></div>)}</div>
           </div>
         </section>
-        <section>
+        <section className="page-card">
           <div className="cost-line"><h2>Rủi ro mất lãi tăng thêm</h2>{open("Cách tính")}</div>
           <p className="my-2 text-muted">{threshold ? <>Giá vải tăng <b className="text-lg text-accent">{pct(threshold)}</b> là hết lãi tăng thêm</> : "Mức giảm thu nhập theo từng tình huống"}</p>
           {bars(risk)}
         </section>
-        <section>
+        <section className="page-card">
           <div className="cost-line"><h2>Sau khi cắt</h2><span className="bg-warn-soft px-2 text-xs text-warn">{actual ? "Đã nhập" : "Chưa nhập"}</span>{open("Nhập thực tế")}</div>
-          {actual && <><p className="my-2"><b className={"text-lg " + (over > 0 ? "text-warn" : "text-good")}>{signed(over)}</b> so với kế hoạch</p>
-          {bars(changes)}</>}
+          {actual ? <><p className="my-2"><b className={"text-lg " + (over > 0 ? "text-warn" : "text-good")}>{signed(over)}</b> so với kế hoạch</p>
+          {bars(changes)}</> : <p className="my-2 text-muted">Nhập số mét và số sản phẩm đạt sau khi cắt để so với kế hoạch.</p>}
         </section>
       </div>
       <p className="text-xs text-muted">Ước tính chi phí và lãi từ lượng vải đã lưu, cộng hao đầu bàn và dự phòng.</p>

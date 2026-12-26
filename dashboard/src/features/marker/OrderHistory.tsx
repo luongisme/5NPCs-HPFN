@@ -7,8 +7,8 @@ import { amountsText, num } from "./format"
 import { defaults, fabricOf, setsPerPly } from "./layout"
 import { dayName, type PastOrder } from "./pastOrders"
 import { markerHash, orderId } from "./place"
-import { summarize } from "./presets"
-import { clearPast, openPast, useEditor } from "./store"
+import { directions, summarize } from "./presets"
+import { clearPast, modes, openPast, useEditor } from "./store"
 import { money } from "../../lib/format"
 import { samples as originals } from "../../demo/orders"
 
@@ -57,6 +57,9 @@ function Entry({ order, onOpen }: { order: PastOrder; onOpen: () => void }) {
 const states = { queued: "Đang chờ", running: "Đang chạy", done: "Hoàn tất", stopped: "Đã dừng", failed: "Lỗi" }
 const reason = (e: unknown) => e instanceof Error ? e.message : "Không đọc được kế hoạch."
 
+/** Tên máy chủ tự đặt ("… · tự động") chỉ nhắc lại chiều vải. Tên khác, ví dụ "Đơn · 50 bộ", vẫn phải hiện. */
+const ownName = (r: PlanRow) => r.order_name && r.name && !r.name.endsWith("· tự động") ? " · " + r.name : ""
+
 function ServerHistory({ onClose }: { onClose: () => void }) {
   const [rows, setRows] = useState<PlanRow[]>(), [error, setError] = useState("")
   const [available, setAvailable] = useState(new Set<string>()), [pending, setPending] = useState("")
@@ -94,8 +97,8 @@ function ServerHistory({ onClose }: { onClose: () => void }) {
     {!rows && !error && <p role="status">Đang tải…</p>}
     {rows && !rows.length && <p>Chưa có kế hoạch.</p>}
     {rows && pinnedFirst(rows).map(r => <article key={r.plan_id} className="grid gap-1 border-b border-line py-2">
-      <strong>{r.pinned && "Đã ghim · "}{r.name}</strong>
-      <time dateTime={r.created} className="text-xs text-muted">{r.created ? new Date(r.created).toLocaleString("vi-VN") : "–"}</time>
+      <strong>{r.pinned && "Đã ghim · "}{r.order_name ?? r.name}</strong>
+      <p className="text-xs text-muted">{directions[modes.indexOf(r.mode)].name}{ownName(r)} · <time dateTime={r.created}>{r.created ? new Date(r.created).toLocaleString("vi-VN") : "–"}</time></p>
       <p>{r.efficiency == null ? "–" : num(r.efficiency, 2) + " %"} · {r.total_m == null ? "–" : num(r.total_m, 3) + " m"} · {states[r.state]}</p>
       <fieldset disabled={!!pending} className="flex min-w-0 flex-wrap gap-1">
         <Button kind="small" onClick={() => act(r, "open")}>Mở</Button>

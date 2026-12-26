@@ -10,12 +10,12 @@ import { Cloth, EndLine } from "./Cloth"
 import { normsCsv, savings, usage } from "./usage"
 import { forServer, markerDxf, markerPlt, toSvg } from "./exportMarker"
 import { FabricPiece } from "./FabricPiece"
-import { meters, num, ratioText } from "./format"
+import { meters, num, percent, ratioText } from "./format"
 import { outline } from "./geometry"
 import { sizeColors } from "./colors"
 import { runName, useEditor } from "./store"
 import { checkedOption, runLog, runPieces, type Run } from "./runLog"
-import { comparable, comparison, initialPair, runLabel, useEntries, type Entry } from "./comparison"
+import { comparable, comparison, direction, duration, initialPair, runLabel, useEntries, width as widthLabel, type Entry } from "./comparison"
 
 export function Compare() {
   const { all, error, limit, more } = useEntries(true)
@@ -27,18 +27,18 @@ export function Compare() {
   const pair = initialPair(rows, picked.chosen ?? open, code), chosen = pair.chosen
   const other = rows.find(r => r.id === picked.other && r !== chosen) ?? pair.other
   const runs = rows.filter((r, index) => index < limit || r === chosen || r === other)
-  return <div className="mx-auto flex w-full max-w-350 flex-col gap-3 px-4 py-3">
-    <h2 className="text-xl">Các lần chạy</h2>
+  return <div className="wrap flex flex-col gap-4 py-6">
+    <h1 className="text-[22px]">So sánh các lần chạy</h1>
     {error && <p role="alert">{error}</p>}
     {!chosen ? <p>Chưa có kết quả để so sánh.</p> : <>
-      <div className="grid gap-3 md:grid-cols-2">
+      <div className="grid gap-4 md:grid-cols-2">
         {other ? <RunCard key={"left" + other.id} label="So với" entry={other} runs={runs.filter(r => r !== chosen)}
           onPick={id => pick({ chosen: chosen.id, other: id })} /> : <p>Chạy thêm một lần để so sánh.</p>}
         <RunCard key={chosen.id} label="Bản chọn" entry={chosen} runs={runs}
           onPick={id => pick({ chosen: id, other: id === other?.id ? chosen.id : other?.id })} />
       </div>
       {rows.length > limit && <Button onClick={more}>Xem thêm</Button>}
-      <div className="grid gap-3 lg:grid-cols-[2fr_1fr]">
+      <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
         <Figures chosen={chosen} other={other} />
         <Exports entry={chosen} />
       </div>
@@ -68,16 +68,20 @@ function RunCard({ entry, label, runs, onPick }: { entry: Entry; label: string; 
   const marker = detail?.markers[index] ?? detail?.markers[0]
   const width = entry.width, length = run ? run.length : marker && marker.length_m * 1000
   const pieces = run && runPieces(run), shapes = order && pieceIndex(order.pieces)
-  return <section aria-label={label} className="run-card rounded border border-line bg-surface px-4 py-3.5">
+  return <section aria-label={label} className="page-card run-card">
     <label className="grid gap-2 font-semibold">{label}
       <select value={entry.id} onChange={e => onPick(e.target.value)} className="min-h-9 w-full rounded border border-control bg-surface px-2">
         {[["Cả đơn", runs.filter(r => r.plan)] as const, ["Từng sơ đồ", runs.filter(r => r.run)] as const].map(([group, list]) =>
           list.length > 0 && <optgroup key={group} label={group}>
-            {list.map(r => <option key={r.id} value={r.id}>{runLabel(r)}{r.run ? " · " + r.code : ""} · {timeLabel(r)}</option>)}
+            {list.map(r => <option key={r.id} value={r.id}>{r.run ? runLabel(r) + " · " + r.code + " · " + ratioText(r.run.ratio)
+              : [r.code, direction(r), r.efficiency == null ? "–" : percent(r.efficiency)].join(" · ")} · {timeLabel(r, true)}</option>)}
           </optgroup>)}
       </select>
     </label>
-    <p className="my-2">{runLabel(entry)}{run ? " · " + run.code + " · " + ratioText(run.ratio) : ""}</p>
+    <p className="my-2 flex flex-wrap items-baseline gap-x-3">
+      <strong className="text-[20px] font-semibold">{entry.efficiency == null ? "–" : percent(entry.efficiency)}</strong>
+      <span className="text-muted">{direction(entry)} · khổ {widthLabel(entry)} · {duration(entry.seconds)}{plan && " (gồm lúc chờ)"}</span>
+    </p>
     {detail && <label className="flex items-center gap-2">Phương án {detail.key}
       <select className="min-h-9 rounded border border-control bg-surface px-2" value={index} onChange={e => setIndex(+e.target.value)}>
         {detail.markers.map((m, i) => <option key={m.marker_id} value={i}>Sơ đồ {m.marker_id} · {ratioText(Object.fromEntries(m.ratio.map(r => [r.size, r.sets])))}</option>)}
@@ -100,10 +104,16 @@ function RunCard({ entry, label, runs, onPick }: { entry: Entry; label: string; 
   </section>
 }
 
-export const timeLabel = (r: Entry) => Number.isFinite(r.at) ? new Date(r.at).toLocaleString("vi-VN") : "–"
+export function timeLabel(r: Entry, short = false) {
+  if (!Number.isFinite(r.at)) return "–"
+  const date = new Date(r.at)
+  if (!short) return date.toLocaleString("vi-VN")
+  const [hour, minute, day, month] = [date.getHours(), date.getMinutes(), date.getDate(), date.getMonth() + 1].map(v => String(v).padStart(2, "0"))
+  return hour + ":" + minute + " " + day + "/" + month
+}
 
 function Card({ title, note, children }: { title: string; note: string; children: ReactNode }) {
-  return <section className="rounded border border-line bg-surface px-4.5 py-4">
+  return <section className="page-card">
     <h2 className="text-base">{title}</h2>
     <p className="mt-0.5 mb-3 text-muted">{note}</p>
     {children}

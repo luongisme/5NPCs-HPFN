@@ -66,6 +66,7 @@ for (const width of [390, 1440]) test(`bàn giác, so sánh, chi phí và lịch
   await expect(page.getByText("Đã nhập", { exact: true })).toBeVisible()
   await checkScreen(page, "chi-phi-" + width)
   await nav.getByText("Đơn, rập, vải").click()
+  await button(page, "Đặt góc từng mảnh").click()
   await expect(page.getByLabel("Góc R1")).toBeVisible()
   await checkScreen(page, "don-" + width)
   await button(page, "Giao diện tối").click()

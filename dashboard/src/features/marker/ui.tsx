@@ -9,6 +9,8 @@ const buttonKinds = {
   small: "min-h-7 border-control bg-surface px-2 text-xs enabled:hover:border-muted enabled:hover:bg-panel",
   icon: "size-9 border-control bg-surface enabled:hover:border-muted enabled:hover:bg-panel",
 }
+export const primaryLink = buttonBase + " " + buttonKinds.primary + " hover:bg-accent-strong"
+
 export function Button({ kind = "plain", className = "", ...props }: ComponentProps<"button"> & { kind?: keyof typeof buttonKinds }) {
   return <button type="button" className={`${buttonBase} ${buttonKinds[kind]} ${className}`} {...props} />
 }
