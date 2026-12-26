@@ -47,7 +47,9 @@ export function useEntries(compare = false) {
   const [limit, setLimit] = useState(100)
   const all = entries(runs, plans, options)
   const code = useEditor(s => s.code)
-  const preferred = compare ? initialPair(all.filter(comparable), undefined, code).other?.plan?.plan_id : undefined
+  const open = useEditor(s => s.work[s.code].planId)
+  const pair = compare ? initialPair(all.filter(comparable), open, code) : undefined
+  const preferred = pair?.other?.plan?.plan_id, shown = pair?.chosen?.plan?.plan_id
   useEffect(() => {
     const ctrl = new AbortController(), { signal } = ctrl
     let timer: ReturnType<typeof setTimeout>
@@ -67,7 +69,7 @@ export function useEntries(compare = false) {
     const ctrl = new AbortController(), { signal } = ctrl
     // Không tải lại hình của kế hoạch đã xong mỗi khi một kế hoạch khác cập nhật.
     const queue = (compare ? plans.filter(p => p.best) : plans)
-      .filter((p, index) => p.best && (index < limit || p.plan_id === preferred) && fetched.current.get(p.plan_id) !== JSON.stringify(p))
+      .filter((p, index) => p.best && (index < limit || p.plan_id === preferred || p.plan_id === shown) && fetched.current.get(p.plan_id) !== JSON.stringify(p))
     async function load() {
       for (let row = queue.shift(); row && !signal.aborted; row = queue.shift()) {
         const id = row.plan_id
@@ -87,7 +89,7 @@ export function useEntries(compare = false) {
     }
     for (let i = 0; i < 4; i++) void load()
     return () => ctrl.abort()
-  }, [plans, limit, compare, preferred])
+  }, [plans, limit, compare, preferred, shown])
   return { all: compare ? all : all.filter(isRun), error, limit, more: () => setLimit(n => n + 100) }
 }
 

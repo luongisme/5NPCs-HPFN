@@ -55,6 +55,9 @@ test("R4.3 mới nhất và cùng đơn khác chiều, loại kế hoạch thi�
   const viewed = { ...ready[0], id: "viewed", at: 9e15, plan: undefined, run: { kind: "plan", name: "SD-01" } } as (typeof ready)[number]
   expect(initialPair([viewed, ...ready])).toEqual({ chosen: ready[0], other: ready[2] })
   expect(initialPair(ready, undefined, "Lot-B").chosen?.code).toBe("Lot-B")
+  const older = { ...ready[0], id: "older", at: 1, plan: { ...plan, plan_id: "older", order_key: "khác" } }
+  expect(initialPair([...ready, older], "older", "Lot-B").chosen?.id).toBe("older")
+  expect(initialPair(ready, "đã xóa", "Lot-B").chosen?.code).toBe("Lot-B")
   const larger = { ...ready[0], id: "larger", plan: { ...plan, order_key: "khác", total_m: 900 } }
   expect(comparison(ready[0], larger).at(-1)?.[3]).toBe("–")
   expect(runLabel(ready[2])).toContain("SD-01 · Lần 2 · Hai chiều · khổ 150 cm · 88,25 % · 01:20")

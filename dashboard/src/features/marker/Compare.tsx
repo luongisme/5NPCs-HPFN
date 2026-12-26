@@ -22,7 +22,9 @@ export function Compare() {
   const rows = all.filter(comparable)
   const [picked, pick] = useState<{ chosen?: string; other?: string }>({})
   const code = useEditor(s => s.code)
-  const pair = initialPair(rows, picked.chosen, code), chosen = pair.chosen
+  // Kế hoạch đang mở là bản được chọn, để không xuất nhầm file của đơn khác.
+  const open = useEditor(s => s.work[s.code].planId)
+  const pair = initialPair(rows, picked.chosen ?? open, code), chosen = pair.chosen
   const other = rows.find(r => r.id === picked.other && r !== chosen) ?? pair.other
   const runs = rows.filter((r, index) => index < limit || r === chosen || r === other)
   return <div className="mx-auto flex w-full max-w-350 flex-col gap-3 px-4 py-3">
