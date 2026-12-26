@@ -727,6 +727,77 @@ test('new proposals stop at 8 m and 80 plies, an older plan above them stays rea
   }
 })
 
+test('an older plan above the caps is searched and run from the caps', async t => {
+  const f = await fixture(t)
+  const draft = settings({ table_len: 9000, max_plies: 100, max_sets: 4 })
+  const capped = settings({ table_len: 8000, max_plies: 80, max_sets: 4 })
+  f.output = answer([], [], 'find')
+  const r = await f.ask('tìm cách giảm vải', { draft })
+  assert.deepEqual(r.current, draft)
+  assert.deepEqual(r.base, capped)
+  assert.ok(r.scenarios.length)
+  for (const s of r.scenarios) assert.ok(s.settings.limits.table_len === 8000 && s.settings.limits.max_plies === 80 && !s.label.includes('9 m'), s.label)
+  assert.deepEqual(r.notes.map(n => n.text), ['Bàn cắt 9 m vượt mức tối đa nên mình tính với 8 m.', 'Số lớp 100 vượt mức tối đa nên mình tính với 80.'])
+  f.output = answer([change('bỏ giới hạn bàn', 'clear')])
+  const cleared = await f.ask('bỏ giới hạn bàn', { draft })
+  assert.equal(cleared.intent, 'set')
+  assert.equal(cleared.base.limits.table_len, 8000)
+})
+
+test('clearing a limit in a scenario starts from the shared setting, and a relative change names the cap', async t => {
+  const f = await fixture(t)
+  f.output = answer([change('6 m')], [[change('bỏ giới hạn bàn', 'clear')]], 'compare')
+  const r = await f.ask('Bàn 6 m, nếu bỏ giới hạn bàn thì sao?', { draft: settings({ table_len: 8000, max_plies: 60 }) })
+  assert.equal(r.base.limits.table_len, 6000)
+  assert.deepEqual(r.scenarios.map(s => s.settings.limits.table_len), [8000])
+  f.output = answer([change('1 m', 'subtract')])
+  const less = await f.ask('giảm bàn 1 m', { draft: settings({ table_len: 9000 }) })
+  assert.equal(less.base.limits.table_len, 7000)
+  assert.deepEqual(less.notes.map(n => n.text), ['Bàn cắt 9 m vượt mức tối đa nên mình tính với 8 m.'])
+})
+
+test('settings that are equal for the engine run once, also for a goal', async t => {
+  const f = await fixture(t)
+  const auto = settings({ table_len: null, max_plies: null }), six = settings({ table_len: 6000, max_plies: 80 }), full = settings({ table_len: 8000, max_plies: 80 })
+  const trials = [{ id: 'S1', settings: six }, { id: 'S2', settings: full }, { id: 'S3', settings: six }]
+  const done = await f.finish({ ...runBody(), base: auto, scenarios: trials })
+  assert.deepEqual(f.starts.map(s => s.body.limits.table_len), [8000, 6000])
+  assert.deepEqual(done.items.map(i => i.id), ['base', 'S1'])
+  f.starts.length = 0
+  f.totals = [100, 99, 98]
+  await f.finish({ ...runBody(), base: full, goal: { kind: 'total', value: 60 }, scenarios: [{ id: 'S1', settings: auto }, { id: 'S2', settings: six }] })
+  assert.deepEqual(f.starts.map(s => s.body.limits.table_len), [8000, 6000])
+})
+
+test('asking an older plan for the cap itself still gives a trial', async t => {
+  const f = await fixture(t)
+  for (const [text, quote, field, over, cap] of [['Nếu bàn 8 m thì sao?', '8 m', 'table_len', 9000, 8000], ['Nếu trải 80 lớp thì sao?', '80 lớp', 'max_plies', 100, 80]]) {
+    f.output = answer([], [[change(quote, 'set', field)]])
+    const r = await f.ask(text, { draft: settings({ [field]: over }) })
+    assert.equal(r.intent, 'set', r.message)
+    assert.equal(r.current.limits[field], over)
+    assert.equal(r.base.limits[field], cap)
+    assert.deepEqual(r.scenarios, [])
+    assert.equal(r.notes.length, 1)
+    assert.equal(r.message, 'Bấm Chạy thử để phần mềm tính.')
+    const same = await f.ask(text, { draft: settings({ [field]: cap }) })
+    assert.equal(same.intent, 'clarify')
+  }
+})
+
+test('a run compares the settings that the engine really gets', async t => {
+  const f = await fixture(t)
+  const wide = settings({ table_len: 9000, max_plies: 80 }), automatic = settings({ table_len: null, max_plies: null })
+  const full = settings({ table_len: 8000, max_plies: 80 })
+  for (const base of [wide, automatic]) {
+    f.starts.length = 0
+    const done = await f.finish({ ...runBody(), base, scenarios: [{ id: 'S1', settings: full }, { id: 'S2', settings: settings({ table_len: 6000, max_plies: 80 }) }] })
+    assert.deepEqual(f.starts.map(s => s.body.limits.table_len), [8000, 6000])
+    assert.deepEqual(done.items.map(i => [i.id, i.settings.limits.table_len]), [['base', 8000], ['S2', 6000]])
+    assert.equal(done.items[1].label, 'Bàn cắt 8 m → 6 m')
+  }
+})
+
 test('calculation notes follow retained scenario IDs, even for identical calculations', async t => {
   const f = await fixture(t)
   f.plan.limits = settings({ table_len: null }).limits

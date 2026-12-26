@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { vi } from './numbers.mjs'
 import { centimetres, goalConclusion, goalLimit, validGoal } from './goal.mjs'
-import { caps, differences, modeWarning, validSettings } from './understand.mjs'
+import { capped, differences, modeWarning, validSettings } from './understand.mjs'
 
 const UNCLEAR_DENOMINATOR = 200n // 1/200 = 0.5%
 export const validId = id => typeof id === 'string' && /^[a-f0-9]{16}$/i.test(id)
@@ -197,9 +197,7 @@ export function createRuns(engine, pollMs, signal, { goalRunningMs, goalQueuedMs
   async function startPlan(it, { plan_id, order_id, order_name, minutes = 1 }) {
     it.state = 'queued'
     const path = plan_id ? `/plans/${plan_id}/rerun` : '/plans'
-    // Last guard: an automatic or older limit never reaches the engine above the organisers' caps.
-    const { limits } = it.settings, cap = key => Math.min(limits[key] ?? caps[key], caps[key])
-    const body = { ...it.settings, limits: { ...limits, table_len: cap('table_len'), max_plies: cap('max_plies') }, max_minutes: minutes }
+    const body = { ...it.settings, max_minutes: minutes }
     if (!plan_id) {
       body.order_id = order_id
       if (order_name) body.order_name = order_name.trim()
@@ -254,7 +252,15 @@ export function createRuns(engine, pollMs, signal, { goalRunningMs, goalQueuedMs
   }
 
   async function start(body) {
-    const { base, scenarios, minutes = 1, goal } = body
+    const { minutes = 1, goal } = body
+    // An automatic or older limit never reaches the engine above the organisers' caps.
+    // Compare and name what really runs, and run each different setting once.
+    const base = capped(body.base)
+    const scenarios = []
+    for (const s of body.scenarios) {
+      const settings = capped(s.settings)
+      if ([base, ...scenarios.map(k => k.settings)].every(k => differences(k, settings).length)) scenarios.push({ ...s, settings })
+    }
     const run_id = randomUUID()
     const items = [item('base', base, scenarios.length ? 'Giữ nguyên thiết lập' : 'Thiết lập này'), ...scenarios.map(s =>
       item(s.id, s.settings, differences(base, s.settings).map(d => d.label).join(', ') || 'Giữ nguyên thiết lập'))]

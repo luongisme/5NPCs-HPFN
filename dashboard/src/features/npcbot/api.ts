@@ -144,12 +144,16 @@ export function revise(draft: Omit<Draft, "request_id" | "sent"> | Draft): Draft
   return { ...draft, request_id: crypto.randomUUID(), sent: false, earlier: false }
 }
 
+// Đơn mới để tự động, kế hoạch cũ có thể vượt mức trần. draft.current giữ số cũ để hiện, lượt chạy dùng mức trần.
+const capped = ({ mode, limits }: Settings): Settings => ({ mode, limits: { ...limits,
+  table_len: capLimit("table_len", limits.table_len), max_plies: capLimit("max_plies", limits.max_plies) } })
+
 export function createDraft(reply: Proposal) {
   return revise({
     one_way: reply.one_way,
     goal: reply.goal,
-    current: reply.current, base: editSettings(reply.base), notes: reply.notes, minutes: 1,
-    scenarios: reply.scenarios.map(s => ({ ...s, enabled: true, settings: editSettings(s.settings) })),
+    current: reply.current, base: editSettings(capped(reply.base)), notes: reply.notes, minutes: 1,
+    scenarios: reply.scenarios.map(s => ({ ...s, enabled: true, settings: editSettings(capped(s.settings)) })),
   })
 }
 
@@ -201,12 +205,13 @@ export function followUpSettings(draft: Draft | null, sourceMode: Mode) {
 export function buildTrial(draft: Draft, sourceMode: Mode): Trial | null {
   const shared = readSettings(draft.base, sourceMode)
   if (!shared || (draft.one_way && shared.mode !== "one")) return null
-  const scenarios = []
+  // Hai thiết lập như nhau chỉ chạy một lượt, giống quy tắc của máy chủ.
+  const scenarios: Trial["scenarios"] = []
   for (const scenario of draft.scenarios) {
     if (!scenario.enabled) continue
     const settings = readSettings(scenario.settings, sourceMode)
     if (!settings || (draft.one_way && settings.mode !== "one")) return null
-    scenarios.push({ id: scenario.id, settings })
+    if ([shared, ...scenarios.map(s => s.settings)].every(s => changedFields(s, settings).length)) scenarios.push({ id: scenario.id, settings })
   }
   if (draft.goal) {
     if (!scenarios.length) return null
@@ -214,10 +219,11 @@ export function buildTrial(draft: Draft, sourceMode: Mode): Trial | null {
   }
   // Chỉ đổi mốc của lượt chạy. Câu hỏi tiếp theo vẫn dùng draft.base.
   // Không tạo lượt gốc với hướng không dùng được cho vải này.
-  const direct = !scenarios.length && (!draft.one_way || draft.current.mode === "one") &&
-    changedFields(draft.current, shared).length > 0
+  const current = capped(draft.current)
+  const direct = !draft.scenarios.some(s => s.enabled) && (!draft.one_way || current.mode === "one") &&
+    changedFields(current, shared).length > 0
   if (direct) scenarios.push({ id: "S1", settings: shared })
-  return { request_id: draft.request_id, minutes: draft.minutes, base: direct ? draft.current : shared, scenarios }
+  return { request_id: draft.request_id, minutes: draft.minutes, base: direct ? current : shared, scenarios }
 }
 
 export function changedFields(before: Settings, after: Settings): (keyof Edits)[] {

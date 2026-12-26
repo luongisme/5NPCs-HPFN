@@ -99,6 +99,12 @@ export function validSettings(s) {
       s.limits[k] === null || validNumber(k, s.limits[k]))
 }
 
+// What the engine may get. An empty table or plies limit means the cap.
+export function capped({ mode, limits }) {
+  const cap = key => Math.min(limits[key] ?? caps[key], caps[key])
+  return { mode, limits: { ...limits, table_len: cap('table_len'), max_plies: cap('max_plies') } }
+}
+
 function display(field, value) {
   if (value === null) return 'tự động'
   if (field === 'mode') return modeNames[value]
@@ -369,7 +375,7 @@ function interpret(result, current, plan, sources, index, tied, oneWay) {
       let value
       if (op === 'clear') {
         // The organisers' caps cannot be lifted: clearing a lower limit goes back up to the cap.
-        if (field !== 'max_sets' && old !== null && old >= caps[field]) {
+        if (field !== 'max_sets' && old === caps[field] && !(current.limits[field] > caps[field])) {
           return clarify(`${names[field]} đã ở mức tối đa ${display(field, caps[field])}, mình không bỏ giới hạn này được.`)
         }
         settings.limits[field] = field === 'max_sets' ? null : caps[field]
@@ -420,7 +426,16 @@ function interpret(result, current, plan, sources, index, tied, oneWay) {
   const hypothetical = new Set(scenarios.flatMap(s => s.changes.map(c => readings.get(c)?.mention)))
   const shared = facts.filter(c => !['add', 'subtract'].includes(c.op) || !hypothetical.has(readings.get(c).mention))
   const statedMode = shared.some(c => c.field === 'mode')
-  const base = apply(current, shared)
+  // An older plan can be above the caps. Work from the caps and say so, but show its own values as current.
+  const start = structuredClone(current)
+  for (const field of ['table_len', 'max_plies']) {
+    const old = current.limits[field]
+    if (old === null || old <= caps[field]) continue
+    start.limits[field] = caps[field]
+    if (shared.some(c => c.field === field && ['set', 'clear'].includes(c.op))) continue
+    notes.push({ target: 'base', field, text: `${names[field]} ${display(field, old)} vượt mức tối đa nên mình tính với ${display(field, caps[field])}.` })
+  }
+  const base = apply(start, shared)
   if (base.intent) return base
   // A submitted goal restores its old settings, which can predate the fabric restriction.
   if ((goal && fixedDirection) || (inherited && !statedMode)) base.mode = 'one'
@@ -454,6 +469,9 @@ function interpret(result, current, plan, sources, index, tied, oneWay) {
   }
   const open = unaccounted(now, used, current, intent === 'compare' ? base : null)
   if (open) return clarify(numberQuestion(now, open))
+  // An older plan compared with the cap itself: both run at the cap, so one trial is enough.
+  const single = intent === 'compare' && !kept.length && differences(current, start).length > 0
+  if (single) return { ...empty, intent: 'set', one_way: fixedDirection, message: 'Bấm Chạy thử để phần mềm tính.', current, base, notes }
   if (comparing && !kept.length) return clarify(intent === 'find' ? noMore : questions.which_limit)
   const action = comparing ? `Mình đề xuất ${kept.length} phương án để chạy thử.` :
     'Bấm Chạy thử để phần mềm tính.'

@@ -60,6 +60,24 @@ test("chỉ đánh dấu giới hạn thay đổi", () => {
   expect(changedFields(current, next)).toEqual(["table_len", "max_plies", "max_sets"])
 })
 
+test.each([null, 9000])("giới hạn %s của đơn mới hay kế hoạch cũ chỉ chạy một lượt ở mức tối đa", table_len => {
+  const old: Settings = { mode: "one", limits: { max_plies: table_len && 100, max_sets: 4, table_len } }
+  const full = { mode: "one", limits: { max_plies: 80, max_sets: 4, table_len: 8000 } }
+  const draft = createDraft({ intent: "set", current: old, base: old, notes: [], scenarios: [] })
+  expect(buildTrial(draft, "one")).toMatchObject({ base: full, scenarios: [] })
+  expect(draft.current).toEqual(old)
+  const twice = createDraft({ intent: "find", current: old, base: old, notes: [], scenarios: [6000, 8000, 6000].map((mm, i) => ({ id: "S" + i, label: "", warning: null, settings: { ...full, mode: "one" as const, limits: { ...full.limits, table_len: mm } } })) })
+  const trial = buildTrial(twice, "one")!
+  expect(trial.scenarios.map(s => s.id)).toEqual(["S0"])
+  expect(expectedMinutes(trial)).toBe(2)
+  // Phương án trùng thiết lập chung không biến câu hỏi thành so sánh với số cũ.
+  const seven: Settings = { mode: "one", limits: { max_plies: null, max_sets: 4, table_len: 7000 } }, six = { ...seven, limits: { ...seven.limits, table_len: 6000 } }
+  const collapsed = createDraft({ intent: "compare", current: seven, base: six, notes: [], scenarios: [{ id: "S1", label: "", warning: null, settings: { ...six, limits: { ...six.limits, max_plies: 80 } } }] })
+  expect(buildTrial(collapsed, "one")).toMatchObject({ base: { limits: { table_len: 6000, max_plies: 80 } }, scenarios: [] })
+  const find = createDraft({ intent: "find", current: old, base: old, notes: [], scenarios: [{ id: "S1", label: "", warning: null, settings: { ...old, mode: "set" } }] })
+  expect(buildTrial(find, "one")).toMatchObject({ base: full, scenarios: [{ id: "S1", settings: { ...full, mode: "set" } }] })
+})
+
 test("ưu tiên hướng đã chọn, tự động lấy hướng của nguồn", () => {
   const edits = editSettings(current)
   expect(readSettings(edits, "free")).toEqual(current)
@@ -148,7 +166,7 @@ test("Chạy thử gửi đúng hai thiết lập và thời gian trên thẻ", 
 const goal = { kind: "total", value: 750 } as const
 test("vải một chiều khóa cả thiết lập chung và từng bước, kể cả sau khi sửa", () => {
   const draft = createDraft({ intent: "goal", goal, one_way: true, current, base: current, notes: [],
-    scenarios: ["S1", "S2"].map(id => ({ id, label: "", settings: nextSettings, warning: null })) })
+    scenarios: ["S1", "S2"].map((id, i) => ({ id, label: "", settings: { ...nextSettings, limits: { ...nextSettings.limits, max_sets: 7 + i } }, warning: null })) })
   const edited = editTarget(draft, "base", { ...draft.base, table_len: "5,5" })
   expect(edited.one_way).toBe(true)
   expect(buildTrial(edited, "free")?.scenarios).toHaveLength(2)
@@ -494,10 +512,11 @@ test("gửi nguyên tệp JSON rồi hỏi bằng mã đơn, chưa có bản nh�
 test("thử lại cùng mã, chỉ gửi thiết lập đã bật theo thứ tự", async () => {
   const fetch = vi.fn().mockRejectedValueOnce(new TypeError()).mockResolvedValueOnce(Response.json({ run_id: "r" }))
   vi.stubGlobal("fetch", fetch)
+  const six = { ...current, limits: { ...current.limits, max_sets: 6 } }, five = { ...current, limits: { ...current.limits, max_sets: 5 } }
   const draft = revise({
-    minutes: 2, base: editSettings(current), current, notes: [],
+    minutes: 2, base: editSettings(five), current: five, notes: [],
     scenarios: ["S1", "S2", "S3"].map(id => ({
-      id, enabled: id !== "S2", label: id, warning: null, settings: editSettings(current),
+      id, enabled: id !== "S2", label: id, warning: null, settings: editSettings(id === "S3" ? six : current),
     })),
   })
   draft.scenarios[1].settings.max_sets = "0"
@@ -509,8 +528,8 @@ test("thử lại cùng mã, chỉ gửi thiết lập đã bật theo thứ t�
   const body = fetch.mock.calls[0][1].body
   expect(fetch.mock.calls[1][1].body).toBe(body)
   expect(JSON.parse(body)).toEqual({
-    ...source, request_id: preview.request_id, minutes: 2, base: current,
-    scenarios: [{ id: "S1", settings: current }, { id: "S3", settings: current }],
+    ...source, request_id: preview.request_id, minutes: 2, base: five,
+    scenarios: [{ id: "S1", settings: current }, { id: "S3", settings: six }],
   })
 })
 

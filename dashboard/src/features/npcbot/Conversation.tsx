@@ -147,7 +147,7 @@ export function Conversation({ history, runs, pending, children, active = true, 
       className="npc-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-1 text-[15px] leading-relaxed wrap-anywhere">
       {empty && <div className="mx-auto max-w-xl py-4 sm:py-10">
         <div className="mb-4 flex items-center gap-4 sm:gap-6">
-          <Mascot mood={off ? "sorry" : "idle"} size={132} title={off ? "Tí Túi đang nghỉ" : "Tí Túi, linh vật của NPC-Bot"} />
+          <Mascot mood={off ? "sorry" : "idle"} size={132} title={off ? undefined : "Tí Túi, linh vật của NPC-Bot"} />
           <div>
             <h2 className="text-xl!">Bạn muốn thử điều gì với đơn này?</h2>
             <p className="mt-1 text-(--fg-muted)">{off ? "Tí Túi đang nghỉ. Các phần khác vẫn chạy đủ." : "Để Tí Túi xếp thử, bớt được tí vải nào hay tí đó."}</p>

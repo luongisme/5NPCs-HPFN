@@ -6,9 +6,9 @@ import { toServerOrder } from "../../lib/order"
 import { sortedSizes, type Order, type Ratio } from "../../lib/plan"
 import { includeEstimates, keyOf, orderOf } from "../../demo/orders"
 import {
-  activeMarker, blockedReason, cancelOpening, modes, getState, importOrder, openMarker, openOrder, serverMarker, showOption, signature, toast, updateWork, type Curve, type Work,
+  activeMarker, blockedReason, cancelOpening, modes, getState, importOrder, openMarker, openOrder, serverMarker, setLimits, showOption, signature, toast, updateWork, type Curve, type Work,
 } from "./store"
-import { nextId } from "./layout"
+import { capLimit, lengthLimit, nextId, pliesLimit } from "./layout"
 import { announceResult } from "./motion"
 
 const message = (error: unknown) => error instanceof Error ? error.message : "Không đọc được kết quả."
@@ -183,13 +183,28 @@ export function planSettings(code: string, pieces: ServerOrder["pieces"], minute
   const { settings, limits } = getState(), { direction, forced } = settings[code]
   const angles: PlanRequest["angles"] = direction ? [] : pieces.filter(p => Object.hasOwn(forced, p.id))
     .map(({ size, id }) => ({ size, id, angle: forced[id] }))
-  return { mode: modes[direction], limits: limits[code], max_minutes: planMinutes(minutes), angles }
+  return { mode: modes[direction], limits: cappedLimits(limits[code]), max_minutes: planMinutes(minutes), angles }
 }
 
+// Kế hoạch cũ có thể vượt mức trần. Hạ số đó trước khi gửi để màn hình khớp với lượt chạy.
+// Ô tự động giữ nguyên trên màn hình, cappedLimits mới điền mức trần vào yêu cầu.
+function applyCaps(code: string) {
+  const { max_plies, table_len } = getState().limits[code], high = [
+    ...((table_len ?? 0) > lengthLimit ? ["bàn xuống mức tối đa 8 m"] : []),
+    ...((max_plies ?? 0) > pliesLimit ? ["số lớp xuống mức tối đa 80"] : []),
+  ]
+  if (!high.length) return
+  setLimits(code, { max_plies: max_plies && Math.min(max_plies, pliesLimit), table_len: table_len && Math.min(table_len, lengthLimit) })
+  toast("Đã hạ " + high.join(", ") + ".")
+}
+const cappedLimits = (limits: PlanRequest["limits"]) => ({ ...limits,
+  max_plies: capLimit("max_plies", limits.max_plies), table_len: capLimit("table_len", limits.table_len) })
+
 export async function startPlan(code: string, minutes?: number) {
-  const { work, settings, limits, ordered } = getState()
   const reason = blockedReason("plan", getState(), code)
   if (reason) return toast(reason)
+  applyCaps(code)
+  const { work, settings, limits, ordered } = getState()
   const requested = { ...settings[code], minutes: planMinutes(minutes ?? settings[code].minutes) }
   const ticket = begin(code)
   try {
@@ -217,11 +232,12 @@ export async function stopJob(code = getState().code) {
 }
 
 export async function nest(code = getState().code, ratio?: Ratio | null, seconds?: number) {
-  const state = getState(), previous = ratio === undefined ? activeMarker(state) : undefined
-  const sets = ratio === undefined ? previous?.ratio : ratio
-  const reason = blockedReason("nest", state, code, sets)
+  const sets = ratio === undefined ? activeMarker(getState())?.ratio : ratio
+  const reason = blockedReason("nest", getState(), code, sets)
   if (reason || sets === undefined) return toast(reason ?? "Chưa chọn sơ đồ.")
-  const { max_sets, table_len } = state.limits[code], settings = state.settings[code]
+  applyCaps(code)
+  const state = getState(), previous = ratio === undefined ? activeMarker(state) : undefined
+  const { max_sets, table_len } = cappedLimits(state.limits[code]), settings = state.settings[code]
   const maxSeconds = Math.max(5, Math.min(300, Math.round(seconds ?? settings.maxSeconds)))
   const ticket = begin(code, true)
   try {

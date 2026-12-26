@@ -19,7 +19,7 @@ import { lookAt } from "./scene"
 import { listPlans, pinPlan, type PlanRow, type Key, type PlanStatus, type OptionDetail } from "../../lib/api"
 import {
   activeMarker, changeFabric, changeSettings, firstState, getState, importOrder, isBusy, nudge, openMarker, openOrder, selectedRun,
-  run, setAngle, undo, select, setLimits, setMinutes, setOrdered, setSingle, setState, tablesOf,
+  run, setAngle, undo, select, setLimits, setMinutes, setOrdered, setSingle, setState, signature, tablesOf,
 } from "./store"
 import { choosePlan, dismissPlan, nest, readyOrder, restorePlan, resumePlan, startPlan, stopJob } from "./server"
 import { sizeColors } from "./colors"
@@ -108,7 +108,7 @@ test.each([[1, "set"], [2, "one"]] as const)("chiều %i và giới hạn trốn
   setLimits(code, { table_len: null, max_plies: null, max_sets: 7 })
   replies.push(order(), created, status("stopped", null))
   await startPlan(code, 60)
-  expect(requests[1].body).toMatchObject({ mode, max_minutes: 60, limits: { table_len: null, max_plies: null, max_sets: 7 } })
+  expect(requests[1].body).toMatchObject({ mode, max_minutes: 60, limits: { table_len: 8000, max_plies: 80, max_sets: 7 } })
   expect(requests).toHaveLength(3)
 })
 
@@ -116,7 +116,7 @@ test.each([["gợi ý", null, 1, 5], ["tự nhập", { S: 2, M: 0 }, 500, 300]] 
   setLimits(code, { max_sets: 4, table_len: null })
   replies.push(order(), nested, result, nested, result)
   await nest(code, ratio, seconds)
-  expect(requests[1].body).toEqual({ order_id: "base", mode: "free", max_sets: 4, ratio: ratio && sheet.ratio, table_len: null, seconds: expected })
+  expect(requests[1].body).toEqual({ order_id: "base", mode: "free", max_sets: 4, ratio: ratio && sheet.ratio, table_len: 8000, seconds: expected })
   expect(selectedRun(marker())!.settings.maxSeconds).toBe(expected)
   expect(marker().settings.maxSeconds).toBe(getState().settings[code].maxSeconds)
   expect(tablesOf(marker())).toEqual([])
@@ -291,6 +291,26 @@ test("giới hạn máy đề xuất không thay giá trị trống gửi lên",
   expect(getState().limits[code]).toEqual({ max_plies: null, max_sets: null, table_len: null })
   expect(marker().settings.maxLength).toBe(8000)
   expect(marker().settings.maxPlies).toBe(80)
+})
+
+test.each([[9000, 100], [null, null]])("kế hoạch cũ bàn %s, %s lớp chạy lại ở mức tối đa", async (table_len, max_plies) => {
+  setLimits(code, { table_len, max_plies })
+  replies.push(order(), created, status(), detail(), nested, result)
+  await startPlan(code)
+  expect(requests[1].body).toMatchObject({ limits: { max_plies: 80, table_len: 8000 } })
+  expect(getState().limits[code]).toMatchObject(table_len ? { max_plies: 80, table_len: 8000 } : { max_plies, table_len })
+  expect(work().signature).toBe(signature(code))
+  setLimits(code, { table_len, max_plies })
+  await nest(code, null, 5)
+  expect(requests.at(-2)!.body).toMatchObject({ table_len: 8000 })
+})
+
+test("chỉ báo đúng giới hạn đã hạ, giữ nguyên số trong mức", async () => {
+  setLimits(code, { table_len: 9000, max_plies: 45 })
+  replies.push(order(), created, status(), detail())
+  await startPlan(code)
+  expect(requests[1].body).toMatchObject({ limits: { max_plies: 45, table_len: 8000 } })
+  expect(getState().toast?.text ?? JSON.stringify(getState().toast)).toContain("Đã hạ bàn xuống mức tối đa 8 m.")
 })
 
 test("giác tự động không gán bàn của bản kế hoạch cho kết quả giác riêng", async () => {
@@ -547,7 +567,7 @@ test.each([0, 1, 2] as const)("chạy lại theo rập đơn gốc và thiết l
   replies.push({ ...order(), pieces: ["S","M"].map(size => ({ size, id: "R1" })) }, { plan_id: "next" })
   expect((await historyAction(row, "rerun"))?.plan_id).toBe("next")
   expect(requests.at(-1)).toEqual({ path: "/plans/" + plan + "/rerun", body: {
-    mode: ["free", "set", "one"][direction], max_minutes: 7, limits: { table_len: null, max_sets: null, max_plies: null },
+    mode: ["free", "set", "one"][direction], max_minutes: 7, limits: { table_len: 8000, max_sets: null, max_plies: 80 },
     angles: direction ? [] : ["S","M"].map(size => ({ size, id: "R1", angle: 180 })),
   } })
 })
