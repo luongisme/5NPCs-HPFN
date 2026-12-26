@@ -1,0 +1,9 @@
+import { num } from "../../lib/format"
+import { sizes, type Ratio } from "../../lib/plan"
+
+export { num }
+/** Số mm viết thành cm hoặc mét. */
+export const cm = (mm: number, digits = 1) => num(mm / 10, digits)
+export const meters = (mm: number, digits = 3) => num(mm / 1000, digits)
+export const percent = (value: number) => num(value, 2) + " %"
+export const ratioText = (ratio: Ratio) => sizes.filter(s => ratio[s]).map(s => `${s}×${ratio[s]}`).join(", ")

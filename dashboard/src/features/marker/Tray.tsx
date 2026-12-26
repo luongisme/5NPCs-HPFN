@@ -1,0 +1,70 @@
+import type { RefObject } from "react"
+import { Button } from "./ui"
+import { bounds } from "./geometry"
+import { sizes, type Size } from "../../lib/plan"
+import { pieceList, pieceNames, pieces } from "../../demo/order228"
+import { sizeColors } from "./colors"
+import { outline } from "./FabricPiece"
+import { dragPieces, over, track, type Surfaces } from "./pointer"
+import { activeMarker, fillTray, getState, isBusy, placeOne, pullFromTray, useEditor } from "./store"
+
+const samples = pieceNames.map(name => {
+  const { points } = pieceList.find(p => p.name === name && p.size === "M")!, box = bounds(points)
+  const w = box.right - box.left, h = box.bottom - box.top, scale = Math.max(w / 92, h / 30)
+  return { name, scale, path: outline(points), viewBox: `${box.left - (96 * scale - w) / 2} ${box.top - (32 * scale - h) / 2} ${96 * scale} ${32 * scale}` }
+})
+
+/** Khay chi tiết: mỗi ô cỡ ghi đã đặt / cần đặt. Bấm để đặt vào chỗ trống, hoặc kéo xuống vải. */
+export function Tray({ surfaces }: { surfaces: Surfaces }) {
+  const { items, job } = useEditor(activeMarker), selection = useEditor(s => s.selection), busy = useEditor(isBusy)
+  const count = new Map<string, { placed: number; total: number; selected: boolean }>()
+  for (const item of items) {
+    const { name, size } = pieces.get(item.piece)!, key = `${name}|${size}`
+    const c = count.get(key) ?? { placed: 0, total: 0, selected: false }
+    count.set(key, { placed: c.placed + Number(item.placed), total: c.total + 1, selected: c.selected || selection.has(item.id) })
+  }
+  const left = items.filter(i => !i.placed).length
+
+  function press(e: React.PointerEvent, name: string, size: Size) {
+    if (e.button || isBusy(getState())) return
+    const start = { clientX: e.clientX, clientY: e.clientY }, stop = new AbortController()
+    let pulled = false
+    addEventListener("pointermove", move => {
+      if (pulled || !surfaces.svg.current || over(surfaces.tray.current, move)
+        || Math.hypot(move.clientX - start.clientX, move.clientY - start.clientY) < 8) return
+      const svg = surfaces.svg.current, matrix = svg.getScreenCTM()!.inverse()
+      const { x, y } = new DOMPoint(move.clientX, move.clientY).matrixTransform(matrix)
+      const drag = pullFromTray(name, size, [x, y])
+      if (!drag) return
+      pulled = true
+      dragPieces(surfaces, drag, move, true)
+    }, { signal: stop.signal })
+    track(() => {}, up => {
+      stop.abort()
+      if (!pulled && up.type === "pointerup" && over(surfaces.tray.current, up)) placeOne(name, size)
+    })
+  }
+
+  return <section ref={surfaces.tray as RefObject<HTMLElement>} aria-label="Khay chi tiết"
+    className="flex shrink-0 gap-3 border-b border-line bg-panel px-4 py-2 data-drop:bg-accent-soft">
+    <div className="flex min-w-0 flex-1 gap-2 overflow-x-auto p-0.5">
+      {samples.map(({ name, scale, path, viewBox }) => {
+        const mine = sizes.flatMap(size => count.has(`${name}|${size}`) ? [{ size, ...count.get(`${name}|${size}`)! }] : [])
+        return <div key={name} className={`flex max-w-57.5 flex-[1_0_130px] flex-col items-center gap-1 rounded border p-1.5 ${mine.some(m => m.selected) ? "border-accent bg-accent-soft" : "border-line bg-surface"}`}>
+          <strong className="text-xs">{name}</strong>
+          <svg aria-hidden="true" viewBox={viewBox} className="h-8 w-24"><path d={path} fill="var(--color-line)" stroke="var(--color-ink)" strokeWidth={scale} /></svg>
+          <span className="flex w-full gap-0.75">
+            {mine.map(({ size, placed, total }) => <button key={size} type="button" style={{ background: sizeColors[size].fill }}
+              aria-label={`${name}, cỡ ${size}, đã đặt ${placed} trên ${total}`}
+              title={placed < total ? "Đặt một chi tiết vào chỗ trống" : "Chọn các chi tiết này trên sơ đồ"}
+              onPointerDown={e => press(e, name, size)} onClick={e => { if (!e.detail) placeOne(name, size) }}
+              className={`flex-1 touch-none rounded-[3px] border border-transparent py-px text-[11px] leading-[1.35] hover:border-ink ${placed < total ? "outline-2 -outline-offset-1 outline-bad" : ""}`}>
+              {size}<br /><strong>{placed}/{total}</strong>
+            </button>)}
+          </span>
+        </div>
+      })}
+    </div>
+    {left > 0 && !job && <Button className="self-center" disabled={busy} onClick={fillTray} title="Tìm chỗ trống cho các chi tiết còn trong khay">Đặt nốt {left}</Button>}
+  </section>
+}

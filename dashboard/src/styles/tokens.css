@@ -3,6 +3,32 @@
 @theme {
   --font-sans: "Be Vietnam Pro", sans-serif;
   --font-mono: "JetBrains Mono", monospace;
+
+  /* Names used by the marker page; they follow the theme below. */
+  --color-ink: var(--fg);
+  --color-muted: var(--fg-muted);
+  --color-surface: var(--surface);
+  --color-panel: var(--surface-muted);
+  --color-line: var(--border);
+  --color-control: var(--border-strong);
+  --color-accent: var(--primary);
+  --color-accent-strong: var(--primary-hover);
+  --color-accent-soft: var(--primary-soft);
+  --color-on-accent: var(--on-primary);
+  --color-good: var(--success);
+  --color-good-soft: var(--success-soft);
+  --color-warn: var(--accent);
+  --color-warn-soft: var(--accent-soft);
+  --color-bad: var(--danger);
+  --color-bad-soft: var(--danger-soft);
+  --color-bar: #0f172a;
+  --animate-panel: panel 0.2s ease-out;
+  @keyframes panel {
+    from {
+      opacity: 0;
+      transform: translateX(14px);
+    }
+  }
 }
 
 :root {
@@ -111,6 +137,54 @@
     input:not([type="file"]),
     select {
       font-size: 16px;
+    }
+  }
+}
+
+@layer components {
+  .workbench {
+    font-size: 13px;
+    line-height: 1.4;
+    font-variant-numeric: tabular-nums;
+
+    button:not(:disabled),
+    select {
+      cursor: pointer;
+    }
+    strong,
+    h1,
+    h2 {
+      font-weight: 600;
+    }
+    input[type="radio"],
+    input[type="checkbox"],
+    input[type="range"] {
+      accent-color: var(--primary);
+    }
+  }
+
+  .data-table {
+    width: 100%;
+    text-align: right;
+
+    th,
+    td {
+      padding: 5px 10px;
+      border-bottom: 1px solid var(--border);
+      font-weight: 400;
+    }
+    th:first-child,
+    td:first-child {
+      text-align: left;
+    }
+    thead th {
+      color: var(--fg-muted);
+      font-size: 12px;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+    tbody th {
+      font-weight: 600;
     }
   }
 }

@@ -1,14 +1,16 @@
 import { useEffect, useState } from "react";
 import { Moon, Sun } from "lucide-react";
 import { Nest } from "./features/nest/Nest.tsx";
+import { MarkerPage } from "./features/marker/MarkerPage.tsx";
 import { History } from "./features/history/History.tsx";
 import { Measured } from "./features/measured/Measured.tsx";
 import { Cost } from "./features/cost/Cost.tsx";
 
-type Page = "xep" | "lich-su" | "ket-qua" | "don-hang";
+type Page = "xep" | "giac" | "lich-su" | "ket-qua" | "don-hang";
 
 const PAGES: { key: Page; label: string }[] = [
   { key: "xep", label: "Xếp sơ đồ" },
+  { key: "giac", label: "Giác sơ đồ" },
   { key: "lich-su", label: "Lịch sử" },
   { key: "ket-qua", label: "Kết quả đo" },
   { key: "don-hang", label: "Đơn hàng & tiền vải" },
@@ -23,7 +25,7 @@ function parseHash(): { page: Page; planId: string | null } {
       return { page: "xep", planId: raw.slice(4) };
     }
   }
-  if (raw === "lich-su" || raw === "ket-qua" || raw === "don-hang" || raw === "xep") {
+  if (raw === "lich-su" || raw === "ket-qua" || raw === "don-hang" || raw === "xep" || raw === "giac") {
     return { page: raw, planId: null };
   }
   return { page: "xep", planId: null };
@@ -117,7 +119,8 @@ export default function App() {
           </button>
         </div>
       </header>
-      <main className="wrap py-6 pb-14">
+      {route.page === "giac" && <MarkerPage />}
+      <main className="wrap py-6 pb-14" hidden={route.page === "giac"}>
         <div hidden={route.page !== "xep"}>
           <Nest
             openId={openId}
