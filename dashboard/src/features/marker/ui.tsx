@@ -14,13 +14,13 @@ export function Button({ kind = "plain", className = "", ...props }: ComponentPr
 }
 
 /** Nhãn, khung nhập và đơn vị. `large` dùng cho vài ô chính của một trang. */
-export function Field({ label, unit, large, children }: { label: string; unit?: string; large?: boolean; children: ReactNode }) {
+export function Field({ label, unit, large, children, swatch }: { label: string; unit?: string; large?: boolean; swatch?: { fill: string; line: string }; children: ReactNode }) {
   return <label className={`flex min-w-0 flex-col gap-1 text-muted ${large ? "text-[13px]" : "text-xs"}`}>
-    {label}
+    <span>{swatch && <i aria-hidden="true" className="mr-2 inline-block size-3 rounded-xs border align-middle" style={{ background: swatch.fill, borderColor: swatch.line }} />}{label}</span>
     <span className={`flex items-center gap-1 rounded border border-control bg-surface text-ink focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-accent has-[[aria-invalid=true]]:border-bad
       ${large ? "min-h-11 px-3 text-xl" : "min-h-8.5 px-2 text-[13px]"}`}>
       {children}
-      {unit && <span className={`whitespace-nowrap text-muted ${large ? "text-[13px]" : "text-xs"}`}>{unit}</span>}
+      {unit && <span className={`shrink-0 whitespace-nowrap text-muted ${large ? "text-[13px]" : "text-xs"}`}>{unit}</span>}
     </span>
   </label>
 }

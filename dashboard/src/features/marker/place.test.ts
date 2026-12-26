@@ -5,7 +5,7 @@ test("đọc địa chỉ của trang giác", () => {
   expect(readPlace("#giac")).toEqual({ list: false, id: undefined, whole: false, step: "marker" })
   expect(readPlace(listHash)).toEqual({ list: true, whole: false, step: "marker" })
   expect(readPlace(markerHash("m3"))).toEqual({ list: false, id: "m3", whole: false, step: "marker" })
-  for (const step of ["order", "price", "marker", "compare"] satisfies Step[]) for (const whole of [false, true]) {
+  for (const step of ["order", "price", "marker", "compare", "cost"] satisfies Step[]) for (const whole of [false, true]) {
     expect(readPlace(markerHash("m3", { whole, step }))).toEqual({ list: false, id: "m3", whole, step })
   }
 })

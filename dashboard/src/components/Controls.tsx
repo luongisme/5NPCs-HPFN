@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { Mode, State } from "../lib/api.ts";
+import { sizeColors } from "../features/marker/colors";
 import { hueOf } from "../lib/geometry.ts";
 import type { Point } from "../lib/order.ts";
 
@@ -31,19 +32,21 @@ export function pointsToString(points: Point[]): string {
 }
 
 export function sizeFillVar(size: string, sizes: string[]): string {
+  if (Object.hasOwn(sizeColors,size)) return sizeColors[size as keyof typeof sizeColors].fill;
   return `hsl(${hueOf(size, sizes)} 58% var(--fl))`;
 }
 
 export function sizeStrokeVar(size: string, sizes: string[]): string {
+  if (Object.hasOwn(sizeColors,size)) return sizeColors[size as keyof typeof sizeColors].line;
   return `hsl(${hueOf(size, sizes)} 60% var(--st))`;
 }
 
 export function sizeSwatchBg(size: string, sizes: string[]): string {
-  return `hsl(${hueOf(size, sizes)} 58% 67%)`;
+  return sizeFillVar(size,sizes);
 }
 
 export function sizeSwatchBorder(size: string, sizes: string[]): string {
-  return `hsl(${hueOf(size, sizes)} 60% 36%)`;
+  return sizeStrokeVar(size,sizes);
 }
 
 export function SizeSwatch({ size, sizes }: { size: string; sizes: string[] }) {
@@ -68,7 +71,7 @@ export function Panel({
 }) {
   return (
     <section
-      className={`bg-(--surface) border border-(--border) rounded-lg overflow-hidden ${className}`}
+      className={`panel bg-(--surface) border border-(--border) rounded-lg overflow-hidden ${className}`}
     >
       {children}
     </section>
@@ -96,7 +99,7 @@ export function PanelHeader({
 }
 
 const pillMap: Record<State, { label: string; cls: string }> = {
-  done: { label: "Hoàn tất", cls: "text-(--success) bg-(--success-soft)" },
+  done: { label: "Hoàn tất", cls: "text-(--primary) bg-(--primary-soft)" },
   stopped: { label: "Đã dừng", cls: "text-(--accent) bg-(--accent-soft)" },
   failed: { label: "Lỗi", cls: "text-(--danger) bg-(--danger-soft)" },
   running: { label: "Đang xếp", cls: "text-(--primary) bg-(--primary-soft)" },
@@ -106,7 +109,7 @@ const pillMap: Record<State, { label: string; cls: string }> = {
 export function StatusPill({ state }: { state: State }) {
   const info = pillMap[state];
   return (
-    <span className={`text-[12px] font-semibold rounded-full px-2.5 py-[3px] whitespace-nowrap ${info.cls}`}>
+    <span className={`text-[12px] font-semibold rounded px-2.5 py-[3px] whitespace-nowrap ${info.cls}`}>
       {info.label}
     </span>
   );

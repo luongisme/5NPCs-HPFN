@@ -101,7 +101,7 @@ export function Result({
   const stripItems: { label: string; value: string; hi?: boolean; extra?: string }[] = [
     { label: "Tận dụng", value: `${num(m.efficiency, 2)}%`, hi: true },
     { label: "Vải thừa (WA)", value: `${num(m.waste_m, isSingle ? 2 : 1)} m`, extra: `${num(wasteArea, isSingle ? 2 : 1)} m²` },
-    { label: "n", value: `${num(made)}/${num(ordered)} bộ` },
+    { label: "Số bộ", value: `${num(made)}/${num(ordered)} bộ` },
     { label: "Thời gian", value: `${num(m.minutes, 2)} phút` },
     { label: "Tổng vải", value: `${num(m.total_m, isSingle ? 2 : 1)} m` },
     { label: "Số sơ đồ", value: num(m.markers) },

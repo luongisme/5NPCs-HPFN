@@ -13,10 +13,11 @@ const nightColors: Record<Size, { fill: string; line: string }> = {
   L: { fill: "#1f5445", line: "#6cc2a6" },
   XL: { fill: "#5c334e", line: "#d391be" },
 }
-const pair = (size: Size, part: "fill" | "line") => `light-dark(${paperColors[size][part]}, ${nightColors[size][part]})`
+const screenLines = { S: "#445f94", M: "#88631a", L: "#2b705b", XL: "#83416f" }
+const pair = (size: Size, part: "fill" | "line") => `light-dark(${part === "line" ? screenLines[size] : paperColors[size].fill}, ${nightColors[size][part]})`
 
 /** Màu của hình rập không nói về cỡ nào. */
-export const pieceTint = "light-dark(#9db4df, #5b78b4)"
+export const pieceTint = "light-dark(#dfebf5, #345478)"
 
 /** Màu trên màn hình, tự đổi theo giao diện sáng hoặc tối. */
 export const sizeColors: Record<Size, { fill: string; line: string }> = {

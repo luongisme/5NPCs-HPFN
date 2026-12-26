@@ -65,10 +65,10 @@ let lastId = 0
 export const nextId = () => ++lastId
 
 /** Đủ chi tiết cho tỉ lệ cỡ đã cho, tất cả còn trong khay. */
-export function emptyItems(pieces: Pieces, ratio: Ratio): Item[] {
+export function emptyItems(pieces: Pieces, ratio: Ratio, allocate = nextId): Item[] {
   return [...pieces.values()].flatMap(({ key, size, quantity }) =>
     Array.from({ length: quantity * ratio[size] }, (_, i): Item => ({
-      id: nextId(), piece: key, set: Math.floor(i / quantity) + 1,
+      id: allocate(), piece: key, set: Math.floor(i / quantity) + 1,
       placed: false, tx: 0, ty: 0, angle: 0, locked: false, group: 0,
     })))
 }

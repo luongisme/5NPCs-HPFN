@@ -40,8 +40,8 @@ float stripe(float step) {
 void main() {
   vec3 color = vColor;
   if (flatColor < .5 && vNormal.z < .5) {
-    color *= .7 + .16 * abs(dot(vNormal.xy, vec2(.35, .94)));
-    color *= 1. - .28 * max(stripe(${ply.toFixed(1)}) * .6, stripe(${(ply * 10).toFixed(1)}));
+    color *= .64 + .21 * abs(dot(vNormal.xy, vec2(.35, .94)));
+    color *= 1. - .21 * max(stripe(${ply.toFixed(1)}) * .6, stripe(${(ply * 10).toFixed(1)}));
   }
   outColor = vec4(color, 1.);
 }`
@@ -53,8 +53,8 @@ function readColors(canvas: HTMLCanvasElement) {
     return getComputedStyle(canvas).color.match(/[\d.]+/g)!.slice(0, 3).map(n => Number(n) / 255) as Vec
   }
   return {
-    ground: read("var(--bg)"), table: read("var(--border-strong)"), sheet: read("var(--sheet-bg)"), end: read("var(--danger)"),
-    edge: read("var(--fg-muted)"), faded: read("var(--border)"),
+    ground: read("var(--bg)"), table: read("var(--table-bed)"), sheet: read("var(--sheet-bg)"), end: read("var(--end-line)"), shadow: read("var(--shadow-edge)"),
+    edge: read("var(--grain)"), faded: read("var(--border)"),
     fills: Object.fromEntries(sizes.map(size => [size, read(sizeColors[size].fill)])) as Record<Size, Vec>,
   }
 }
@@ -77,7 +77,9 @@ function build({ pieces, items, length, width, highlight }: Stack, colors: Color
     if (!item.placed) continue
     const { size } = pieces.get(item.piece)!, { points } = shapeOf(pieces, item)
     const color = highlight && highlight !== size ? colors.faded : colors.fills[size], side = signedArea(points) > 0 ? 1 : -1
-    push(cloth, triangulate(points).map(i => [...points[i], 1] as Vec), up, color)
+    const triangles = triangulate(points)
+    push(ground, triangles.map(i => [points[i][0]+7,points[i][1]+9,-1] as Vec), up, colors.shadow)
+    push(cloth, triangles.map(i => [...points[i], 1] as Vec), up, color)
     points.forEach(([ax, ay], i) => {
       const [bx, by] = points[(i + 1) % points.length], l = Math.hypot(bx - ax, by - ay) || 1
       push(cloth, [[ax, ay, 0], [bx, by, 0], [bx, by, 1], [ax, ay, 0], [bx, by, 1], [ax, ay, 1]],

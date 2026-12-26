@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { CircleQuestionMark, Play, Redo2, Square, Undo2 } from "lucide-react"
+import { CircleQuestionMark, Ellipsis, Play, Redo2, Square, Undo2 } from "lucide-react"
 import { Button, Dialog } from "./ui"
 import { percent } from "./format"
 import { findProblems } from "./layout"
@@ -33,11 +33,11 @@ export default function Marker() {
   const step = (factor: number) => setZoom(z => Math.max(1, Math.min(8, z * factor)))
   const hint = solid ? "Kéo để xoay, lăn chuột để phóng to. Chiều cao đã phóng to cho dễ nhìn, vạch đậm là 10 lớp"
     : tool === "ruler" ? measured ?? "Kéo trên sơ đồ để đo" : selected ? `Đang chọn ${selected} chi tiết` : ""
-  return <div className="flex min-h-170 flex-1 flex-col">
+  return <div className="flex min-h-0 flex-1 flex-col">
     <Tray surfaces={surfaces} />
-    <div className="flex min-h-85 flex-1 max-md:flex-col">
+    <div className="flex min-h-[230px] flex-1 max-md:flex-col">
       {!solid && <Toolbar />}
-      <div className="flex min-w-0 flex-1 flex-col px-3.5 pt-2 pb-1.5 max-md:min-h-80">
+      <div className="flex min-w-0 flex-1 flex-col px-3.5 pt-2 pb-1.5 max-md:min-h-72">
         <Progress />
         {solid ? <Solid zoom={zoom} onZoom={setZoom} />
           : <Fabric surfaces={surfaces} problems={problems} zoom={zoom} onZoom={setZoom} onMeasure={onMeasure} />}
@@ -76,7 +76,7 @@ function Progress() {
       <div className="h-full bg-accent" style={{ width: `${job.time / job.limit * 100}%` }} />
     </div>
     {best && <span>Tốt nhất {percent(best)}</span>}
-    <Button onClick={() => stopJob()}><Square className="size-3.5 fill-current" aria-hidden="true" />Dừng, giữ kết quả</Button>
+    <Button className="stop-job" onClick={() => stopJob()}><Square className="size-3.5 fill-current" aria-hidden="true" />Dừng, giữ kết quả</Button>
   </div>
 }
 
@@ -84,15 +84,22 @@ function Progress() {
 export function MarkerActions() {
   const solid = useEditor(s => s.solid), busy = useEditor(isBusy)
   const { undo: past, redo: future, dirty } = useEditor(activeMarker)
+  const [more, setMore] = useState(false)
   const [dialog, setDialog] = useState<"help" | "replace" | null>(null), close = () => setDialog(null)
   return <>
-    <span role="group" aria-label="Chế độ xem" className="inline-flex overflow-hidden rounded border border-control bg-surface">
+    <span role="group" aria-label="Chế độ xem" className="inline-flex overflow-hidden rounded border border-control">
       {([[false, "2D"], [true, "3D"]] as const).map(([value, text]) => <button key={text} type="button" aria-pressed={solid === value}
         onClick={() => showSolid(value)} className="min-h-8.5 border-control px-3.5 font-semibold not-first:border-l hover:bg-panel aria-pressed:bg-accent aria-pressed:text-on-accent">{text}</button>)}
     </span>
-    <Button kind="icon" aria-label="Hoàn tác" title="Hoàn tác (Ctrl Z)" disabled={busy || !past.length} onClick={undo}><Undo2 className="size-4.25" /></Button>
-    <Button kind="icon" aria-label="Làm lại" title="Làm lại (Ctrl Y)" disabled={busy || !future.length} onClick={redo}><Redo2 className="size-4.25" /></Button>
-    <Button kind="icon" aria-label="Phím tắt" title="Phím tắt" onClick={() => setDialog("help")}><CircleQuestionMark className="size-4.25" /></Button>
+    <div className="more-actions" onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setMore(false) }}
+      onKeyDown={e => { if (e.key === "Escape") { setMore(false); e.currentTarget.querySelector("button")?.focus() } }}>
+      <Button kind="icon" className="more-trigger" aria-expanded={more} aria-label="Thao tác khác" onClick={() => setMore(!more)}><Ellipsis size={18}/></Button>
+      <div className="more-tools" onClick={() => setMore(false)}>
+        <Button kind="icon" aria-label="Hoàn tác" title="Hoàn tác (Ctrl Z)" disabled={busy || !past.length} onClick={undo}><Undo2 className="size-4.25" /></Button>
+        <Button kind="icon" aria-label="Làm lại" title="Làm lại (Ctrl Y)" disabled={busy || !future.length} onClick={redo}><Redo2 className="size-4.25" /></Button>
+        <Button kind="icon" aria-label="Phím tắt" title="Phím tắt" onClick={() => setDialog("help")}><CircleQuestionMark className="size-4.25" /></Button>
+      </div>
+    </div>
     <Button kind="primary" disabled={busy} onClick={() => dirty ? setDialog("replace") : nest()}><Play className="size-3.5 fill-current" aria-hidden="true" />Giác tự động</Button>
     {dialog === "help" && <Help onClose={close} />}
     {dialog === "replace" && <Dialog title="Bỏ bản đang chỉnh tay?" onClose={close} actions={<>

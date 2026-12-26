@@ -139,7 +139,7 @@ export function Running({
                 aria-label="Tiến độ thời gian"
               >
                 <i
-                  className="block h-full bg-(--primary) transition-[width] duration-300"
+                  className="block h-full bg-(--primary) transition-[width] duration-200 ease-linear"
                   style={{ width: `${pct}%` }}
                 />
               </div>

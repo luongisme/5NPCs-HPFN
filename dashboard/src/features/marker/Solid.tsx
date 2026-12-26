@@ -62,7 +62,7 @@ export function Solid({ zoom, onZoom }: Props) {
     }))
   }
 
-  return <div ref={view} className="relative min-h-65 flex-1 overflow-hidden">
+  return <div ref={view} className="relative min-h-0 flex-1 overflow-hidden">
     {!supported && <p className="p-5 text-muted">Trình duyệt này không hiển thị được 3D (thiếu WebGL). Bạn vẫn dùng được chế độ 2D.</p>}
     <canvas ref={canvas} hidden={!supported} role="img" aria-label={`Chồng vải 3D của ${marker.name}`} onPointerDown={rotate}
       className="absolute inset-0 size-full cursor-grab touch-none active:cursor-grabbing" />

@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { bounds, pieceKey } from "../../lib/geometry.ts";
 import { sizesOf, type Piece } from "../../lib/order.ts";
-import { Panel, PanelHeader, pointsToString, SegmentedControl } from "../../components/Controls.tsx";
+import { Panel, PanelHeader, sizeFillVar, sizeStrokeVar, pointsToString, SegmentedControl } from "../../components/Controls.tsx";
 
 export type AngleChoice = 0 | 180 | undefined;
 
@@ -59,13 +59,13 @@ export function Pieces({
           return (
             <div
               key={p.id}
-              className="border border-(--border) rounded-md p-2 grid gap-1.5 text-[13px]"
+              className="border border-(--border) pattern-piece rounded-md p-2 grid gap-1.5 text-[13px]"
             >
               <svg
                 viewBox={`${box.x} ${box.y} ${padW} ${padH}`}
                 aria-hidden="true"
                 className="h-[92px] w-full p-1.5"
-                style={{ fill: "var(--primary-soft)", stroke: "var(--primary)" }}
+                style={{ fill: size ? sizeFillVar(size,sizes) : "var(--pattern)", stroke: size ? sizeStrokeVar(size,sizes) : "var(--primary)" }}
               >
                 <polygon
                   points={pointsToString(p.vertices)}

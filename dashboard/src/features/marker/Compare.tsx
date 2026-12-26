@@ -42,12 +42,12 @@ export function Compare({ marker, runs, pair, approved, whole, onPick }: {
 
   const saved = other && usage(marker, other).total - usage(marker, chosen).total
   const visible = Math.max(chosen.length, other?.length ?? 0) + 160
-  return <div className="mx-auto flex w-full max-w-350 flex-col gap-4 px-4 py-5">
+  return <div className="mx-auto flex w-full max-w-350 flex-col gap-3 px-4 py-3">
     <h2 className="text-xl">{!other || saved === undefined ? `${runName(chosen)}: ${percent(chosen.efficiency)}`
       : Math.abs(saved) < 0.05 ? `${runName(chosen)} và ${lower(other)} dùng lượng vải như nhau`
-        : `${runName(chosen)} ${saved > 0 ? "tiết kiệm" : "tốn thêm"} ${num(Math.abs(saved), 1)} m vải so với ${lower(other)}`}</h2>
+        : <>{`${runName(chosen)} ${saved > 0 ? "tiết kiệm" : "tốn thêm"}`} <span className={saved > 0 ? "text-good" : "text-warn"}>{num(Math.abs(saved), 1)} m vải</span> so với {lower(other)}</>}</h2>
     {marker.dirty && <p className="text-warn">Bản đang chỉnh tay chưa lưu nên chưa có trong danh sách. <a href={back} className="font-semibold underline">Lưu ở màn giác</a></p>}
-    <div className="grid gap-4 md:grid-cols-2">
+    <div className="grid gap-3 md:grid-cols-2">
       {other ? <RunCard label="So với" run={other} runs={runs.filter(r => r !== chosen)} visible={visible} onPick={run => onPick({ chosen, other: run })} />
         : <div className="grid place-content-center justify-items-center gap-1 rounded border border-dashed border-control p-6 text-center text-muted">
           Sơ đồ này mới có một bản. Giác thêm một lần để so sánh.
@@ -56,7 +56,7 @@ export function Compare({ marker, runs, pair, approved, whole, onPick }: {
       <RunCard label="Chọn duyệt" run={chosen} runs={runs} visible={visible} main
         onPick={run => onPick({ chosen: run, other: run === other ? chosen : other })} />
     </div>
-    <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-[2fr_1.1fr_1fr]">
+    <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-[2fr_1.1fr_1fr]">
       <Figures marker={marker} chosen={chosen} other={other} priceHash={markerHash(marker.id, { whole, step: "price" })} />
       <Norms marker={marker} run={chosen} />
       <Handover marker={marker} run={chosen} approved={approved} />
@@ -73,7 +73,7 @@ function RunCard({ label, run, runs, visible, main, onPick }: {
   onPick: (run: Run) => void
 }) {
   const { width, length, items } = run
-  return <section aria-label={`${label}: ${runName(run)}`} className={`rounded border bg-surface px-4 py-3.5 ${main ? "border-accent outline outline-accent" : "border-line"}`}>
+  return <section aria-label={`${label}: ${runName(run)}`} className={`run-card rounded border bg-surface px-4 py-3.5 ${main ? "border-accent outline outline-accent" : "border-line"}`}>
     <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
       <label className="flex items-center gap-3 text-muted">{label}
         <select value={run.id} onChange={e => onPick(runs.find(r => r.id === +e.target.value)!)}
@@ -120,7 +120,7 @@ function Figures({ marker, chosen, other, priceHash }: { marker: Marker; chosen:
         </tr></thead>
         <tbody>
           {rows.map(([label, theirs, ours, change]) => <tr key={label}>
-            <th scope="row">{label}</th>{other && <td>{theirs}</td>}<td>{ours}</td>{other && <td><strong>{change}</strong></td>}
+            <th scope="row">{label}</th>{other && <td>{theirs}</td>}<td>{ours}</td>{other && <td><strong className={change && change !== "0" ? (change.startsWith("+") === (label === "Hiệu suất") ? "text-good" : "text-warn") : ""}>{change}</strong></td>}
           </tr>)}
           {other && <tr>
             <th scope="row">Tiền tiết kiệm được</th>
@@ -128,7 +128,7 @@ function Figures({ marker, chosen, other, priceHash }: { marker: Marker; chosen:
               {gain ? <>{gain.metres < 0 && "−"}{num(Math.abs(gain.metres), 3)} m × {money(price)}/m </> : "Chưa có giá vải"}
               {gain && <a href={priceHash} className="ml-1 font-semibold text-accent hover:underline">Sửa giá</a>}
             </td>
-            <td>{gain ? <strong className="whitespace-nowrap">{gain.money < 0 && "−"}{money(Math.abs(gain.money))}</strong>
+            <td>{gain ? <strong className={gain.money > 0 ? "whitespace-nowrap text-good" : gain.money < 0 ? "whitespace-nowrap text-warn" : "whitespace-nowrap"}>{gain.money < 0 && "−"}{money(Math.abs(gain.money))}</strong>
               : <Button onClick={() => { location.hash = priceHash }}>Nhập giá</Button>}</td>
           </tr>}
         </tbody>

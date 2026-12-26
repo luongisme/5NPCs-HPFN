@@ -1,7 +1,7 @@
-import { useEffect, useState, type ComponentProps } from "react";
+import { useEffect, useState, useLayoutEffect, useRef, type ComponentProps } from "react";
 import { History as Clock, MessageCircle, Moon, Sun } from "lucide-react";
 import { Nest } from "./features/nest/Nest.tsx";
-import { MarkerPage } from "./features/marker/MarkerPage.tsx";
+import { MarkerPage, ToolbarSlot } from "./features/marker/MarkerPage.tsx";
 import { ChatPanel } from "./features/marker/ChatPanel.tsx";
 import { OrderHistory } from "./features/marker/OrderHistory.tsx";
 import { listHash } from "./features/marker/place.ts";
@@ -41,6 +41,15 @@ export default function App() {
   const [route, setRoute] = useState(parseHash);
   const [openId, setOpenId] = useState(route.planId);
   const [dark, setDark] = useState<boolean>(() => readTheme());
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  const bar = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(([entry]) => {
+      document.documentElement.style.setProperty("--bar-height", entry.borderBoxSize[0].blockSize + "px");
+    });
+    observer.observe(bar.current!);
+    return () => observer.disconnect();
+  }, []);
   const [panel, setPanel] = useState<Panel | null>(null);
 
   useEffect(() => {
@@ -73,16 +82,18 @@ export default function App() {
 
   return (
     <>
-      <header className="sticky top-0 z-20 bg-(--surface) border-b border-(--border)">
-        <div className="flex items-center gap-2 min-h-[68px] px-4">
+      <header ref={bar} className="masthead sticky top-0 z-20">
+        <div className="top-row">
           <a
             href={listHash}
             aria-label="HPFN, về danh sách sơ đồ"
-            className="flex gap-[9px] items-center text-[21px] font-semibold tracking-[0.04em] mr-auto text-(--fg) no-underline"
+            className="logo"
           >
             <img src="/icons/favicon.svg" alt="" width={28} height={28} className="shrink-0" />
-            HPFN
+            <span>HPFN</span>
           </a>
+          <div className="workspace-slot" ref={setSlot} />
+          <div className="utilities">
           <BarButton label="Trợ lý" aria-expanded={panel === "chat"} onClick={() => toggle("chat")}>
             <MessageCircle className="w-[18px] h-[18px]" aria-hidden="true" />
           </BarButton>
@@ -96,11 +107,12 @@ export default function App() {
               <Moon className="w-[18px] h-[18px]" aria-hidden="true" />
             )}
           </BarButton>
+          </div>
         </div>
       </header>
       <div className="flex items-start">
         <div className="flex-1">
-          {route.page === "giac" && <MarkerPage />}
+          {route.page === "giac" && <ToolbarSlot value={slot}><MarkerPage /></ToolbarSlot>}
           <main className="wrap py-6 pb-14" hidden={route.page === "giac"}>
             <div hidden={route.page !== "xep"}>
               <Nest
@@ -129,7 +141,7 @@ function BarButton({ label, ...props }: { label: string } & ComponentProps<"butt
       type="button"
       aria-label={label}
       title={label}
-      className="inline-flex items-center justify-center w-[42px] h-[42px] max-[600px]:w-[44px] max-[600px]:h-[44px] p-0 rounded-md border border-(--border-strong) bg-(--surface) text-(--fg) cursor-pointer hover:bg-(--surface-muted) aria-expanded:border-(--primary) aria-expanded:bg-(--primary-soft) aria-expanded:text-(--primary) shrink-0"
+      className="utility"
       {...props}
     />
   );

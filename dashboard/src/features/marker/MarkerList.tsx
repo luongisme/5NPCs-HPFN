@@ -37,7 +37,7 @@ export function MarkerList() {
     setState({ list: { ...list, open: next } })
   }
 
-  return <main className="workbench min-h-[calc(100dvh-69px)]">
+  return <main className="workbench min-h-[calc(100dvh-var(--bar-height))]">
     <div className="mx-auto flex max-w-350 flex-col gap-4 px-4 py-5">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="mr-auto text-xl">Danh sách sơ đồ</h1>
@@ -86,7 +86,7 @@ export function MarkerList() {
 function Group({ code, all, open, onToggle, children }: { code: string; all: Marker[]; open: boolean; onToggle: () => void; children: ReactNode }) {
   const { name } = orderOf(code), ordered = useEditor(s => s.ordered[code]), approved = all.filter(m => statusOf(m) === "approved").length
   return <>
-    <tr onClick={onToggle} className="cursor-pointer hover:bg-panel">
+    <tr onClick={onToggle} className="order-group cursor-pointer hover:bg-panel">
       <th scope="row" className="font-normal">
         <span className="flex items-center gap-2.5">
           <button type="button" aria-expanded={open} aria-label={`Các sơ đồ của mã ${code}`}
@@ -114,7 +114,7 @@ const MarkerRow = memo(function MarkerRow({ marker }: { marker: Marker }) {
   const run = runs.find(r => r.id === marker.run), items = status === "running" ? marker.items : run?.items ?? marker.items
   const best = job?.curve.at(-1), figures = job ? best && { efficiency: best[1], length: lengthOf(pieces, items) } : status === "running" ? null : run
   const open = () => go(markerHash(id)), compare = () => go(markerHash(id, { step: "compare" }))
-  return <tr className="bg-panel/50">
+  return <tr className="marker-row bg-panel/50">
     <th scope="row" className="pl-28! font-semibold">{name}</th>
     <td>{items.some(i => i.placed)
       ? <button type="button" onClick={open} aria-label={`Mở sơ đồ ${code} ${name}`} className="block w-full rounded-xs hover:outline-2 hover:outline-accent">
@@ -136,7 +136,7 @@ const MarkerRow = memo(function MarkerRow({ marker }: { marker: Marker }) {
     <td className="text-right">{figures ? `${meters(figures.length)} m` : <span className="text-muted">–</span>}</td>
     <td>{team}</td>
     <td className="text-right">{
-      job ? <Button onClick={() => stopJob(id)}><Square className="size-3.5 fill-current" aria-hidden="true" />Dừng, giữ kết quả</Button>
+      job ? <Button className="stop-job" onClick={() => stopJob(id)}><Square className="size-3.5 fill-current" aria-hidden="true" />Dừng, giữ kết quả</Button>
         : status === "queued" ? <Button onClick={() => nest(id, 1)}>Chạy ngay</Button>
           : status === "review" || status === "approved" ? <Button onClick={compare}>{status === "review" ? "Duyệt" : "Xem"}</Button>
             : <Button onClick={open}>Mở</Button>

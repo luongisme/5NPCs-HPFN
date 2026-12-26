@@ -49,19 +49,19 @@ export function Tray({ surfaces }: { surfaces: Surfaces }) {
   }
 
   return <section ref={surfaces.tray as RefObject<HTMLElement>} aria-label="Khay chi tiết"
-    className="flex shrink-0 gap-3 border-b border-line bg-panel px-4 py-2 data-drop:bg-accent-soft">
-    <div className="flex min-w-0 flex-1 gap-2 overflow-x-auto p-0.5">
+    className="flex shrink-0 gap-3 border-b border-line bg-panel px-4 py-1 data-drop:bg-accent-soft">
+    <div className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto p-0.5">
       {samples.map(({ name, scale, path, viewBox }) => {
         const mine = sizes.flatMap(size => count.has(`${name}|${size}`) ? [{ size, ...count.get(`${name}|${size}`)! }] : [])
-        return <div key={name} className={`flex max-w-57.5 flex-[1_0_130px] flex-col items-center gap-1 rounded border p-1.5 ${mine.some(m => m.selected) ? "border-accent bg-accent-soft" : "border-line bg-surface"}`}>
+        return <div key={name} className={`flex max-w-57.5 flex-col items-center gap-1 rounded border py-1.5 ${mine.length === 4 ? "flex-[1_0_98px] px-0.5" : "flex-[1_0_90px] px-1"} ${mine.some(m => m.selected) ? "border-accent bg-accent-soft" : "border-line bg-surface"}`}>
           <strong className="text-xs">{name}</strong>
-          <svg aria-hidden="true" viewBox={viewBox} className="h-8 w-24"><path d={path} fill="var(--color-line)" stroke="var(--color-ink)" strokeWidth={scale} /></svg>
-          <span className="flex w-full gap-0.75">
+          <svg aria-hidden="true" viewBox={viewBox} className="h-6.5 w-24 max-w-full"><path d={path} fill="var(--color-line)" stroke="var(--color-ink)" strokeWidth={scale} /></svg>
+          <span className="flex w-full gap-0.5">
             {mine.map(({ size, placed, total }) => <button key={size} type="button" style={{ background: sizeColors[size].fill }}
               aria-label={`${name}, cỡ ${size}, đã đặt ${placed} trên ${total}`}
               title={placed < total ? "Đặt một chi tiết vào chỗ trống" : "Chọn các chi tiết này trên sơ đồ"}
               onPointerDown={e => press(e, name, size)} onClick={e => { if (!e.detail) placeOne(name, size) }}
-              className={`flex-1 touch-none rounded-[3px] border border-transparent py-px text-[11px] leading-[1.35] hover:border-ink ${placed < total ? "outline-2 -outline-offset-1 outline-bad" : ""}`}>
+              className={`flex-1 touch-none rounded-[3px] py-px text-xs leading-[1.35] hover:ring-1 hover:ring-ink ${placed < total ? "outline-2 -outline-offset-1 outline-warn" : "opacity-85 hover:opacity-100"}`}>
               {size}<br /><strong>{placed}/{total}</strong>
             </button>)}
           </span>

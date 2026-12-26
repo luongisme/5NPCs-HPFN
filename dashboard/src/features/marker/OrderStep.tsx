@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react"
-import { Check, ChevronDown, Play, TriangleAlert, Upload } from "lucide-react"
+import { Bookmark, Check, ChevronDown, Play, TriangleAlert, Upload } from "lucide-react"
 import { Button, Field } from "./ui"
 import { FabricPanel, SavePreset } from "./FabricPanel"
-import { pieceTint } from "./colors"
+import { pieceTint, sizeColors } from "./colors"
 import { num } from "./format"
 import { bounds, outline } from "./geometry"
 import { setsPerPly } from "./layout"
@@ -39,21 +39,21 @@ export function OrderStep({ whole, askPrice, header }: { whole: boolean; askPric
   }
 
   return <>
-    {header(<div className="ml-auto flex items-center gap-2 max-sm:mt-3 max-sm:grid max-sm:w-full max-sm:grid-cols-2">
+    {header(<div className="order-actions flex items-center gap-2">
       <span role="status" className={`mr-1 flex items-center gap-1.5 max-sm:col-span-2 ${blocked ? "text-bad" : "text-good"}`}>
         {blocked ? <TriangleAlert className="size-4" aria-hidden="true" /> : <Check className="size-4" aria-hidden="true" />}{blocked ?? "Đủ dữ liệu để giác"}
       </span>
-      <Button onClick={() => setSaving(true)}>Lưu mẫu cài đặt vải</Button>
+      <Button onClick={() => setSaving(true)}><Bookmark className="size-4" aria-hidden="true" />Lưu mẫu vải</Button>
       <Button kind="primary" disabled={!!blocked} onClick={() => { rememberOrder(code); location.hash = markerHash(id, { whole }) }}>
         <Play className="size-3.5 fill-current" aria-hidden="true" />Tiếp tục giác
       </Button>
     </div>)}
-    <div className="grid flex-1 text-sm md:grid-cols-[minmax(0,1fr)_300px] lg:grid-cols-[minmax(0,1fr)_372px]">
+    <div className="grid flex-1 text-sm md:grid-cols-[minmax(0,1fr)_300px] lg:grid-cols-[minmax(0,1fr)_338px]">
       <div onDragOver={drag(true)} onDragLeave={drag(false)}
         onDrop={e => { drag(false)(e); const [file] = e.dataTransfer.files; if (file) importFile(file, code, whole) }}
-        className={`flex flex-col gap-8 px-4 py-6 md:px-6 *:w-full *:max-w-260 ${dropping ? "bg-accent-soft outline-2 -outline-offset-8 outline-accent outline-dashed" : ""}`}>
+        className={`flex flex-col gap-6 px-4 py-4 md:px-5 *:w-full *:max-w-260 ${dropping ? "bg-accent-soft outline-2 -outline-offset-8 outline-accent outline-dashed" : ""}`}>
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-          <div className="mr-auto"><h1 className="text-[26px] leading-tight">Mã hàng {code}</h1><span className="text-muted">{order.name}</span></div>
+          <div className="mr-auto"><h1 className="text-[22px] leading-tight">Mã hàng {code}</h1><span className="text-muted">{order.name}</span></div>
           <FilePicker onPick={file => importFile(file, code, whole)} />
         </div>
         <Amounts code={code} ordered={ordered} />
@@ -103,11 +103,11 @@ async function importFile(file: File, code: string, whole: boolean) {
 function Amounts({ code, ordered }: { code: string; ordered: Ratio }) {
   return <section aria-labelledby="order-title">
     <div className="mb-3 flex items-baseline justify-between gap-4">
-      <h2 id="order-title" className="text-[17px]">Đơn hàng</h2>
+      <h2 id="order-title" className="text-[15px]">Đơn hàng</h2>
       <span className="text-muted">Tổng <strong className="text-xl text-ink">{num(setsPerPly(ordered))}</strong> sản phẩm</span>
     </div>
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-      {sizes.map(size => <Field key={size} large label={`Cỡ ${size}`}>
+      {sizes.map(size => <Field key={size} swatch={sizeColors[size]} large label={`Cỡ ${size}`}>
         <Amount value={ordered[size]} onChange={value => setOrdered(code, { ...ordered, [size]: value })} />
       </Field>)}
     </div>
@@ -127,7 +127,7 @@ function Pattern({ order, checks }: { order: DemoOrder; checks: PatternCheck[] }
   const [asked, setAsked] = useState(false), bad = checks.filter(c => !c.ok), open = asked || bad.length > 0, { size, kinds, perSet } = kindsOf(order.pieceList)
   return <section aria-labelledby="pattern-title">
     <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
-      <div><h2 id="pattern-title" className="text-[17px]">Rập</h2><span className="text-[13px] text-muted">Mỗi sản phẩm {perSet} mảnh, hình vẽ cỡ {size}</span></div>
+      <div><h2 id="pattern-title" className="text-[15px]">Rập</h2><span className="text-[13px] text-muted">Mỗi sản phẩm {perSet} mảnh, hình vẽ cỡ {size}</span></div>
       <button type="button" aria-expanded={open} aria-controls="pattern-checks" onClick={() => setAsked(!asked)}
         className={`flex min-h-8.5 items-center gap-1.75 rounded px-3 font-semibold ${bad.length ? "bg-bad-soft text-bad" : "bg-good-soft text-good"}`}>
         {bad.length ? <TriangleAlert className="size-4" aria-hidden="true" /> : <Check className="size-4" aria-hidden="true" />}
@@ -145,7 +145,7 @@ function Pattern({ order, checks }: { order: DemoOrder; checks: PatternCheck[] }
       {kinds.map(({ name, quantity, piece: { points } }) => {
         const { left, top, right, bottom } = bounds(points)
         return <li key={name} className="flex flex-col gap-2 rounded border border-line p-3">
-          <svg aria-hidden="true" viewBox={`${left} ${top} ${right - left} ${bottom - top}`} className="block h-23 w-full"><path d={outline(points)} fill={pieceTint} /></svg>
+          <svg aria-hidden="true" viewBox={`${left} ${top} ${right - left} ${bottom - top}`} className="block h-[clamp(48px,10dvh,80px)] w-full"><path d={outline(points)} fill={pieceTint} stroke="var(--primary)" vectorEffect="non-scaling-stroke" /></svg>
           <span className="flex justify-between gap-2"><span>{name}</span><strong>×{quantity}</strong></span>
         </li>
       })}

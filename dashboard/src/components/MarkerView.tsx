@@ -1,7 +1,7 @@
 import { memo, useMemo, type ReactNode } from "react";
 import type { Marker, Placed, ServerPiece } from "../lib/api.ts";
 import { num } from "../lib/format.ts";
-import { arrowPath, hueOf, pieceIndex, pieceKey, place } from "../lib/geometry.ts";
+import { arrowPath, pieceIndex, pieceKey, place } from "../lib/geometry.ts";
 import { Panel, PanelHeader, pointsToString, SizeSwatch, sizeFillVar, sizeStrokeVar } from "./Controls.tsx";
 
 type ComputedPiece = {
@@ -28,7 +28,7 @@ const PieceShape = memo(function PieceShape({
   return (
     <g
       className={animateDrop ? "marker-drop" : undefined}
-      style={animateDrop ? { animationDelay: `${Math.min(piece.index * 14, 420)}ms` } : undefined}
+      style={animateDrop ? { animationDelay: `${Math.min(piece.index * 4, 120)}ms` } : undefined}
     >
       <polygon
         points={piece.points}
@@ -42,7 +42,7 @@ const PieceShape = memo(function PieceShape({
         <path
           d={piece.arrow}
           fill="none"
-          style={{ stroke }}
+          style={{ stroke: isProblem ? stroke : "var(--grain)" }}
           strokeWidth={7}
           strokeLinecap="round"
         />
@@ -195,7 +195,7 @@ export function MarkerThumb({
           <polygon
             key={s.key}
             points={s.points}
-            fill={`hsl(${hueOf(s.size, sizes)} 58% 67%)`}
+            fill={sizeFillVar(s.size, sizes)} stroke={sizeStrokeVar(s.size,sizes)} strokeWidth={5}
           />
         ))}
       </g>

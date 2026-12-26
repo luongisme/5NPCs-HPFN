@@ -10,7 +10,7 @@ import { dragPieces, onFabric, track, type Surfaces } from "./pointer"
 import { activeMarker, getState, isBusy, select, startDrag, toggle, useEditor, withGroup } from "./store"
 import { useSize } from "./useSize"
 
-const pad = { left: 30, top: 100, right: 10, bottom: 50 }
+const pad = { left: 30, top: 124, right: 10, bottom: 50 }
 const maxZoom = 8
 
 type Props = {
@@ -97,25 +97,27 @@ export function Fabric({ surfaces, problems, zoom, onZoom, onMeasure }: Props) {
     if (drag) dragPieces(surfaces, drag, e)
   }
 
-  const cloth = Math.min(shown, settings.maxLength), step = shown > 2500 ? 500 : 200
+  const cloth = Math.min(shown, settings.maxLength)
+  const label = Math.min(104, Math.max(42, 10.5 / scale))
+  const step = scale < 0.10 ? 1000 : 500
   const placed = items.filter(i => i.placed).sort((a, b) => Number(selection.has(a.id)) - Number(selection.has(b.id)))
   const chosen = placed.filter(i => selection.has(i.id))
   const around = chosen.length > 1 ? unite(chosen.map(i => shapeOf(pieces, i).box)) : null
 
-  return <div ref={view} tabIndex={-1} className="relative min-h-65 flex-1 overflow-auto outline-none">
+  return <div ref={view} tabIndex={-1} className="relative min-h-0 flex-1 overflow-auto outline-none">
     <svg ref={surfaces.svg} role="img" aria-label={`Sơ đồ ${marker.name}, ${placed.length} chi tiết`}
       viewBox={`${-pad.left} ${-pad.top} ${w} ${h}`} width={w * scale} height={h * scale} onPointerDown={press}
-      className={`block touch-none select-none ${tool === "ruler" ? "cursor-crosshair" : ""}`}>
-      <Cloth cloth={cloth} width={width} end={length} step={step} />
+      className={`editor-sheet block touch-none select-none ${tool === "ruler" ? "cursor-crosshair" : ""}`}>
+      <Cloth cloth={cloth} width={width} end={length} step={step} label={label} />
       {placed.map(item => <FabricPiece key={item.id} item={item} pieces={pieces} grain={grain} selected={selection.has(item.id)}
         bad={problems.overlapping.has(item.id) || problems.outside.has(item.id) || problems.wrongWay.has(item.id)} />)}
       <g pointerEvents="none">
-        {length > 0 && <EndLine length={length} width={width} />}
+        {length > 0 && <EndLine length={length} width={width} label={label} />}
         {around && <rect x={around.left - 10} y={around.top - 10} width={around.right - around.left + 20} height={around.bottom - around.top + 20}
           fill="none" stroke="var(--color-accent)" strokeWidth={6} strokeDasharray="25 18" />}
         {frame && <rect x={frame.left} y={frame.top} width={frame.right - frame.left} height={frame.bottom - frame.top}
           fill="var(--color-accent)" fillOpacity={0.08} stroke="var(--color-accent)" strokeWidth={5} />}
-        {ruler && <g stroke="var(--danger)" fill="var(--danger)">
+        {ruler && <g stroke="var(--measure)" fill="var(--measure)">
           <path d={`M${ruler[0]}L${ruler[1]}`} strokeWidth={9} />
           {ruler.map(([x, y], i) => <circle key={i} cx={x} cy={y} r={12} />)}
         </g>}

@@ -88,7 +88,7 @@ const pick = ({ items, run, dirty }: Marker): Snapshot => ({ items, run, dirty }
 const historyLimit = 80
 
 /* ---------- lần chạy ---------- */
-function placeRecorded(code: string, items: Item[], placements: RecordedPlacement[]): Item[] {
+export function placeRecorded(code: string, items: Item[], placements: RecordedPlacement[]): Item[] {
   const { pieceList } = orderOf(code)
   const waiting = Map.groupBy(placements, ([piece]) => pieceList[piece].key)
   return items.map(item => {

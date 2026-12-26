@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react"
+import { createPortal } from "react-dom"
+import { createContext, lazy, Suspense, useContext, useEffect, useMemo, useState, type ReactNode } from "react"
 import { Check, ChevronLeft, CircleCheck } from "lucide-react"
 import Marker, { MarkerActions } from "./Marker"
 import { MarkerList } from "./MarkerList"
@@ -14,7 +15,9 @@ import {
 } from "./store"
 import { orderOf } from "../../demo/orders"
 
-/** Ba bước của một sơ đồ: đơn hàng, giác, so sánh và duyệt; cùng danh sách sơ đồ. Chạy bằng hai đơn mẫu của đề. */
+export const ToolbarSlot = createContext<HTMLDivElement | null>(null)
+const Economics = lazy(() => import("./Economics"))
+
 export function MarkerPage() {
   const hash = useHash(), place = readPlace(hash), id = useEditor(s => s.id), toast = useEditor(s => s.toast)
   // Địa chỉ đổi thì mở sơ đồ ghi trong đó; đổi sơ đồ từ trong trang thì ghi lại địa chỉ.
@@ -41,46 +44,53 @@ export function MarkerPage() {
 
 type StepProps = { whole: boolean; step: Step }
 
-/** Màn giác cao vừa màn hình, trừ thanh menu 69px ở trên; hai bước còn lại thì cuộn. */
+/** Màn giác cao vừa màn hình, trừ thanh điều hướng đang hiển thị. */
 function Editor({ whole, step }: StepProps) {
   const code = useEditor(s => activeMarker(s).code), id = useEditor(s => s.id)
-  if (step === "order" || step === "price") return <main className="workbench flex min-h-[calc(100dvh-69px)] flex-col bg-surface">
+  if (step === "order" || step === "price") return <main className="workbench flex min-h-[calc(100dvh-var(--bar-height))] flex-col bg-surface">
     <OrderStep key={code} whole={whole} askPrice={step === "price"} header={buttons => <Header whole={whole} step="order">{buttons}</Header>} />
   </main>
+  if (step === "cost") return <main className="workbench">
+    <Suspense fallback={<p className="p-5" role="status">Đang tải chi phí…</p>}>
+      <Economics key={code} header={buttons => <Header whole={whole} step="cost">{buttons}</Header>} />
+    </Suspense>
+  </main>
   const siblings = whole && <Siblings code={code} step={step} />
-  if (step === "compare") return <main className="workbench min-h-[calc(100dvh-69px)]"><Review key={id} whole={whole}>{siblings}</Review></main>
-  return <main className="workbench flex flex-col md:h-[calc(100dvh-69px)]">
-    <Header whole={whole} step="marker"><SendForReview /><div className="ml-auto flex flex-wrap items-center gap-2"><MarkerActions /></div></Header>
+  if (step === "compare") return <main className="workbench min-h-[calc(100dvh-var(--bar-height))]"><Review key={id} whole={whole}>{siblings}</Review></main>
+  return <main className="workbench flex flex-col md:h-[calc(100dvh-var(--bar-height))]">
+    <Header whole={whole} step="marker"><SendForReview /><div className="marker-actions flex items-center"><MarkerActions /></div></Header>
     {siblings}
     <Marker />
   </main>
 }
 
-const steps = [["order", "Đơn, rập, vải"], ["marker", "Giác sơ đồ"], ["compare", "So sánh, duyệt"]] as const
+const steps = [["order", "Đơn, rập, vải"], ["marker", "Giác sơ đồ"], ["compare", "So sánh & duyệt"], ["cost", "Chi phí & lợi nhuận"]] as const
 
 function Header({ whole, step, children }: StepProps & { children: ReactNode }) {
+  const slot = useContext(ToolbarSlot)
   const id = useEditor(s => s.id), code = useEditor(s => activeMarker(s).code), name = useEditor(s => activeMarker(s).name)
-  return <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-line bg-surface px-4 py-2">
-    <a href={listHash} className="flex min-h-9 items-center gap-1.5 font-medium whitespace-nowrap text-accent hover:underline">
-      <ChevronLeft className="size-4.25" aria-hidden="true" />Danh sách sơ đồ
+  const order = orderOf(code), byOrder = step === "order" || step === "cost"
+  if (!slot) return null
+  return createPortal(<>
+    <a href={listHash} className="back-link" aria-label="Danh sách sơ đồ" title="Danh sách sơ đồ">
+      <ChevronLeft className="size-5" aria-hidden="true" />
     </a>
-    {step !== "order" && <>
-      <h1 className="border-l border-line pl-4 text-[15px] whitespace-nowrap">{code} · {name}</h1>
-      {orderOf(code).recorded.length > 0 && <span className="text-xs text-muted">Đơn mẫu</span>}
-    </>}
-    <nav aria-label="Các bước" className="-my-2 flex self-stretch overflow-x-auto">
-      {steps.map(([key, label], i) => <a key={key} href={markerHash(id, { whole, step: key })} aria-current={key === step ? "step" : undefined}
-        className="flex min-h-12 items-center border-b-3 border-transparent px-3 pt-0.75 whitespace-nowrap text-muted hover:text-ink aria-[current]:border-accent aria-[current]:font-semibold aria-[current]:text-ink">
-        {i + 1} {label}</a>)}
+    <div className="identity" title={code + " · " + order.name}>
+      <strong>{code}</strong>
+      <small>{!byOrder && name + " · "}{order.recorded.length ? "Đơn mẫu" : order.name}</small>
+    </div>
+    <nav aria-label="Các bước">
+      {steps.map(([key, label]) => <a key={key} href={markerHash(id, { whole, step: key })}
+        aria-current={key === step ? "step" : undefined}>{label}</a>)}
     </nav>
-    {children}
-  </div>
+    <div className="page-actions">{children}</div>
+  </>, slot)
 }
 
 /** Trạng thái của sơ đồ đang giác, và nút gửi sang bước duyệt. */
 function SendForReview() {
   const status = useEditor(s => statusOf(activeMarker(s)))
-  return <span className="flex items-center gap-2">
+  return <span className="review-state flex items-center gap-2">
     <StatusChip status={status} />
     {status === "done" && <Button kind="small" onClick={requestReview}>Gửi duyệt</Button>}
   </span>
