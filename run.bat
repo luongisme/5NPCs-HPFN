@@ -1,14 +1,8 @@
 @echo off
-cd /d "%~dp0landing"
-if not exist node_modules call npm install
-if errorlevel 1 (
-    pause
-    exit /b 1
-)
-cd /d "%~dp0dashboard"
-if not exist node_modules call npm install
-if errorlevel 1 (
-    pause
-    exit /b 1
-)
-call npm run dev -- --open
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0setup.ps1" || goto failed
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0ai\start.ps1" %* || goto failed
+exit /b 0
+
+:failed
+pause
+exit /b 1

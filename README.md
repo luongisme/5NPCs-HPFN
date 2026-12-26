@@ -1,88 +1,59 @@
 # HPFN: kế hoạch cắt và sơ đồ giác
 
-Website cho bài chung kết IT Hackathon 2026. Người dùng nhập đơn hàng theo cỡ, máy lập ít nhất 3 phương án cắt, vẽ sơ đồ giác và xuất kết quả theo mẫu của đề.
+Sản phẩm của đội 5NPCs cho bài chung kết IT Hackathon 2026. Người dùng nhập đơn may theo cỡ. Máy lập 3 phương án cắt để chọn, vẽ sơ đồ giác và xuất kết quả theo mẫu của đề.
 
-Repo gồm ba phần:
+10 đơn chung kết đạt hiệu suất trung bình 89,47 % (15 phút mỗi đơn, 16 luồng).
 
-- Lõi HPFN và máy chủ `hpfn-web`, viết bằng Rust. Mọi chiều dài, hiệu suất và tọa độ đều do phần này tính.
-- Website, viết bằng TypeScript và React.
-- NPC-Bot, một máy chủ Node nhỏ. Bot dùng AI để hiểu câu hỏi, không tự viết ra số liệu. Tắt AI thì các phần còn lại vẫn chạy.
+## Chạy nhanh trên Windows
 
-## Chạy cả sản phẩm trên Windows
-
-Cần Rust 1.90 trở lên, Rust nightly và Node 24.
-
-1. Dựng lõi, rồi chép file chạy vào `target\npc-bot`:
+1. Cài [Git](https://git-scm.com), [Node.js 24.2 trở lên](https://nodejs.org), [Rust](https://rustup.rs) và Visual Studio Build Tools với mục **Desktop development with C++**.
+2. Clone nhánh `release`:
 
    ```powershell
-   $env:RUSTFLAGS="-C target-cpu=native"
-   cargo +nightly build --release --features simd --target x86_64-pc-windows-msvc --bin hpfn-web
-   New-Item -ItemType Directory -Force target\npc-bot
-   Copy-Item target\x86_64-pc-windows-msvc\release\hpfn-web.exe target\npc-bot\
+   git clone -b release https://github.com/luongisme/5NPCs-HPFN.git
    ```
 
-   Không có nightly thì dùng `cargo build --release --bin hpfn-web` và chép từ `target\release`. Kết quả vẫn hợp lệ nhưng tìm chậm hơn.
+3. Bấm đúp `run.bat`. Lần đầu mất vài phút để dựng. Trang mở ở http://127.0.0.1:8096.
+4. Bấm đúp `stop.bat` để tắt. Kế hoạch đã chạy vẫn còn.
 
-2. Dựng website vào `web/`:
+Muốn bật phần chat của NPC-Bot thì chép `ai\.env.example` thành `ai\.env` và điền khóa OpenAI. Không có khóa thì các phần còn lại vẫn chạy đủ.
 
-   ```powershell
-   npm ci --prefix landing
-   npm ci --prefix dashboard
-   .\check.ps1
-   ```
+Gặp lỗi, muốn đổi cổng, mở link công khai hoặc sửa mã thì xem [Cài đặt và chạy](docs/hpfn-cai-dat-va-chay-2026-12-27.md).
 
-3. Muốn bật NPC-Bot thì chép `ai\.env.example` thành `ai\.env` rồi điền khóa OpenAI. Git bỏ qua file này.
+## Tài liệu
 
-4. Bấm đúp `npc-bot.bat`. Trang mở ở http://127.0.0.1:8096.
-
-Hai biến môi trường tùy chọn, đặt trước khi chạy:
-
-| Biến | Dùng để |
+| Tài liệu | Nội dung |
 |---|---|
-| `PUBLIC_HOST` | Cho phép đúng một tên miền công khai, ví dụ `may-toi.example.ts.net`. Tên khác bị từ chối. |
-| `NPC_BOT_ENV` | Đường dẫn tới file khóa nếu không để ở `ai\.env` |
+| [Tổng quan dự án](docs/hpfn-tong-quan-2026-12-27.md) | Bài toán, tính năng, các phần của hệ thống, kết quả đo, giới hạn |
+| [Cài đặt và chạy](docs/hpfn-cai-dat-va-chay-2026-12-27.md) | Công cụ cần cài, cấu hình, cập nhật, sửa lỗi |
+| [Hướng dẫn sử dụng](docs/hpfn-huong-dan-su-dung-2026-12-27.md) | Từ nhập đơn đến xuất kết quả, chỉnh tay, NPC-Bot |
+| [Mục lục đầy đủ](docs/README.md) | Gồm cả tài liệu API và hợp đồng kỹ thuật |
 
-## Sửa giao diện
+## Ba phần của repo
 
-Bấm đúp `run.bat`, hoặc chạy `npm run dev` trong `dashboard`, rồi mở http://localhost:5173. Các yêu cầu `/api/final` được chuyển tới `http://127.0.0.1:8090`, còn `/api/ai` tới `http://127.0.0.1:8096`. Đổi hai địa chỉ này bằng `HPFN_SERVER` và `NPC_BOT_URL`.
-
-## Các trang
-
-| Địa chỉ | Mở |
-|---|---|
-| `/gioi-thieu/` | Trang giới thiệu, thành viên nhóm, cách dùng AI và dữ liệu |
-| `#giac` | Giác sơ đồ: đơn hàng, thiết lập, phương án, hình 2D và 3D |
-| `#giac/danh-sach` | Danh sách sơ đồ |
-| `#xep` | Xếp cả đơn, bản gọn của cùng công việc |
-| `#lich-su` | Các kế hoạch đã chạy trên máy chủ |
-| `#npc-bot` | NPC-Bot |
-
-## Dữ liệu và giới hạn
-
-- File đầu vào là JSON của đề. Khổ vải lấy từ file và sửa được trên trang.
-- Cỡ lấy từ file. Có thể thêm cỡ từ XXS đến XXXL. Cỡ không có rập riêng được phóng hoặc thu từ các cỡ đã có, và luôn ghi là ước tính.
-- Số lớp tối đa điền sẵn 80 và chiều dài bàn điền sẵn 8 m. Hai số này là mức trần: nhập cao hơn thì về mức trần, xóa trống cũng vậy. NPC-Bot không đề xuất vượt mức trần.
-- Đơn đã tải lên mà chưa chạy kế hoạch sẽ mất khi máy chủ khởi động lại. Kế hoạch đã chạy thì được lưu trong thư mục `state`.
-
-## Thư mục
+- **Phần tính và máy chủ**, viết bằng Rust. Phần này tính mọi kế hoạch và kiểm mọi file kết quả. Máy giác là thuật toán tìm kiếm, dựa trên thư viện Sparrow.
+- **Website**, viết bằng TypeScript và React.
+- **NPC-Bot**, một máy chủ Node nhỏ. Bot dùng AI để hiểu câu hỏi, không tự viết ra số liệu.
 
 | Đường dẫn | Nội dung |
 |---|---|
-| `src/`, `planner/`, `tests/` | Lõi giác, lập kế hoạch, máy chủ web và bài thử |
-| `vendor/sparrow/` | Thư viện giác Sparrow đã chỉnh, xem `THIRD-PARTY-NOTICES.md` |
+| `src/`, `planner/`, `tests/` | Máy giác, lập kế hoạch, máy chủ web và bài thử |
+| `vendor/sparrow/` | Thư viện giác Sparrow đã chỉnh, xem [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) |
 | `dashboard/` | Mã nguồn website |
 | `landing/` | Mã nguồn trang giới thiệu |
-| `ai/` | NPC-Bot: `server.mjs`, bộ kiến thức, bài thử. Hợp đồng ở `ai/SPEC.md` |
-| `docs/` | Tài liệu. API của máy chủ ở `docs/final-ui-api.md` |
-| `web/` | Website đã dựng, Git bỏ qua |
+| `ai/` | NPC-Bot: máy chủ, bộ kiến thức, bài thử |
+| `data/sample/` | Đơn mẫu 228 và 3 phương án |
+| `docs/` | Tài liệu |
+| `web/`, `target/` | Bản đã dựng và dữ liệu khi chạy, Git bỏ qua |
 
-## Kiểm tra
+## Các file chạy
 
-```powershell
-cargo test --test final_web --test final_plan --test final_nest
-cargo test -p hpfn-planner
-node --test "ai/tests/*.test.mjs"
-.\check.ps1
-```
+| File | Việc |
+|---|---|
+| `run.bat` | Cài gói và dựng phần còn thiếu, rồi mở cả sản phẩm |
+| `stop.bat` | Tắt phần tính và NPC-Bot |
+| `dev.bat` | Mở trang ở chế độ sửa giao diện, http://localhost:5173 |
+| `check.ps1` | Chạy bài thử giao diện và dựng hai trang vào `web/` |
+| `npc-bot.bat` | Chỉ mở bản đã dựng, không cài và không dựng lại |
 
 File `data/sample/228.json` lấy từ [bộ đề của ban tổ chức](https://github.com/miqua2308/dataset-FinalHackathon).
