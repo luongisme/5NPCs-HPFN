@@ -1,5 +1,6 @@
 import { ArrowRight } from "lucide-react"
-import { DASHBOARD, HAS_DASHBOARD, HERO_JOB, JOBS, MODES, ORDER, data, num, orderSaved } from "../lib/data.ts"
+import { DASHBOARD, HAS_DASHBOARD, HERO_JOB, JOBS, ORDER, averageNow, bench, conditions, data, num, orderSaved } from "../lib/data.ts"
+import { checkedOptions } from "../lib/runs.ts"
 import { LinkButton } from "../components/ActionButton.tsx"
 import { MarkerSvg } from "../components/MarkerSvg.tsx"
 
@@ -11,17 +12,13 @@ const CELL_BORDERS = [
 ]
 
 export function HeroSection() {
-  const job = data.files[HERO_JOB]
-  const run = job.r.free
-  const jobCount = JOBS.length
-  const totalDiagrams = jobCount * MODES.length
-  const freeEfficiency = data.tot.free[1]
+  const picture = bench.pictures[HERO_JOB]
 
   const proofItems = [
-    { value: num(jobCount), label: "mã hàng đã chạy" },
-    { value: `${num(totalDiagrams)}/${num(totalDiagrams)}`, label: "sơ đồ hợp lệ" },
-    { value: `${num(freeEfficiency, 1)}%`, label: "hiệu suất vải, luật tự do" },
-    { value: `${num(orderSaved, 1)}\u00a0m`, label: `vải bớt được ở đơn ${ORDER}` },
+    { value: num(JOBS.length), label: "đơn hàng đã đo" },
+    { value: `${num(averageNow, 2)}%`, label: `hiệu suất trung bình, ${conditions}` },
+    { value: `${num(checkedOptions)}/${num(checkedOptions)}`, label: "phương án hợp lệ khi kiểm lại các lần chạy 5 phút" },
+    { value: `${num(orderSaved, 1)}\u00a0m`, label: `vải bớt được ở đơn ${ORDER}, chạy ${num(data.how.order.minutes)} phút` },
   ]
 
   return (
@@ -93,17 +90,17 @@ export function HeroSection() {
                   {`Mã ${HERO_JOB}`}
                 </span>
                 <span className="text-[14px] sm:text-[15px] text-ink-soft tabular">
-                  {`${num(run.p.length)} mảnh · hiệu suất ${num(run.e, 1)}% · luật tự do`}
+                  {`${num(picture.p.length)} mảnh · riêng sơ đồ này ${num(picture.e, 2)}% · luật tự do`}
                 </span>
               </figcaption>
               <MarkerSvg
                 id="hero-marker"
-                shapes={job.s}
-                poses={run.p}
-                clothWidth={job.W}
-                length={run.L}
+                shapes={picture.s}
+                poses={picture.p}
+                clothWidth={picture.W}
+                length={picture.L}
                 showDimensions
-                title={`Sơ đồ cắt mã ${HERO_JOB}, luật tự do, dài ${num(Math.round(run.L))} mm, khổ ${num(job.W)} mm, hiệu suất ${num(run.e, 1)}%`}
+                title={`Sơ đồ cắt mã ${HERO_JOB}, luật tự do, dài ${num(picture.L)} mm, khổ ${num(picture.W)} mm, hiệu suất ${num(picture.e, 2)}%`}
               />
               <div className="mt-4 flex flex-wrap items-center gap-5 text-[14px] text-ink-soft">
                 <span className="inline-flex items-center gap-2">

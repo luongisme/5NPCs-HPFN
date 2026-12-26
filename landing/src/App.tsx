@@ -1,5 +1,4 @@
-import { useState } from "react"
-import { HAS_DASHBOARD, JOBS } from "./lib/data.ts"
+import { HAS_DASHBOARD } from "./lib/data.ts"
 import { Header } from "./sections/Header.tsx"
 import { HeroSection } from "./sections/HeroSection.tsx"
 import { ShowcaseSection } from "./sections/ShowcaseSection.tsx"
@@ -17,8 +16,6 @@ import { CtaSection } from "./sections/CtaSection.tsx"
 import { FooterSection } from "./sections/FooterSection.tsx"
 
 export default function App() {
-  const [selectedJob, setSelectedJob] = useState(JOBS[0])
-
   return (
     <div className="min-h-screen flex flex-col bg-white text-ink">
       <a
@@ -30,12 +27,12 @@ export default function App() {
       <Header />
       <main id="noi-dung-chinh" className="flex-1">
         <HeroSection />
-        <ShowcaseSection onSelectJob={setSelectedJob} />
+        <ShowcaseSection />
         <HowItWorksSection />
         <ReplaySection />
         <PuzzleSection />
         <RunsSection />
-        <ResultsSection selectedJob={selectedJob} onSelectJob={setSelectedJob} />
+        <ResultsSection />
         <BigRunSection />
         <OrderCostSection />
         <FeaturesSection />

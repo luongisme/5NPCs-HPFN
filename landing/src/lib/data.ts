@@ -1,4 +1,5 @@
 import raw from "../data.json?raw"
+import benchRaw from "../bench.json?raw"
 
 export type Mode = "all" | "set" | "free"
 /** Outline centred on its bounding box, arrow position, free radius there, size index, piece name. */
@@ -30,30 +31,42 @@ export type BigRun = {
 
 type Data = {
   k: BigRun | null
-  files: Record<string, Job>
-  tot: Record<Mode, [mm: number, efficiency: number]>
+  /** The job of the replay. */
+  job: Job
   replay: Record<Mode, Frame[]>
   toy: { W: number; s: Shape[]; p: Pose[]; L: number; e: number; a: number[] }
   plans: { A: Table[]; C: Table[] }
   /** Which jobs were run and how. */
   how: {
-    run: { secs: number; threads: number; machine: string }
     replay: { job: string; secs: number; threads: number }
     order: { name: string; minutes: number; mode: Mode }
   }
 }
 
+/** One order of the long run: efficiency of plan A before and now, its fabric, then plans B and C. */
+export type BenchRow = { order: string; before: number; a: number; metres: number; longest: number; b: number; c: number }
+/** The marker of plan A that uses the most fabric. */
+export type Picture = { W: number; L: number; e: number; sets: [size: string, count: number][]; s: Shape[]; p: Pose[] }
+type Bench = { minutes: number; threads: number; rows: BenchRow[]; pictures: Record<string, Picture> }
+
 export const data = JSON.parse(raw) as Data
+/** Never mix these with runs.json: the runs there take fewer minutes. */
+export const bench = JSON.parse(benchRaw) as Bench
 export const SIZES = ["S", "M", "L", "XL"]
 export const MODES: { key: Mode; label: string }[] = [
   { key: "all", label: "Tất cả một chiều" },
   { key: "set", label: "Mỗi bộ một chiều" },
   { key: "free", label: "Tự do" },
 ]
-/** Job names, best efficiency under the free rule first. */
-export const JOBS = Object.keys(data.files).sort((a, b) => data.files[b].r.free.e - data.files[a].r.free.e)
+/** Orders of the long run, best efficiency first. */
+export const ROWS = [...bench.rows].sort((a, b) => b.a - a.a)
+export const JOBS = ROWS.map((r) => r.order)
+const mean = (pick: (row: BenchRow) => number) => ROWS.reduce((sum, r) => sum + pick(r), 0) / ROWS.length
+export const averageNow = mean((r) => r.a)
+export const averageBefore = mean((r) => r.before)
+export const conditions = `${bench.minutes} phút mỗi đơn, ${bench.threads} luồng`
 /** The best marker at least twice as long as the cloth is wide, because the first frame on the page is a wide one. */
-export const HERO_JOB = JOBS.find((name) => data.files[name].r.free.L > 2 * data.files[name].W) ?? JOBS[0]
+export const HERO_JOB = JOBS.find((name) => bench.pictures[name].L > 2 * bench.pictures[name].W) ?? JOBS[0]
 export const ORDER = data.how.order.name
 export const ruleName = (mode: Mode) => MODES.find((m) => m.key === mode)!.label.toLowerCase()
 /** The dashboard is one level up, except when `npm run dev` runs in landing/ (port 5175).

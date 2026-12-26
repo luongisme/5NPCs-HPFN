@@ -1,25 +1,9 @@
 import { useState } from "react"
-import raw from "../runs.json?raw"
-import { num, type Pose, type Shape } from "../lib/data.ts"
+import { date, runs } from "../lib/runs.ts"
+import { num } from "../lib/data.ts"
 import { SectionHeading } from "../components/SectionHeading.tsx"
 import { MarkerSvg } from "../components/MarkerSvg.tsx"
 
-type PlanRun = {
-  order: string
-  mode: "free" | "set" | "one"
-  width: number
-  efficiency: number
-  /** Metres for the whole order. */
-  total: number
-  markers: number
-  seconds: number
-  minutes: number
-  products: number
-  /** The marker that uses the most fabric. */
-  marker: { ratio: string; length: number; efficiency: number; s: Shape[]; p: Pose[] }
-}
-
-const { date, runs } = JSON.parse(raw) as { date: string; runs: PlanRun[] }
 const orders = [...new Set(runs.map((r) => r.order))]
 const directions = { free: "Hai chiều", set: "Một chiều theo bó", one: "Một chiều cả sơ đồ" }
 

@@ -1,5 +1,5 @@
 import { ArrowRight, Upload } from "lucide-react"
-import { DASHBOARD, HAS_DASHBOARD, HERO_JOB, JOBS, SIZES, data, num } from "../lib/data.ts"
+import { DASHBOARD, HAS_DASHBOARD, HERO_JOB, JOBS, bench, conditions, num } from "../lib/data.ts"
 import { SectionHeading } from "../components/SectionHeading.tsx"
 import { MarkerSvg } from "../components/MarkerSvg.tsx"
 import { LinkButton } from "../components/ActionButton.tsx"
@@ -7,17 +7,13 @@ import { LinkButton } from "../components/ActionButton.tsx"
 /** The best jobs after the one at the top of the page. */
 const SHOWCASE_JOBS = JOBS.filter((name) => name !== HERO_JOB).slice(0, 3)
 
-type ShowcaseSectionProps = {
-  onSelectJob: (jobName: string) => void
-}
-
-export function ShowcaseSection({ onSelectJob }: ShowcaseSectionProps) {
+export function ShowcaseSection() {
   return (
     <section className="pt-[56px] pb-[56px] md:pt-[72px] md:pb-[72px] lg:pt-[96px] lg:pb-[112px] bg-white">
       <div className="container-site">
         <SectionHeading
           title="Vài sơ đồ HPFN đã xếp"
-          lead={`${num(SHOWCASE_JOBS.length)} sơ đồ lấy từ ${num(JOBS.length)} mã hàng đã chạy, theo luật tự do. Mỗi sơ đồ gồm một bộ của mỗi cỡ ${SIZES.join(", ")}.`}
+          lead={`${num(SHOWCASE_JOBS.length)} sơ đồ lấy từ ${num(JOBS.length)} đơn đã đo, luật tự do, ${conditions}. Mỗi hình là sơ đồ dùng nhiều vải nhất của đơn, số % là của riêng sơ đồ đó.`}
         />
 
         <div
@@ -27,8 +23,7 @@ export function ShowcaseSection({ onSelectJob }: ShowcaseSectionProps) {
           className={`mt-8 lg:mt-12 -mx-5 px-5 scroll-px-5 flex flex-nowrap overflow-x-auto snap-x snap-mandatory gap-4 pt-1 pb-12 -mb-8 sm:m-0 sm:mt-10 sm:p-0 sm:overflow-visible sm:grid sm:grid-cols-2 sm:gap-6 ${HAS_DASHBOARD ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}
         >
           {SHOWCASE_JOBS.map((name) => {
-            const job = data.files[name]
-            const run = job.r.free
+            const picture = bench.pictures[name]
             return (
               <article
                 key={name}
@@ -40,38 +35,37 @@ export function ShowcaseSection({ onSelectJob }: ShowcaseSectionProps) {
                       {`Mã ${name}`}
                     </h3>
                     <span className="text-[15px] font-bold text-red-deep tabular">
-                      {`${num(run.e, 1)}%`}
+                      {`${num(picture.e, 2)}%`}
                     </span>
                   </div>
                   <div className="min-w-0 py-1">
                     <MarkerSvg
                       id={`showcase-${name}`}
-                      shapes={job.s}
-                      poses={run.p}
-                      clothWidth={job.W}
-                      length={run.L}
-                      title={`Sơ đồ mã ${name}, luật tự do, dài ${num(run.L / 1000, 2)} m, hiệu suất ${num(run.e, 1)}%`}
+                      shapes={picture.s}
+                      poses={picture.p}
+                      clothWidth={picture.W}
+                      length={picture.L}
+                      title={`Sơ đồ mã ${name}, luật tự do, dài ${num(picture.L / 1000, 2)} m, hiệu suất ${num(picture.e, 2)}%`}
                     />
                   </div>
                   <dl className="mt-4 pt-3 border-t border-line grid grid-cols-2 gap-x-3 gap-y-1 text-[14px]">
                     <div>
                       <dt className="text-ink-soft">Chiều dài</dt>
                       <dd className="font-medium text-navy-950 tabular">
-                        {`${num(run.L / 1000, 2)} m`}
+                        {`${num(picture.L / 1000, 2)} m`}
                       </dd>
                     </div>
                     <div>
-                      <dt className="text-ink-soft">Số mảnh</dt>
+                      <dt className="text-ink-soft">Cỡ ghép</dt>
                       <dd className="font-medium text-navy-950 tabular">
-                        {`${num(run.p.length)} mảnh`}
+                        {picture.sets.map(([size, count]) => `${num(count)} ${size}`).join(", ")}
                       </dd>
                     </div>
                   </dl>
                 </div>
 
                 <a
-                  href="#so-do-ma"
-                  onClick={() => onSelectJob(name)}
+                  href="#ket-qua"
                   className="mt-4 pt-3 border-t border-line inline-flex items-center justify-between min-h-[44px] text-[14px] font-head font-bold text-navy-950 hover:text-red-deep hover:opacity-85 transition-opacity duration-200"
                 >
                   <span>Xem trong Kết quả</span>

@@ -352,7 +352,7 @@ export function ReplaySection() {
         </div>
 
         <p className="mt-6 pt-5 border-t border-white/15 text-[14px] text-deg0">
-          {`Lượt chạy ${num(how.secs)} giây trên mã ${how.job} với ${num(how.threads)} luồng CPU, chỉ giữ các thời điểm chính, nên dài hơn kết quả ${num(data.how.run.secs)} giây.`}
+          {`Lượt chạy ${num(how.secs)} giây trên mã ${how.job} với ${num(how.threads)} luồng CPU, chỉ giữ các thời điểm chính. Lượt này ngắn nên không dùng để so với bảng kết quả.`}
         </p>
       </div>
     </section>

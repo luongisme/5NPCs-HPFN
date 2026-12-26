@@ -1,6 +1,6 @@
 import { data, num, points, SIZES, type Frame, type Mode, type Pose } from "./data.ts"
 
-export const job = data.files[data.how.replay.job]
+export const job = data.job
 export const PIECES = job.r.free.p.length
 export const VIEW = 4500
 const SCALE = 0.4

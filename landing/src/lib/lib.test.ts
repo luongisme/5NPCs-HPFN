@@ -1,5 +1,5 @@
 import { expect, test } from "vitest"
-import { data, HERO_JOB, JOBS, MODES } from "./data.ts"
+import { averageBefore, averageNow, bench, data, HERO_JOB, JOBS, MODES, orderSaved } from "./data.ts"
 import { looseStart, moveTo, overlapping, usedLength } from "./puzzle.ts"
 import { buildReplay, PIECES } from "./replay.ts"
 
@@ -28,6 +28,13 @@ test.each(MODES)("replay $key ends with every piece inside the reported length",
 test("the page finds every job it shows", () => {
   expect(JOBS).toContain(HERO_JOB)
   expect(JOBS.length).toBeGreaterThan(3)
-  expect(data.files).toHaveProperty(data.how.replay.job)
-  expect(data.files).toHaveProperty(data.how.order.name)
+  expect(Object.keys(bench.pictures).sort()).toEqual([...JOBS].sort())
+  expect(orderSaved).toBeGreaterThan(0)
+  expect(Math.max(...[...data.plans.A, ...data.plans.C].map(([, plies]) => plies))).toBeLessThanOrEqual(80)
+})
+
+test("the averages are the measured ones", () => {
+  expect(averageNow.toFixed(2)).toBe("89.47")
+  expect(averageBefore.toFixed(2)).toBe("88.95")
+  expect(bench.rows.every((r) => r.a > r.before && r.longest <= 8)).toBe(true)
 })
