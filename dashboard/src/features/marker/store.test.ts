@@ -5,7 +5,7 @@ import file228 from "../../../../data/sample/228.json"
 import { findProblems, isValid, lengthOf, pliesLimit } from "./layout"
 import {
   activeMarker, addMarker, approve, changeFabric, changeSettings, choosePlan, dragBy, drop, firstState, getState, importOrder, isOriginalOrder,
-  isStale, nest, orderedOf, planMetrics, readyRuns, redo, reopen, requestReview, run, runQueue, saveHand, select, setColors, setState, startDrag,
+  isStale, nest, planMetrics, readyRuns, redo, reopen, requestReview, run, runQueue, saveHand, select, setOrdered, setState, startDrag,
   statusOf, stopJob, tablesOf, tick, undo, undoToast,
 } from "./store"
 
@@ -207,11 +207,11 @@ const file: Order = { ...(file228 as unknown as Order), W: 1450, order: { S: 10,
 
 test("nhập file có rập đã biết thì thay số lượng và khổ vải của mã đó, hoàn tác được", () => {
   expect(importOrder("don-moi", file)).toBe("m1")
-  expect(orderedOf(getState().colors["228"])).toEqual({ S: 10, M: 20, L: 0, XL: 0 })
-  expect(isOriginalOrder("228", getState().colors["228"])).toBe(false)
+  expect(getState().ordered["228"]).toEqual({ S: 10, M: 20, L: 0, XL: 0 })
+  expect(isOriginalOrder("228", getState().ordered["228"])).toBe(false)
   expect(marker().settings.width).toBe(1450)
   undoToast()
-  expect(isOriginalOrder("228", getState().colors["228"])).toBe(true)
+  expect(isOriginalOrder("228", getState().ordered["228"])).toBe(true)
   expect(marker().settings.width).toBe(1500)
 })
 
@@ -219,12 +219,12 @@ test("nhập file có rập mới thì thêm một mã hàng với sơ đồ tr�
   const id = importOrder("ma-moi", { ...file, pieces: file.pieces.slice(0, 3) })
   expect(getState().markers.at(-1)).toMatchObject({ id, code: "ma-moi", name: "SD-01", ratio: { S: 1, M: 1, L: 0, XL: 0 }, plies: 10, run: null })
   expect(getState().markers.at(-1)!.settings.width).toBe(1450)
-  expect(orderedOf(getState().colors["ma-moi"])).toEqual({ S: 10, M: 20, L: 0, XL: 0 })
+  expect(getState().ordered["ma-moi"]).toEqual({ S: 10, M: 20, L: 0, XL: 0 })
 })
 
-test("cộng số lượng của các màu", () => {
-  const amounts = { S: 1, M: 2, L: 3, XL: 0 }, restore = setColors("228", [{ name: "Đen", amounts }, { name: "Xanh", amounts }])
-  expect(orderedOf(getState().colors["228"])).toEqual({ S: 2, M: 4, L: 6, XL: 0 })
+test("đổi số lượng đặt rồi khôi phục", () => {
+  const restore = setOrdered("228", { S: 1, M: 2, L: 3, XL: 0 })
+  expect(isOriginalOrder("228", getState().ordered["228"])).toBe(false)
   restore()
-  expect(isOriginalOrder("228", getState().colors["228"])).toBe(true)
+  expect(isOriginalOrder("228", getState().ordered["228"])).toBe(true)
 })

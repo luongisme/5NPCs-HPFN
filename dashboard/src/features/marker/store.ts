@@ -5,7 +5,6 @@ import {
   defaults, efficiencyOf, emptyItems, fabricOf, findProblems, findSpot, isValid, lengthOf, nextId, shapeOf, slideDistance,
   turn, usableWidth, type Fabric, type Item, type Settings,
 } from "./layout"
-import type { ColorRow } from "../../lib/orderTable"
 import { sizes, type Order, type Point, type Ratio, type Size } from "../../lib/plan"
 import { addOrder, orderOf, orders, orderWithPattern, pieces, type RecordedPlacement } from "../../demo/orders"
 
@@ -72,8 +71,8 @@ export type State = {
   /** Bước nhích bằng phím mũi tên, mm. */
   nudge: number
   toast: { text: string; undo?: () => void } | null
-  /** Số lượng đặt theo từng màu của mỗi mã hàng. */
-  colors: Record<string, ColorRow[]>
+  /** Số lượng đặt theo mã hàng. */
+  ordered: Record<string, Ratio>
   /** Giá vải theo mã hàng, đồng mỗi mét. */
   prices: Record<string, number>
   /** Bộ lọc và các mã đang mở ra trong danh sách, giữ lại khi mở một sơ đồ rồi quay về. */
@@ -139,7 +138,7 @@ function firstMarkers(): Marker[] {
 export const firstState = (): State => ({
   markers: firstMarkers(), id: "m1", selection: new Set(), tool: "select", solid: false, tab: "piece", solidTab: "layers",
   plan: "A", table: 0, layers: null, highlight: null, grain: true, nudge: 10, toast: null, prices: {},
-  colors: Object.fromEntries(orders.map(o => [o.code, [{ name: "Vải chính", amounts: { ...o.ordered } }]])),
+  ordered: Object.fromEntries(orders.map(o => [o.code, o.ordered])),
   list: { query: "", status: null, open: new Set() },
 })
 let state = firstState()
@@ -407,19 +406,14 @@ export function changeFabric(code: string, change: Partial<Fabric>) {
 }
 
 /* ---------- đơn hàng ---------- */
-export const orderedOf = (colors: ColorRow[]) =>
-  Object.fromEntries(sizes.map(size => [size, colors.reduce((sum, c) => sum + c.amounts[size], 0)])) as Ratio
-/** Trả về hàm khôi phục các dòng màu trước khi đổi. */
-export function setColors(code: string, rows: ColorRow[]) {
-  const before = state.colors[code]
-  setState({ colors: { ...state.colors, [code]: rows } })
-  return () => { setColors(code, before) }
+/** Trả về hàm khôi phục số lượng trước khi đổi. */
+export function setOrdered(code: string, ordered: Ratio) {
+  const before = state.ordered[code]
+  setState({ ordered: { ...state.ordered, [code]: ordered } })
+  return () => { setOrdered(code, before) }
 }
-/** Phương án cắt ghi sẵn chỉ đúng với đơn một màu và đúng số lượng lúc lập. */
-export const isOriginalOrder = (code: string, colors: ColorRow[]) => {
-  const { ordered } = orderOf(code)
-  return colors.length === 1 && sizes.every(size => colors[0].amounts[size] === ordered[size])
-}
+/** Phương án cắt ghi sẵn chỉ đúng với số lượng lúc lập. */
+export const isOriginalOrder = (code: string, ordered: Ratio) => sizes.every(size => ordered[size] === orderOf(code).ordered[size])
 
 /**
  * Nhận đơn từ file JSON của đề và trả về sơ đồ cần mở. Rập đã có thì chỉ thay số lượng và khổ vải của mã đó;
@@ -429,13 +423,13 @@ export function importOrder(name: string, order: Order) {
   const known = orderWithPattern(order.pieces), amounts: Ratio = { S: 0, M: 0, L: 0, XL: 0, ...order.order }
   if (!known) {
     const { code } = addOrder(name, order), ratio = Object.fromEntries(sizes.map(size => [size, amounts[size] ? 1 : 0])) as Ratio
-    setColors(code, [{ name: "Vải chính", amounts }])
+    setOrdered(code, amounts)
     toast(`Đã thêm mã hàng ${code}.`)
     return addMarker(code, ratio, Math.min(...sizes.filter(size => ratio[size]).map(size => amounts[size])))
   }
-  const { code } = known, [first] = sameCode(state.markers, code), [before] = state.colors[code], { width } = first.settings
+  const { code } = known, [first] = sameCode(state.markers, code), { width } = first.settings
   if (!changeFabric(code, { width: order.W })) return null
-  const restore = setColors(code, [{ name: before.name, amounts }])
+  const restore = setOrdered(code, amounts)
   toast(`Đã nhập đơn của mã ${code}.`, () => { if (changeFabric(code, { width })) restore() })
   return active().code === code ? state.id : first.id
 }

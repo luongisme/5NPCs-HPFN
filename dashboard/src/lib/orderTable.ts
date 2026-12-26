@@ -1,8 +1,5 @@
 import { sizes, type Ratio } from "./plan"
 
-/** Số lượng đặt của một màu vải. */
-export type ColorRow = { name: string; amounts: Ratio }
-
 /** Đọc file Excel hoặc CSV thành các dòng ô chữ. File Excel chỉ đọc trang tính đầu tiên. */
 export async function readTable(file: File): Promise<string[][]> {
   return /\.xlsx$/i.test(file.name) ? readXlsx(await file.arrayBuffer()) : readCsv(await file.text())
@@ -53,18 +50,22 @@ async function readXlsx(buffer: ArrayBuffer): Promise<string[][]> {
 const isThousands = /^\d{1,3}(\.\d{3})+$/
 const amount = (text: string) => Math.round(Number(isThousands.test(text) ? text.replaceAll(".", "") : text))
 
-/** Tìm dòng tiêu đề có đủ tên cỡ. Không có tiêu đề thì hiểu cột đầu là màu, rồi các cỡ theo thứ tự. Bỏ qua dòng tổng. */
-export function toColors(rows: string[][]): ColorRow[] {
+/**
+ * Tìm dòng tiêu đề có đủ tên cỡ rồi cộng các dòng bên dưới theo từng cỡ, ví dụ khi đơn tách theo màu.
+ * Bỏ dòng tổng: dòng ghi chữ tổng, hoặc dòng không có tên trong khi các dòng khác có. Trả về null khi không có dòng nào đọc được.
+ */
+export function toOrdered(rows: string[][]): { ordered: Ratio; lines: number } | null {
   const plain = (cell: string) => cell.trim().toUpperCase()
   const head = rows.findIndex(row => sizes.every(size => row.some(cell => plain(cell) === size)))
-  const columns = sizes.map((size, i) => head < 0 ? i + 1 : rows[head].findIndex(cell => plain(cell) === size))
-  const tagged = head < 0 ? -1 : rows[head].findIndex(cell => /màu|color/i.test(cell))
-  const nameColumn = tagged < 0 ? Math.max(0, Math.min(...columns) - 1) : tagged
-  return rows.slice(head + 1).flatMap(row => {
-    const name = (row[nameColumn] ?? "").trim(), cells = columns.map(i => (row[i] ?? "").trim())
-    const filled = head < 0 ? cells.every(Boolean) : cells.some(Boolean)
-    if (!name || /^tổng/i.test(name) || !filled || !cells.every(cell => /^[\d.]*$/.test(cell))) return []
-    const amounts = Object.fromEntries(sizes.map((size, i) => [size, amount(cells[i])])) as Ratio
-    return Object.values(amounts).every(Number.isFinite) ? [{ name, amounts }] : []
+  if (head < 0) return null
+  const columns = sizes.map(size => rows[head].findIndex(cell => plain(cell) === size))
+  const read = rows.slice(head + 1).flatMap(row => {
+    const cells = columns.map(i => (row[i] ?? "").trim()), names = row.filter((cell, i) => !columns.includes(i) && /\p{L}/u.test(cell))
+    if (!cells.some(Boolean) || !cells.every(cell => /^[\d.]*$/.test(cell)) || names.some(name => /^\s*(tổng|cộng|total)/i.test(name))) return []
+    const amounts = cells.map(amount)
+    return amounts.every(Number.isFinite) ? [{ named: names.length > 0, amounts }] : []
   })
+  const lines = read.some(row => row.named) ? read.filter(row => row.named) : read
+  if (!lines.length) return null
+  return { ordered: Object.fromEntries(sizes.map((size, i) => [size, lines.reduce((sum, row) => sum + row.amounts[i], 0)])) as Ratio, lines: lines.length }
 }

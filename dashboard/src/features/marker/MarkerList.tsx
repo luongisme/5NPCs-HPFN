@@ -10,7 +10,7 @@ import { sizeColors } from "./colors"
 import { outline } from "./geometry"
 import { markerHash } from "./place"
 import { StatusChip, statusNames } from "./StatusChip"
-import { addMarker, nest, orderedOf, setState, statusOf, stopJob, useEditor, type Marker, type Status } from "./store"
+import { addMarker, nest, setState, statusOf, stopJob, useEditor, type Marker, type Status } from "./store"
 
 const filters: Status[] = ["running", "queued", "review", "approved"]
 const go = (hash: string) => { location.hash = hash }
@@ -84,7 +84,7 @@ export function MarkerList() {
 }
 
 function Group({ code, all, open, onToggle, children }: { code: string; all: Marker[]; open: boolean; onToggle: () => void; children: ReactNode }) {
-  const { name } = orderOf(code), colors = useEditor(s => s.colors[code]), approved = all.filter(m => statusOf(m) === "approved").length
+  const { name } = orderOf(code), ordered = useEditor(s => s.ordered[code]), approved = all.filter(m => statusOf(m) === "approved").length
   return <>
     <tr onClick={onToggle} className="cursor-pointer hover:bg-panel">
       <th scope="row" className="font-normal">
@@ -98,7 +98,7 @@ function Group({ code, all, open, onToggle, children }: { code: string; all: Mar
         </span>
       </th>
       <td>{all.length} sơ đồ</td>
-      <td>{num(setsPerPly(orderedOf(colors)))} sp</td>
+      <td>{num(setsPerPly(ordered))} sp</td>
       <td>Đã duyệt {approved}/{all.length}</td>
       <td colSpan={3} />
       <td className="text-right"><Button onClick={e => { e.stopPropagation(); go(markerHash(all[0].id, { whole: true })) }}>Mở cả mã</Button></td>

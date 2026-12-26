@@ -1,25 +1,25 @@
 import { useRef, useState, type DragEvent, type ReactNode } from "react"
-import { Check, ChevronDown, Play, Plus, TriangleAlert, Upload, X } from "lucide-react"
-import { Button } from "./ui"
+import { Check, ChevronDown, Play, TriangleAlert, Upload } from "lucide-react"
+import { Button, Field } from "./ui"
 import { FabricPanel, SavePreset } from "./FabricPanel"
-import { pieceTint, sizeColors } from "./colors"
+import { pieceTint } from "./colors"
 import { num } from "./format"
 import { bounds, outline } from "./geometry"
 import { setsPerPly } from "./layout"
 import { checkPattern, kindsOf, type Check as PatternCheck } from "./pattern"
 import { markerHash } from "./place"
 import { addPreset, loadPresets, storePresets, type Preset } from "./presets"
-import { activeMarker, importOrder, orderedOf, setColors, toast, useEditor } from "./store"
+import { activeMarker, importOrder, setOrdered, toast, useEditor } from "./store"
 import { parseOrder } from "../../lib/order"
-import { readTable, toColors } from "../../lib/orderTable"
-import { sizes, type Order } from "../../lib/plan"
+import { readTable, toOrdered } from "../../lib/orderTable"
+import { sizes, type Order, type Ratio } from "../../lib/plan"
 import { orderOf, type DemoOrder } from "../../demo/orders"
 
 /** Bước Đơn, rập, vải của một mã hàng. Nút của bước này nằm trên thanh các bước nên `header` nhận chúng vào. */
 export function OrderStep({ whole, askPrice, header }: { whole: boolean; askPrice: boolean; header: (buttons: ReactNode) => ReactNode }) {
-  const { id, code, settings } = useEditor(activeMarker), colors = useEditor(s => s.colors[code]), price = useEditor(s => s.prices[code] ?? null)
+  const { id, code, settings } = useEditor(activeMarker), ordered = useEditor(s => s.ordered[code]), price = useEditor(s => s.prices[code] ?? null)
   const [presets, setPresets] = useState(loadPresets), [saving, setSaving] = useState(false), [dropping, setDropping] = useState(false)
-  const order = orderOf(code), ordered = orderedOf(colors), checks = checkPattern(order.pieceList, ordered, settings), bad = checks.filter(c => !c.ok)
+  const order = orderOf(code), checks = checkPattern(order.pieceList, ordered, settings), bad = checks.filter(c => !c.ok)
   const blocked = !setsPerPly(ordered) ? "Chưa có số lượng đặt" : bad.length > 1 ? `${bad.length} lỗi rập` : bad[0]?.title
 
   function keepPresets(next: Preset[], message: string, undo?: () => void) {
@@ -50,7 +50,7 @@ export function OrderStep({ whole, askPrice, header }: { whole: boolean; askPric
           <div className="mr-auto"><h1 className="text-[26px] leading-tight">Mã hàng {code}</h1><span className="text-muted">{order.name}</span></div>
           <FilePicker onPick={file => importFile(file, code, whole)} />
         </div>
-        <Colors code={code} />
+        <Amounts code={code} ordered={ordered} />
         <Pattern order={order} checks={checks} />
       </div>
       <FabricPanel code={code} settings={settings} price={price} askPrice={askPrice} presets={presets} onChange={keepPresets} />
@@ -70,7 +70,7 @@ function FilePicker({ onPick }: { onPick: (file: File) => void }) {
   </>
 }
 
-/** JSON của đề có cả đơn, rập và khổ vải. Excel và CSV chỉ có số lượng theo màu và cỡ. */
+/** JSON của đề có cả đơn, rập và khổ vải. Excel và CSV chỉ có số lượng theo cỡ. */
 async function importFile(file: File, code: string, whole: boolean) {
   if (/\.json$/i.test(file.name)) {
     const parsed = parseOrder(await file.text())
@@ -84,71 +84,33 @@ async function importFile(file: File, code: string, whole: boolean) {
     if (id) location.hash = markerHash(id, { whole, step: "order" })
     return
   }
-  const rows = await readTable(file).then(toColors).catch(() => [])
-  if (!rows.length) return toast(`Không đọc được ${file.name}. File cần cột Màu và các cột ${sizes.join(", ")}.`)
-  replaceColors(code, rows, `Đã nhập ${file.name}: ${num(setsPerPly(orderedOf(rows)))} sản phẩm.`)
-}
-function replaceColors(code: string, rows: ReturnType<typeof toColors>, message: string) {
-  const undo = setColors(code, rows)
-  toast(message, undo)
+  const table = await readTable(file).then(toOrdered).catch(() => null)
+  if (!table) return toast(`Không đọc được ${file.name}. File cần các cột ${sizes.join(", ")}.`)
+  const undo = setOrdered(code, table.ordered)
+  toast(`Đã nhập ${file.name}: ${num(setsPerPly(table.ordered))} sản phẩm${table.lines > 1 ? `, cộng từ ${table.lines} dòng` : ""}.`, undo)
 }
 
 /* ---------- số lượng đặt ---------- */
-const cell = "border-b border-line px-2 py-1.75 font-normal max-sm:px-0.5"
-// Lề phải bằng lề của ô nhập cộng lề trong ô, để số ở tiêu đề và hàng tổng thẳng cột với số đang nhập.
-const figure = `${cell} pr-5.25 max-sm:pr-1.25`
-const label = `${cell} pl-3.25 text-left max-sm:pl-1.25`
-const box = "min-h-10 w-full rounded border border-control bg-surface font-semibold"
-
-function Colors({ code }: { code: string }) {
-  const rows = useEditor(s => s.colors[code]), many = rows.length > 1, ordered = orderedOf(rows), last = useRef<HTMLInputElement>(null)
-  const change = (index: number, next: Partial<(typeof rows)[number]>) => setColors(code, rows.map((row, i) => i === index ? { ...row, ...next } : row))
-  function add() {
-    setColors(code, [...rows, { name: `Màu ${rows.length + 1}`, amounts: { S: 0, M: 0, L: 0, XL: 0 } }])
-    requestAnimationFrame(() => last.current?.select())
-  }
+function Amounts({ code, ordered }: { code: string; ordered: Ratio }) {
   return <section aria-labelledby="order-title">
-    <div className="mb-1 flex items-center justify-between gap-4">
+    <div className="mb-3 flex items-baseline justify-between gap-4">
       <h2 id="order-title" className="text-[17px]">Đơn hàng</h2>
-      <button type="button" onClick={add} className="flex min-h-9 items-center gap-1.5 font-semibold text-accent hover:underline"><Plus className="size-4" aria-hidden="true" />Thêm màu</button>
+      <span className="text-muted">Tổng <strong className="text-xl text-ink">{num(setsPerPly(ordered))}</strong> sản phẩm</span>
     </div>
-    <table className="w-full text-right max-sm:table-fixed">
-      <thead className="text-[13px] text-muted"><tr>
-        <th scope="col" className={`${label} max-sm:w-[22%]`}>Màu</th>
-        {sizes.map(size => <th key={size} scope="col" className={figure}>
-          <span aria-hidden="true" className="mr-1.75 inline-block size-3 rounded-xs border align-[-1px] max-sm:mr-1" style={{ background: sizeColors[size].fill, borderColor: sizeColors[size].line }} />{size}
-        </th>)}
-        <th scope="col" className={`${cell} pr-0 max-sm:w-13`}>Tổng</th>
-        {many && <th className={`${cell} w-11 max-sm:w-7`} />}
-      </tr></thead>
-      <tbody>{rows.map((row, i) => <tr key={i}>
-        <th scope="row" className={`${cell} pl-0 text-left`}>
-          <input ref={i === rows.length - 1 ? last : undefined} value={row.name} aria-label={`Tên màu ${i + 1}`} onChange={e => change(i, { name: e.target.value })} className={`${box} max-w-55 px-3 max-sm:px-1`} />
-        </th>
-        {sizes.map(size => <td key={size} className={cell}>
-          <Amount value={row.amounts[size]} label={`${row.name}, cỡ ${size}`} onChange={value => change(i, { amounts: { ...row.amounts, [size]: value } })} />
-        </td>)}
-        <td className={`${cell} pr-0 font-semibold! ${many ? "text-[15px] max-sm:text-sm" : "text-xl max-sm:text-[17px]"}`}>{num(setsPerPly(row.amounts))}</td>
-        {many && <td className={`${cell} pr-0`}>
-          <button type="button" aria-label={`Xóa ${row.name}`} onClick={() => replaceColors(code, rows.filter((_, k) => k !== i), `Đã xóa ${row.name}.`)}
-            className="inline-grid h-10 w-9 place-items-center rounded text-muted hover:bg-panel hover:text-bad max-sm:w-6"><X className="size-4" aria-hidden="true" /></button>
-        </td>}
-      </tr>)}</tbody>
-      {many && <tfoot className="bg-panel text-[15px] *:*:border-0 *:*:py-3 *:*:font-semibold max-sm:text-sm"><tr>
-        <th scope="row" className={label}>Cả đơn</th>
-        {sizes.map(size => <td key={size} className={figure}>{num(ordered[size])}</td>)}
-        <td className={`${cell} pr-0`}>{num(setsPerPly(ordered))}</td><td />
-      </tr></tfoot>}
-    </table>
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      {sizes.map(size => <Field key={size} large label={`Cỡ ${size}`}>
+        <Amount value={ordered[size]} onChange={value => setOrdered(code, { ...ordered, [size]: value })} />
+      </Field>)}
+    </div>
   </section>
 }
 
 /** Ô số lượng: gõ tới đâu tổng đổi tới đó, rời ô thì viết lại có dấu chấm hàng nghìn. */
-function Amount({ value, label, onChange }: { value: number; label: string; onChange: (value: number) => void }) {
+function Amount({ value, onChange }: { value: number; onChange: (value: number) => void }) {
   const [draft, setDraft] = useState<string | null>(null)
-  return <input inputMode="numeric" autoComplete="off" aria-label={label} value={draft ?? num(value)}
+  return <input inputMode="numeric" autoComplete="off" value={draft ?? num(value)} className="w-full min-w-0 font-semibold outline-none"
     onChange={e => { setDraft(e.target.value); onChange(Math.min(999_999, Number(e.target.value.split(",")[0].replace(/\D/g, "")))) }}
-    onBlur={() => setDraft(null)} className={`${box} max-w-26 px-3 text-right max-sm:px-0.5`} />
+    onBlur={() => setDraft(null)} />
 }
 
 /* ---------- rập ---------- */

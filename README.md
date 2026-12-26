@@ -62,7 +62,7 @@ Trang đơn hàng (`OrderStep.tsx`, `FabricPanel.tsx`) dùng chung cho mọi sơ
 Nút Nhập file nhận ba loại:
 
 - JSON của đề: có cả đơn, rập và khổ vải. Rập trùng với một mã đang có thì chỉ thay số lượng và khổ vải của mã đó, rập mới thì thêm một mã hàng.
-- Excel (`.xlsx`) và CSV: chỉ thay số lượng. Cần cột Màu và các cột S, M, L, XL.
+- Excel (`.xlsx`) và CSV: chỉ thay số lượng. Cần các cột S, M, L, XL; đơn có nhiều dòng thì cộng lại theo cỡ.
 
 Trang so sánh (`Compare.tsx`) chỉ liệt kê các bản đủ chi tiết và còn đúng cài đặt vải. Giá vải lấy từ trang đơn hàng. Mỗi lần duyệt gắn với một lần chạy: lưu bản chỉnh tay hoặc giác lại thì sơ đồ về "Đã giác" và phải duyệt lại.
 

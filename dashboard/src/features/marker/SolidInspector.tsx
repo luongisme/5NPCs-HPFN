@@ -5,7 +5,7 @@ import { sizes } from "../../lib/plan"
 import { pieces } from "../../demo/orders"
 import { sizeColors } from "./colors"
 import { CutPlans } from "./CutPlans"
-import { activeMarker, orderedOf, setState, tablesOf, useEditor } from "./store"
+import { activeMarker, setState, tablesOf, useEditor } from "./store"
 
 /** Khung bên phải của chế độ 3D. */
 export function SolidInspector() {
@@ -18,9 +18,9 @@ export function SolidInspector() {
 
 function Layers() {
   const marker = useEditor(activeMarker), table = useEditor(s => s.table), layers = useEditor(s => s.layers), highlight = useEditor(s => s.highlight)
-  const colors = useEditor(s => s.colors[marker.code]), tables = tablesOf(marker), full = tables[table]
+  const ordered = useEditor(s => s.ordered[marker.code]), tables = tablesOf(marker), full = tables[table]
   if (!full) return <p className="mt-2 text-muted">Sơ đồ này chưa có lớp vải nào trong phương án đang chọn.</p>
-  const { ratio, items, settings } = marker, ordered = orderedOf(colors), shown = Math.min(layers ?? full, full), length = lengthOf(pieces, items)
+  const { ratio, items, settings } = marker, shown = Math.min(layers ?? full, full), length = lengthOf(pieces, items)
   const before = tables.slice(0, table).reduce((sum, n) => sum + n, 0)
   return <>
     <label className="flex flex-col gap-1 text-xs text-muted">Bàn cắt
