@@ -1,6 +1,5 @@
 import { memo } from "react"
-import { bounds } from "./geometry"
-import { outline } from "./FabricPiece"
+import { bounds, outline } from "./geometry"
 import type { Point } from "../../lib/plan"
 import { orderOf } from "../../demo/orders"
 

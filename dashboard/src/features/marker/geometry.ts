@@ -139,3 +139,6 @@ export function triangulate(points: Point[]) {
   }
   return [...triangles, ...left]
 }
+
+/** Đường bao viết thành lệnh vẽ của SVG. */
+export const outline = (points: Point[]) => `M${points.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join("L")}Z`

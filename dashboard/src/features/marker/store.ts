@@ -19,6 +19,8 @@ export type Run = {
   efficiency: number
   /** Khổ hữu ích lúc chạy, mm. */
   width: number
+  /** Khoảng cách giữa các chi tiết lúc chạy, mm. */
+  gap: number
   placed: number
   items: Item[]
   curve: Curve
@@ -69,6 +71,8 @@ export type State = {
   /** Bước nhích bằng phím mũi tên, mm. */
   nudge: number
   toast: string | null
+  /** Giá vải theo mã hàng, đồng mỗi mét. */
+  prices: Record<string, number>
   /** Bộ lọc và các mã đang mở ra trong danh sách, giữ lại khi mở một sơ đồ rồi quay về. */
   list: { query: string; status: Status | null; open: ReadonlySet<string> }
 }
@@ -89,7 +93,7 @@ function placeRecorded(code: string, items: Item[], placements: RecordedPlacemen
 function addRun(marker: Marker, kind: Run["kind"], seconds: number, items: Item[], curve: Curve = []): Marker {
   const length = lengthOf(pieces, items), width = usableWidth(marker.settings)
   const run: Run = {
-    id: nextId(), kind, number: marker.runs.filter(r => r.kind === kind).length + 1, seconds, length, width, items, curve,
+    id: nextId(), kind, number: marker.runs.filter(r => r.kind === kind).length + 1, seconds, length, width, gap: marker.settings.gap, items, curve,
     efficiency: efficiencyOf(pieces, items, length, width), placed: items.filter(i => i.placed).length,
   }
   return { ...marker, items, runs: [...marker.runs, run], run: run.id, dirty: false, stale: false }
@@ -130,7 +134,7 @@ function firstMarkers(): Marker[] {
 /* ---------- kho trạng thái ---------- */
 export const firstState = (): State => ({
   markers: firstMarkers(), id: "m1", selection: new Set(), tool: "select", solid: false, tab: "piece", solidTab: "layers",
-  plan: "A", table: 0, layers: null, highlight: null, grain: true, nudge: 10, toast: null,
+  plan: "A", table: 0, layers: null, highlight: null, grain: true, nudge: 10, toast: null, prices: {},
   list: { query: "", status: null, open: new Set() },
 })
 let state = firstState()
@@ -392,17 +396,36 @@ export function statusOf(m: Marker): Status {
   if (m.review?.run === m.run && !m.stale) return m.review.approved ? "approved" : "review"
   return "done"
 }
-/** Gửi duyệt hoặc duyệt lần chạy đang xem. Chỉ nhận sơ đồ đã lưu, hợp lệ và đủ chi tiết. */
-export function review(approved: boolean) {
+/** Các lần chạy đủ chi tiết và còn đúng với cài đặt vải hiện tại; chỉ những bản này được so sánh và duyệt. */
+export const readyRuns = ({ runs, settings }: Pick<Marker, "runs" | "settings">) => runs.filter(r =>
+  r.placed === r.items.length && r.width === usableWidth(settings) && r.gap >= settings.gap && isValid(findProblems(pieces, r.items, settings)))
+
+/** Gửi lần chạy đang xem sang bước duyệt. Chỉ nhận sơ đồ đã lưu, hợp lệ và đủ chi tiết. */
+export function requestReview() {
   const { run, dirty, stale, items, settings, name, code } = active()
   if (isBusy(state) || run === null) return
   if (dirty) return toast("Lưu bản chỉnh tay trước khi duyệt.")
   if (stale) return toast("Cài đặt vải đã đổi. Giác lại trước khi duyệt.")
   if (items.some(i => !i.placed) || !isValid(findProblems(pieces, items, settings))) return toast("Sơ đồ chưa đủ chi tiết hoặc chưa hợp lệ.")
-  patch(m => ({ ...m, review: { run, approved } }))
-  toast(approved ? `Đã duyệt ${name} của mã ${code}.` : `Đã gửi duyệt ${name} của mã ${code}.`)
+  patch(m => ({ ...m, review: { run, approved: false } }))
+  toast(`Đã gửi duyệt ${name} của mã ${code}.`)
+}
+/** Duyệt một lần chạy và đưa nó lên màn giác. Bản đang chỉnh dở vẫn hoàn tác về được. */
+export function approve(id: number) {
+  const marker = active(), found = readyRuns(marker).find(r => r.id === id)
+  if (!found || isBusy(state)) return
+  patch(m => ({
+    ...(id === m.run && !m.dirty ? m : remember(m)),
+    items: found.items, run: id, dirty: false, stale: false, queued: false, review: { run: id, approved: true },
+  }), state.id, { selection: new Set() })
+  toast(`Đã duyệt ${runName(found).toLowerCase()} của ${marker.code} ${marker.name}.`)
 }
 export const reopen = () => patch(m => ({ ...m, review: null }))
+
+export function setPrice(code: string, price: number | null) {
+  const { [code]: _, ...rest } = state.prices
+  setState({ prices: price ? { ...rest, [code]: price } : rest })
+}
 
 /* ---------- danh sách ---------- */
 /** Thêm một sơ đồ trống vào mã hàng, trả về id của nó. */

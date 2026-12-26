@@ -2,8 +2,8 @@ import { beforeEach, expect, test } from "vitest"
 import { orderOf, pieces } from "../../demo/orders"
 import { findProblems, isValid, lengthOf, pliesLimit } from "./layout"
 import {
-  activeMarker, addMarker, changeSettings, choosePlan, dragBy, drop, firstState, getState, nest, planMetrics, redo, reopen,
-  review, run, runQueue, saveHand, select, setState, startDrag, statusOf, stopJob, tablesOf, tick, undo,
+  activeMarker, addMarker, approve, changeSettings, choosePlan, dragBy, drop, firstState, getState, nest, planMetrics, readyRuns, redo, reopen,
+  requestReview, run, runQueue, saveHand, select, setState, startDrag, statusOf, stopJob, tablesOf, tick, undo,
 } from "./store"
 
 const marker = () => activeMarker(getState())
@@ -118,9 +118,9 @@ test("sửa sơ đồ đang chờ chạy thì nó rời hàng chờ", () => {
 
 test("gửi duyệt, duyệt, rồi lưu bản khác thì phải duyệt lại", () => {
   expect(statusOf(marker())).toBe("done")
-  review(false)
+  requestReview()
   expect(statusOf(marker())).toBe("review")
-  review(true)
+  approve(marker().run!)
   expect(statusOf(marker())).toBe("approved")
   run("compact")
   saveHand()
@@ -133,11 +133,11 @@ test("gửi duyệt, duyệt, rồi lưu bản khác thì phải duyệt lại",
 test("không duyệt bản chưa lưu hoặc đã đổi cài đặt vải", () => {
   select([marker().items[0].id])
   run("tray")
-  review(true)
+  requestReview()
   expect(marker().review).toBeNull()
   undo()
   changeSettings({ gap: 2 })
-  review(true)
+  requestReview()
   expect(marker().review).toBeNull()
 })
 
@@ -149,4 +149,32 @@ test("sơ đồ tự tạo bắt đầu trống và giác tạm được", async
   await nest()
   expect(marker().runs[0]).toMatchObject({ kind: "auto", placed: 18 })
   expect(isValid(findProblems(pieces, marker().items, marker().settings))).toBe(true)
+})
+
+test("duyệt bản khác thì bản đó lên màn giác, hoàn tác về bản đang chỉnh dở", () => {
+  const [draft, planned] = marker().runs
+  select([marker().items[0].id])
+  run("lock")
+  approve(draft.id)
+  expect(marker()).toMatchObject({ run: draft.id, dirty: false, items: draft.items })
+  expect(statusOf(marker())).toBe("approved")
+  undo()
+  expect(marker()).toMatchObject({ run: planned.id, dirty: true })
+  expect(statusOf(marker())).toBe("done")
+})
+
+test("chỉ so sánh các bản đủ chi tiết và còn đúng cài đặt vải", () => {
+  const ready = () => readyRuns(marker()).length
+  expect(ready()).toBe(2)
+  select([marker().items[0].id])
+  run("tray")
+  saveHand()
+  expect(marker().runs).toHaveLength(3)
+  expect(ready()).toBe(2)
+  changeSettings({ gap: 2 })
+  expect(ready()).toBe(0)
+  approve(marker().runs[0].id)
+  expect(marker().review).toBeNull()
+  changeSettings({ gap: 0, width: 1600 })
+  expect(ready()).toBe(0)
 })

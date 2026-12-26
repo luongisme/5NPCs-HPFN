@@ -31,6 +31,8 @@ export type Settings = {
   /** Hao phí đầu bàn cho mỗi lớp, mm. */
   endLoss: number
   maxPlies: number
+  /** Phần trăm vải dự phòng cộng vào định mức. */
+  reserve: number
   direction: Direction
   quick: boolean
   maxSeconds: number
@@ -40,7 +42,7 @@ export type Settings = {
 export const lengthLimit = 8000
 export const pliesLimit = 80
 export const defaults: Settings = {
-  width: 1500, margin: 0, maxLength: lengthLimit, gap: 0, endLoss: 0, maxPlies: pliesLimit,
+  width: 1500, margin: 0, maxLength: lengthLimit, gap: 0, endLoss: 0, maxPlies: pliesLimit, reserve: 3,
   direction: 0, quick: false, maxSeconds: 100, goal: 86, stopAtGoal: false,
 }
 

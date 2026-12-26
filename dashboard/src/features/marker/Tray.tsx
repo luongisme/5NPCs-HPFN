@@ -1,10 +1,9 @@
 import { useMemo, type RefObject } from "react"
 import { Button } from "./ui"
-import { bounds } from "./geometry"
+import { bounds, outline } from "./geometry"
 import { sizes, type Size } from "../../lib/plan"
 import { orderOf, pieces } from "../../demo/orders"
 import { sizeColors } from "./colors"
-import { outline } from "./FabricPiece"
 import { dragPieces, over, track, type Surfaces } from "./pointer"
 import { activeMarker, fillTray, getState, isBusy, placeOne, pullFromTray, useEditor } from "./store"
 

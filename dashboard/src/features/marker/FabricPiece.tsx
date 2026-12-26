@@ -1,9 +1,7 @@
 import { memo } from "react"
 import { shapeOf, type Item, type Pieces } from "./layout"
-import type { Point } from "../../lib/plan"
+import { outline } from "./geometry"
 import { sizeColors } from "./colors"
-
-export const outline = (points: Point[]) => `M${points.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join("L")}Z`
 
 type Props = { item: Item; pieces: Pieces; selected: boolean; bad: boolean; grain: boolean }
 

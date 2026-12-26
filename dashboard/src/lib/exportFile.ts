@@ -22,7 +22,7 @@ function polyline(out: (string | number)[], layer: string, points: Point[]): voi
 }
 
 /** DXF R12 in mm; markers are stacked along y, each above the previous plus a 200 mm gap. */
-export function toDxf(detail: OptionDetail, pieces: ServerPiece[]): string {
+export function toDxf(detail: Pick<OptionDetail, "markers" | "width">, pieces: ServerPiece[]): string {
   const index = pieceIndex(pieces);
   const out: (string | number)[] = [
     0, "SECTION", 2, "HEADER", 9, "$ACADVER", 1, "AC1009", 9, "$INSUNITS", 70, 4, 0, "ENDSEC",

@@ -2,7 +2,7 @@
 
 Website cho bài chung kết IT Hackathon 2026: nhập đơn hàng theo cỡ, so sánh các phương án cắt, xem sơ đồ giác. Repo này chỉ chứa giao diện. Lõi HPFN nằm ở repo `con-meo-xep-quan`.
 
-Có 5 trang. Xếp sơ đồ, Lịch sử, Kết quả đo, Đơn hàng & tiền vải chạy với `hpfn-web`. Giác sơ đồ (danh sách sơ đồ, 2D, 3D, phương án cắt) đang chạy bằng số liệu ghi sẵn của đơn 228 và V3207-BLUE.
+Có 5 trang. Xếp sơ đồ, Lịch sử, Kết quả đo, Đơn hàng & tiền vải chạy với `hpfn-web`. Giác sơ đồ (danh sách sơ đồ, 2D, 3D, phương án cắt, so sánh và duyệt) đang chạy bằng số liệu ghi sẵn của đơn 228 và V3207-BLUE.
 
 ## Chạy
 
@@ -52,10 +52,11 @@ Mã nằm trọn trong `dashboard/src/features/marker/`: `store.ts` giữ trạn
 | `#giac/danh-sach` | Danh sách sơ đồ |
 | `#giac/m2` | Một sơ đồ |
 | `#giac/m2/ca-ma` | Cả mã hàng của sơ đồ đó, có hàng tab để chuyển qua lại |
+| `#giac/m2/so-sanh` | So sánh hai bản của sơ đồ, duyệt rồi xuất SVG, CSV, PLT, DXF |
 
 Trang này chưa gọi máy chủ, nên tải lại trang là về trạng thái mẫu. Dữ liệu mẫu nằm ở `dashboard/src/demo/orders.ts`: đơn 228 có bản ghi các lần giác (`228-runs.json`) để nút Giác tự động phát lại, V3207-BLUE chỉ có hai sơ đồ đã giác xong. Sơ đồ không có bản ghi, hoặc đã đổi khổ vải, khoảng cách, chiều vải thì xếp tạm vào chỗ trống. Khi nối máy chủ, thay chỗ dùng `recorded` trong `store.ts`.
 
-Mỗi lần duyệt gắn với một lần chạy: lưu bản chỉnh tay hoặc giác lại thì sơ đồ về "Đã giác" và phải duyệt lại.
+Trang so sánh (`Compare.tsx`) chỉ liệt kê các bản đủ chi tiết và còn đúng cài đặt vải. Giá vải nhập ngay ở trang này, dùng chung cho cả mã hàng. Mỗi lần duyệt gắn với một lần chạy: lưu bản chỉnh tay hoặc giác lại thì sơ đồ về "Đã giác" và phải duyệt lại.
 
 ## Nghiệm thu
 

@@ -7,7 +7,7 @@ import { sizes, type Ratio } from "../../lib/plan"
 import { orderOf, orders, pieces } from "../../demo/orders"
 import { Avatar } from "./Avatar"
 import { sizeColors } from "./colors"
-import { outline } from "./FabricPiece"
+import { outline } from "./geometry"
 import { markerHash } from "./place"
 import { StatusChip, statusNames } from "./StatusChip"
 import { addMarker, nest, setState, statusOf, stopJob, useEditor, type Marker, type Status } from "./store"
@@ -101,7 +101,7 @@ function Group({ code, all, open, onToggle, children }: { code: string; all: Mar
       <td>{num(setsPerPly(ordered))} sp</td>
       <td>Đã duyệt {approved}/{all.length}</td>
       <td colSpan={3} />
-      <td className="text-right"><Button onClick={e => { e.stopPropagation(); go(markerHash(all[0].id, true)) }}>Mở cả mã</Button></td>
+      <td className="text-right"><Button onClick={e => { e.stopPropagation(); go(markerHash(all[0].id, { whole: true })) }}>Mở cả mã</Button></td>
     </tr>
     {open && children}
   </>
@@ -113,7 +113,7 @@ const MarkerRow = memo(function MarkerRow({ marker }: { marker: Marker }) {
   // Danh sách hiện bản đã lưu; đang giác thì hiện kết quả tốt nhất tới lúc này.
   const run = runs.find(r => r.id === marker.run), items = status === "running" ? marker.items : run?.items ?? marker.items
   const best = job?.curve.at(-1), figures = job ? best && { efficiency: best[1], length: lengthOf(pieces, items) } : status === "running" ? null : run
-  const open = () => go(markerHash(id))
+  const open = () => go(markerHash(id)), compare = () => go(markerHash(id, { compare: true }))
   return <tr className="bg-panel/50">
     <th scope="row" className="pl-28! font-semibold">{name}</th>
     <td>{items.some(i => i.placed)
@@ -138,7 +138,8 @@ const MarkerRow = memo(function MarkerRow({ marker }: { marker: Marker }) {
     <td className="text-right">{
       job ? <Button onClick={() => stopJob(id)}><Square className="size-3.5 fill-current" aria-hidden="true" />Dừng, giữ kết quả</Button>
         : status === "queued" ? <Button onClick={() => nest(id, 1)}>Chạy ngay</Button>
-          : <Button onClick={open}>{status === "review" ? "Duyệt" : status === "approved" ? "Xem" : "Mở"}</Button>
+          : status === "review" || status === "approved" ? <Button onClick={compare}>{status === "review" ? "Duyệt" : "Xem"}</Button>
+            : <Button onClick={open}>Mở</Button>
     }</td>
   </tr>
 })

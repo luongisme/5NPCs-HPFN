@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { boxesNear, unite, type Box } from "./geometry"
-import { cm, meters } from "./format"
+import { cm } from "./format"
+import { Cloth, EndLine } from "./Cloth"
 import { lengthOf, shapeOf, usableWidth, type Problems } from "./layout"
 import type { Point } from "../../lib/plan"
 import { pieces } from "../../demo/orders"
@@ -97,7 +98,6 @@ export function Fabric({ surfaces, problems, zoom, onZoom, onMeasure }: Props) {
   }
 
   const cloth = Math.min(shown, settings.maxLength), step = shown > 2500 ? 500 : 200
-  const ticks = Array.from({ length: Math.floor(cloth / step) + 1 }, (_, i) => i * step).filter(x => Math.abs(x - length) >= 160)
   const placed = items.filter(i => i.placed).sort((a, b) => Number(selection.has(a.id)) - Number(selection.has(b.id)))
   const chosen = placed.filter(i => selection.has(i.id))
   const around = chosen.length > 1 ? unite(chosen.map(i => shapeOf(pieces, i).box)) : null
@@ -106,18 +106,11 @@ export function Fabric({ surfaces, problems, zoom, onZoom, onMeasure }: Props) {
     <svg ref={surfaces.svg} role="img" aria-label={`Sơ đồ ${marker.name}, ${placed.length} chi tiết`}
       viewBox={`${-pad.left} ${-pad.top} ${w} ${h}`} width={w * scale} height={h * scale} onPointerDown={press}
       className={`block touch-none select-none ${tool === "ruler" ? "cursor-crosshair" : ""}`}>
-      <rect width={cloth} height={width} fill="var(--sheet-bg)" stroke="var(--border-strong)" strokeWidth={5} />
-      <g fill="var(--color-muted)" stroke="none" fontSize={46}>
-        {ticks.map(x => <g key={x}><path d={`M${x} -30v-40`} stroke="var(--color-muted)" strokeWidth={4} /><text x={x + 12} y={-40}>{meters(x, 1)} m</text></g>)}
-      </g>
+      <Cloth cloth={cloth} width={width} end={length} step={step} />
       {placed.map(item => <FabricPiece key={item.id} item={item} pieces={pieces} grain={grain} selected={selection.has(item.id)}
         bad={problems.overlapping.has(item.id) || problems.outside.has(item.id) || problems.wrongWay.has(item.id)} />)}
       <g pointerEvents="none">
-        {length > 0 && <g stroke="var(--danger)" fill="var(--danger)">
-          <path d={`M${length} -80V${width + 40}`} strokeWidth={8} />
-          <text transform={`translate(${length + 20} ${width / 2}) rotate(90)`} textAnchor="middle" fontSize={48} fontWeight={600} stroke="none">
-            Cuối sơ đồ {meters(length)} m</text>
-        </g>}
+        {length > 0 && <EndLine length={length} width={width} />}
         {around && <rect x={around.left - 10} y={around.top - 10} width={around.right - around.left + 20} height={around.bottom - around.top + 20}
           fill="none" stroke="var(--color-accent)" strokeWidth={6} strokeDasharray="25 18" />}
         {frame && <rect x={frame.left} y={frame.top} width={frame.right - frame.left} height={frame.bottom - frame.top}
