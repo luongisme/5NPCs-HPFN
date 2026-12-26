@@ -9,18 +9,20 @@ Trang chính là Giác sơ đồ. Thanh trên cùng chỉ có logo (về danh s�
 Cần Node 24. Trên Windows, bấm đúp `run.bat`, hoặc:
 
 ```powershell
+npm install --prefix landing
 cd dashboard
 npm install
 npm run dev
 ```
 
-Mở http://localhost:5173. `.\check.ps1` chạy test, kiểm kiểu và dựng bản chính thức vào `web/`.
+Mở http://localhost:5173: trang giới thiệu hiện trước, bấm Mở dashboard để vào danh sách sơ đồ. Địa chỉ có `#`, như http://localhost:5173/#giac/danh-sach, vào thẳng dashboard. `.\check.ps1` chạy test, kiểm kiểu và dựng bản chính thức vào `web/`.
 
 ## Thư mục
 
 | Đường dẫn | Nội dung |
 |---|---|
 | `dashboard/` | Mã nguồn website (React, Vite, TypeScript, Tailwind) |
+| `landing/` | Trang giới thiệu, chạy chung máy chủ dev với dashboard ở `/gioi-thieu/` |
 | `dashboard/src/features/` | Mỗi trang một thư mục: `nest`, `marker`, `history`, `measured`, `cost` |
 | `dashboard/src/demo/` | Đơn mẫu và các sơ đồ thật đã ghi lại cho trang Giác sơ đồ |
 | `dashboard/src/components/` | Thành phần dùng chung |

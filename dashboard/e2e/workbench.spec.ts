@@ -103,3 +103,16 @@ test("chuyển sang sơ đồ đã giác không làm tràn thanh điều hướn
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBe(0)
   }
 })
+
+test("landing page hiện đầu tiên, địa chỉ có # vào thẳng dashboard", async ({ page }) => {
+  await page.goto("/")
+  await expect(page).toHaveURL(/\/gioi-thieu\/index\.html$/)
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Xếp rập quần khít hơn, cắt ít vải hơn")
+  await page.getByRole("banner").getByRole("link", { name: "Mở dashboard" }).click()
+  await expect(page).toHaveURL(/:5174\/#giac\/danh-sach$/)
+  await expect(page.getByRole("link", { name: "Danh sách đơn hàng" })).toHaveAttribute("aria-current", "page")
+  await page.goBack()
+  await expect(page).toHaveURL(/\/gioi-thieu\/index\.html$/)
+  await page.goto("/#giac/m1")
+  await expect(page.getByRole("button", { name: "Gửi duyệt" })).toBeVisible()
+})
