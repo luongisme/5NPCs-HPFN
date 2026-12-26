@@ -1,6 +1,6 @@
 import { createPortal } from "react-dom"
 import { createContext, lazy, Suspense, useContext, useEffect, useMemo, useState, type ReactNode } from "react"
-import { Check, ChevronLeft, CircleCheck } from "lucide-react"
+import { Check, CircleCheck } from "lucide-react"
 import Marker, { MarkerActions } from "./Marker"
 import { MarkerList } from "./MarkerList"
 import { Button } from "./ui"
@@ -20,6 +20,9 @@ const Economics = lazy(() => import("./Economics"))
 
 export function MarkerPage() {
   const hash = useHash(), place = readPlace(hash), id = useEditor(s => s.id), toast = useEditor(s => s.toast)
+  // Danh sách không ghi trong địa chỉ là đang mở cả mã hay một sơ đồ, nên nhớ lại để các tab mở đúng chỗ cũ.
+  const [whole, setWhole] = useState(place.whole)
+  if (!place.list && place.whole !== whole) setWhole(place.whole)
   // Địa chỉ đổi thì mở sơ đồ ghi trong đó; đổi sơ đồ từ trong trang thì ghi lại địa chỉ.
   useEffect(() => {
     const { markers, id } = getState(), { id: next, ...rest } = readPlace(hash)
@@ -33,7 +36,7 @@ export function MarkerPage() {
   }, [id])
   useEffect(runQueue, [])
   return <>
-    {place.list ? <MarkerList /> : <Editor whole={place.whole} step={place.step} />}
+    {place.list ? <><Header whole={whole} step="list" /><MarkerList /></> : <Editor whole={place.whole} step={place.step} />}
     <div role="status" aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-6 z-10 flex justify-center px-4 text-[13px]">
       {toast && <span className="flex max-w-140 items-center gap-4 rounded bg-ink px-4 py-3 text-surface shadow-lg">{toast.text}
         {toast.undo && <button type="button" onClick={undoToast} className="pointer-events-auto cursor-pointer font-semibold whitespace-nowrap underline">Hoàn tác</button>}
@@ -66,24 +69,22 @@ function Editor({ whole, step }: StepProps) {
 
 const steps = [["order", "Đơn, rập, vải"], ["marker", "Giác sơ đồ"], ["compare", "So sánh & duyệt"], ["cost", "Chi phí & lợi nhuận"]] as const
 
-function Header({ whole, step, children }: StepProps & { children: ReactNode }) {
+function Header({ whole, step, children }: { whole: boolean; step: Step | "list"; children?: ReactNode }) {
   const slot = useContext(ToolbarSlot)
   const id = useEditor(s => s.id), code = useEditor(s => activeMarker(s).code), name = useEditor(s => activeMarker(s).name)
   const order = orderOf(code), byOrder = step === "order" || step === "cost"
   if (!slot) return null
   return createPortal(<>
-    <a href={listHash} className="back-link" aria-label="Danh sách sơ đồ" title="Danh sách sơ đồ">
-      <ChevronLeft className="size-5" aria-hidden="true" />
-    </a>
     <div className="identity" title={code + " · " + order.name}>
       <strong>{code}</strong>
       <small>{!byOrder && name + " · "}{order.recorded.length ? "Đơn mẫu" : order.name}</small>
     </div>
     <nav aria-label="Các bước">
+      <a href={listHash} aria-current={step === "list" ? "page" : undefined}>Danh sách đơn hàng</a>
       {steps.map(([key, label]) => <a key={key} href={markerHash(id, { whole, step: key })}
         aria-current={key === step ? "step" : undefined}>{label}</a>)}
     </nav>
-    <div className="page-actions">{children}</div>
+    {children && <div className="page-actions">{children}</div>}
   </>, slot)
 }
 

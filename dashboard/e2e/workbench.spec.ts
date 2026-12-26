@@ -1,10 +1,10 @@
 import { expect, test } from "@playwright/test"
 
-test("thanh chung, đổi chế độ và điều hướng bốn bước", async ({ page }) => {
+test("thanh chung, đổi chế độ và điều hướng các bước", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 })
   await page.goto("/#giac/m1")
   const steps = page.getByRole("navigation", { name: "Các bước" })
-  await expect(steps.getByRole("link")).toHaveText(["Đơn, rập, vải", "Giác sơ đồ", "So sánh & duyệt", "Chi phí & lợi nhuận"])
+  await expect(steps.getByRole("link")).toHaveText(["Danh sách đơn hàng", "Đơn, rập, vải", "Giác sơ đồ", "So sánh & duyệt", "Chi phí & lợi nhuận"])
   await expect(page.locator(".masthead")).toHaveCSS("height", "48px")
   await expect(page.getByLabel("Chỉ số sơ đồ")).toBeInViewport()
   await page.getByRole("button", { name: "3D", exact: true }).click()
@@ -23,7 +23,7 @@ test("thanh chung, đổi chế độ và điều hướng bốn bước", async
   await expect(page.locator(".cost-summary")).toContainText("810 sản phẩm")
 })
 
-test("chi phí chỉ xem phương án, tạo sơ đồ ở danh sách", async ({ page }) => {
+test("chi phí chỉ xem phương án, không có nút tạo sơ đồ", async ({ page }) => {
   await page.goto("/#giac/m1/chi-phi")
   const summary = page.locator(".cost-summary")
   await expect(summary).toContainText("Đề xuất · Khổ 150 cm")
@@ -33,8 +33,40 @@ test("chi phí chỉ xem phương án, tạo sơ đồ ở danh sách", async ({
   await page.getByRole("button", { name: "Chi tiết", exact: true }).click()
   await expect(page.getByRole("dialog")).toContainText("Khổ 160 cm")
   await page.keyboard.press("Escape")
-  await page.getByRole("link", { name: "Danh sách sơ đồ", exact: true }).click()
-  await expect(page.getByRole("button", { name: "Tạo sơ đồ" })).toBeVisible()
+  await page.getByRole("link", { name: "Danh sách đơn hàng", exact: true }).click()
+  await expect(page.getByRole("heading", { name: "Danh sách sơ đồ" })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Tạo sơ đồ" })).toHaveCount(0)
+})
+
+test("tab danh sách đơn hàng thể hiện đang chọn, các tab khác mở đúng sơ đồ vừa chọn", async ({ page }) => {
+  await page.goto("/#giac/danh-sach")
+  const steps = page.getByRole("navigation", { name: "Các bước" }), tab = (name: string) => steps.getByRole("link", { name, exact: true })
+  const list = tab("Danh sách đơn hàng")
+  await expect(list).toHaveAttribute("aria-current", "page")
+  await expect(steps.locator("[aria-current]")).toHaveCount(1)
+
+  await page.getByRole("button", { name: "Các sơ đồ của mã V3207-BLUE" }).click()
+  await page.getByRole("button", { name: "Mở sơ đồ V3207-BLUE SD-02" }).click()
+  await expect(page).toHaveURL(/#giac\/m8$/)
+  await expect(tab("Giác sơ đồ")).toHaveAttribute("aria-current", "step")
+  await expect(list).not.toHaveAttribute("aria-current")
+
+  for (const [name, path] of [["Đơn, rập, vải", "/don"], ["Giác sơ đồ", ""], ["So sánh & duyệt", "/so-sanh"], ["Chi phí & lợi nhuận", "/chi-phi"]]) {
+    await list.click()
+    await expect(page).toHaveURL(/#giac\/danh-sach$/)
+    await expect(list).toHaveAttribute("aria-current", "page")
+    await tab(name).click()
+    await expect(page).toHaveURL(new RegExp(`#giac/m8${path}$`))
+    await expect(page.getByRole("banner").getByText("V3207-BLUE", { exact: true })).toBeVisible()
+  }
+
+  // Mở cả mã rồi về danh sách thì các tab vẫn mở cả mã.
+  await list.click()
+  await page.getByRole("button", { name: "Mở cả mã" }).first().click()
+  await expect(page).toHaveURL(/#giac\/m1\/ca-ma$/)
+  await list.click()
+  await tab("So sánh & duyệt").click()
+  await expect(page).toHaveURL(/#giac\/m1\/ca-ma\/so-sanh$/)
 })
 
 test("đổi ưu tiên, đơn vị tiền, giả định và so sánh thực tế trên màn hình hẹp", async ({ page }) => {

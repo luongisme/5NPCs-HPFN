@@ -56,14 +56,14 @@ dialog::backdrop {background:#071d3c77}
   background:#071d3c; color:#fff; font-size:12px;
   box-shadow:0 1px 3px #071d3c1f;
 }
-.top-row,.logo,.back-link,.workspace-slot,.workspace-slot nav,.page-actions,.utilities,.utility,.more-tools {
+.top-row,.logo,.workspace-slot,.workspace-slot nav,.page-actions,.utilities,.utility,.more-tools {
   display:flex;align-items:center;
 }
 .top-row {min-height:48px;padding:0 10px;gap:4px}
 .logo {gap:6px;letter-spacing:.04em;font-size:16px;font-weight:600}
 .logo img {width:24px;height:24px;border-radius:5px}
 .workspace-slot {flex:1}
-.back-link,.utility {width:32px;height:32px;justify-content:center;flex:none;cursor:pointer;border-radius:5px}
+.utility {width:32px;height:32px;justify-content:center;flex:none;cursor:pointer;border-radius:5px}
 .utility svg {width:16px;height:16px}
 .identity {flex:0 0 116px;line-height:1.35;border-right:1px solid #425a74;padding-right:6px}
 .identity > * {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -146,11 +146,12 @@ dialog::backdrop {background:#071d3c77}
   .data-table th,.data-table td {white-space:nowrap}
 }
 @media(max-width:365px) {
+  .workspace-slot nav a {flex:auto;padding-inline:2px}
   .page-actions .review-state {flex-direction:column}
 }
 @media(pointer:coarse) {
-  .page-actions button:not(dialog *),.utility,.back-link,.workspace-slot nav a,.workbench button:not([aria-label*="đã đặt"]) {min-height:44px}
-  .utility,.back-link,.page-actions button[aria-label]:not(dialog *) {min-width:44px}
+  .page-actions button:not(dialog *),.utility,.workspace-slot nav a,.workbench button:not([aria-label*="đã đặt"]) {min-height:44px}
+  .utility,.page-actions button[aria-label]:not(dialog *) {min-width:44px}
 }
 
 .workbench {

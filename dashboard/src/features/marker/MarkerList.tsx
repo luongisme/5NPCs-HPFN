@@ -1,16 +1,15 @@
-import { memo, useState, type ReactNode } from "react"
-import { ChevronRight, Plus, Search, Square } from "lucide-react"
-import { Button, Dialog, NumberField } from "./ui"
+import { memo, type ReactNode } from "react"
+import { ChevronRight, Search, Square } from "lucide-react"
+import { Button } from "./ui"
 import { meters, num, percent, ratioText } from "./format"
 import { lengthOf, setsPerPly, shapeOf, usableWidth, type Item } from "./layout"
-import { sizes, type Ratio } from "../../lib/plan"
-import { orderOf, orders, pieces } from "../../demo/orders"
+import { orderOf, pieces } from "../../demo/orders"
 import { Avatar } from "./Avatar"
 import { sizeColors } from "./colors"
 import { outline } from "./geometry"
 import { markerHash } from "./place"
 import { StatusChip, statusNames } from "./StatusChip"
-import { addMarker, nest, setState, statusOf, stopJob, useEditor, type Marker, type Status } from "./store"
+import { nest, setState, statusOf, stopJob, useEditor, type Marker, type Status } from "./store"
 
 const filters: Status[] = ["running", "queued", "review", "approved"]
 const go = (hash: string) => { location.hash = hash }
@@ -18,7 +17,6 @@ const go = (hash: string) => { location.hash = hash }
 /** Danh sách sơ đồ gom theo mã hàng: mỗi mã một dòng, bấm để hiện các sơ đồ của mã đó. */
 export function MarkerList() {
   const markers = useEditor(s => s.markers), list = useEditor(s => s.list), { query, status: filter, open } = list
-  const [creating, setCreating] = useState(false)
   const search = query.trim().toLowerCase()
 
   const matches = (m: Marker, status: Status | null, text: string) => (!status || statusOf(m) === status)
@@ -46,7 +44,6 @@ export function MarkerList() {
           <input type="search" aria-label="Tìm sơ đồ" placeholder="Tìm mã hàng, tên hàng, tỉ lệ cỡ" value={query}
             onChange={e => narrow(filter, e.target.value)} className="w-60 text-ink outline-none max-sm:w-full" />
         </label>
-        <Button kind="primary" onClick={() => setCreating(true)}><Plus className="size-4" aria-hidden="true" />Tạo sơ đồ</Button>
       </div>
       <div role="group" aria-label="Lọc theo trạng thái" className="flex flex-wrap gap-2">
         {[null, ...filters].map(status => <Button key={status} aria-pressed={filter === status} onClick={() => narrow(status, query)}
@@ -79,7 +76,6 @@ export function MarkerList() {
       </div>
       <p className="text-xs text-muted">Số liệu là đơn 228 và V3207-BLUE của đề. Sơ đồ đang chạy là phát lại một lần giác đã ghi sẵn.</p>
     </div>
-    {creating && <NewMarker onClose={() => setCreating(false)} />}
   </main>
 }
 
@@ -154,24 +150,3 @@ const Thumbnail = memo(function Thumbnail({ items, width }: { items: Item[]; wid
     })}
   </svg>
 })
-
-/** Thêm một sơ đồ vào mã hàng đã có rập, rồi mở nó ra để giác. */
-function NewMarker({ onClose }: { onClose: () => void }) {
-  const [code, setCode] = useState(orders[0].code), [plies, setPlies] = useState(1)
-  const [ratio, setRatio] = useState<Ratio>({ S: 1, M: 1, L: 1, XL: 1 })
-  return <Dialog title="Tạo sơ đồ" onClose={onClose} actions={<>
-    <Button onClick={onClose}>Hủy</Button>
-    <Button kind="primary" disabled={!setsPerPly(ratio)} onClick={() => go(markerHash(addMarker(code, ratio, plies)))}>Tạo</Button>
-  </>}>
-    <label className="flex flex-col gap-1 text-xs text-muted">Mã hàng
-      <select value={code} onChange={e => setCode(e.target.value)} className="min-h-8.5 rounded border border-control bg-surface px-2 text-[13px] font-semibold text-ink">
-        {orders.map(o => <option key={o.code} value={o.code}>{o.code}, {o.name}</option>)}
-      </select>
-    </label>
-    <div className="grid grid-cols-4 gap-2">
-      {sizes.map(size => <NumberField key={size} label={`Cỡ ${size}`} unit="bộ" max={8} value={ratio[size]}
-        onChange={value => setRatio({ ...ratio, [size]: Math.round(value) })} />)}
-    </div>
-    <NumberField label="Số lớp vải" unit="lớp" min={1} max={2000} value={plies} onChange={value => setPlies(Math.round(value))} />
-  </Dialog>
-}
