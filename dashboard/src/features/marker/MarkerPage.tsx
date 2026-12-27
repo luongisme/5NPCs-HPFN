@@ -7,7 +7,7 @@ import { OrderStep } from "./OrderStep"
 import { num, percent, ratioText } from "./format"
 import { listHash, markerHash, orderId, readPlace, replaceMarker, savedMarker, useHash, type Step } from "./place"
 import { ConnectionError, Progress } from "./CutPlans"
-import { leaveAddress, restorePlan, resumePlan, startPlan } from "./server"
+import { dismissPlan, leaveAddress, restorePlan, resumePlan, startPlan } from "./server"
 import {
   activeMarker, modes, getState, openMarker, openOrder, setState, useEditor,
 } from "./store"
@@ -30,7 +30,8 @@ export function MarkerPage() {
   const work = useEditor(s => s.work[s.code]), failure = useEditor(s => s.restoreFailure)
   const resultStep = place.step === "compare" || place.step === "cost" || place.step === "report"
   const running = work.status?.state === "queued" || work.status?.state === "running"
-  const stopped = !!work.stoppedEmpty && (named || saved?.[1] === work.stoppedEmpty)
+  const otherPlan = work.planId && work.planId !== work.stoppedEmpty && savedMarker(work.planId + "-1")
+  const stopped = !!work.stoppedEmpty && (named && !otherPlan || saved?.[1] === work.stoppedEmpty)
   const opening = saved && !stopped && (work.planId !== saved[1] || resultStep && (running || work.busy && !work.status)
     || work.restored && !work.detail && !running)
   useEffect(() => () => { if (getState().tool === "ruler") setState({ tool: "select" }) }, [])
@@ -62,12 +63,14 @@ export function MarkerPage() {
     <a className="font-semibold text-accent" href={listHash}>Về danh sách đơn hàng</a>
   </main>
   if (saved && opening) {
+    const paused = work.planId === saved[1] && work.paused
     const reason = failure?.id === saved[1] ? failure.reason : work.planId === saved[1] && !work.busy
       && (work.error || "Không có phương án hợp lệ.")
     return <main className="workbench wrap grid grid-cols-1 gap-4 py-6 [overflow-wrap:anywhere]">
       {reason ? <>
         <p role="alert">Không mở được kế hoạch này. {reason}</p>
-        <Button onClick={() => work.planId === saved[1] && work.paused ? resumePlan() : restorePlan(saved[1], Number(saved[2]), undefined, "retry")}>Thử lại</Button>
+        <Button onClick={() => paused ? resumePlan() : restorePlan(saved[1], Number(saved[2]), undefined, "retry")}>Thử lại</Button>
+        {paused && <Button onClick={dismissPlan}>Bỏ theo dõi</Button>}
         <a className="font-semibold text-accent" href={listHash}>Về danh sách đơn hàng</a>
       </> : <p role="status">Đang mở kế hoạch…</p>}
     </main>

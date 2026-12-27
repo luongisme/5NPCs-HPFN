@@ -10,7 +10,7 @@ import {
 } from "./store"
 import { capLimit, lengthLimit, nextId, pliesLimit } from "./layout"
 import { chosenPlan, choosePlan as pickPlan, holdChoice } from "./chosen"
-import { acceptedAddress, readPlace, replaceMarker, savedMarker } from "./place"
+import { acceptedAddress, markerHash, orderId, readPlace, replaceMarker, savedMarker } from "./place"
 import { announceResult } from "./motion"
 
 const message = (error: unknown) => error instanceof Error ? error.message : "Không đọc được kết quả."
@@ -191,8 +191,16 @@ export function dismissPlan() {
   const reason = blockedReason("dismiss")
   if (reason || !paused) return toast(reason ?? "Chưa có kế hoạch.")
   const previous = !detail && paused.previous?.detail ? paused.previous : undefined
+  restoring = undefined
   updateWork(code, { ...previous, ticket: Symbol(), loading: undefined, busy: false, paused: undefined, error: undefined,
-    ...(!previous && !detail && { planId: undefined, status: undefined, wanted: undefined, restored: false }) })
+    wanted: undefined, restored: false, ...(!previous && !detail && { planId: undefined, status: undefined }) },
+    { restoreFailure: undefined })
+  if (globalThis.location) {
+    const { id, work } = getState(), { planId } = work[code]
+    const target = planId ? (savedMarker(id)?.[1] === planId ? id : planId + "-1") : orderId(code)
+    const { whole, step } = readPlace(location.hash)
+    replaceMarker(markerHash(target, { whole, step: step === "order" || step === "price" ? step : "marker" }))
+  }
 }
 
 function begin(code: string, nesting = false) {
@@ -321,6 +329,9 @@ function restoreChoice(code: string, id: string, source: string) {
   if (choice) {
     if (chosenPlan(code) !== choice) pickPlan(code, choice)
     updateWork(code, {}, { choices: { ...getState().choices, [id]: choice.option } })
+  } else {
+    // Chỉ ẩn lựa chọn đang hiện, giữ lựa chọn riêng của từng kế hoạch.
+    holdChoice(code)
   }
 }
 

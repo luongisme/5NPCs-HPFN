@@ -3,7 +3,7 @@ import { makePiece, type DemoOrder } from "../../demo/orders"
 import type { OptionDetail, ServerOrder } from "../../lib/api"
 import { assumptions, calculate, scenarios, type Inputs } from "./costModel"
 import { num } from "./format"
-import { orderName, serverName, useEditor } from "./store"
+import { costKey, useEditor } from "./store"
 
 type CostInputs = { inputs: Inputs; trialPrice?: number; fob: boolean }
 const values = new Map<string, CostInputs>()
@@ -13,7 +13,6 @@ function subscribe(listener: () => void) {
   return () => { listeners.delete(listener) }
 }
 
-const costKey = (code: string) => orderName(serverName(code))
 export function setCostInputs(code: string, value: CostInputs) {
   values.set(costKey(code), value)
   listeners.forEach(fn => fn())
@@ -49,7 +48,7 @@ export const compactMoney = (v: number) => Math.abs(v) < 1000 ? num(v) + " đ" :
 export function useCosts(code: string, order?: ServerOrder, detail?: OptionDetail) {
   const name = useEditor(() => costKey(code))
   const read = () => values.get(name)
-  const settings = useEditor(s => s.settings[code]), price = useEditor(s => s.prices[code])
+  const settings = useEditor(s => s.settings[code]), price = useEditor(s => s.prices[name])
   const current = useSyncExternalStore(subscribe, read, read) ?? { inputs: assumptions(settings), fob: true }
   const { inputs, trialPrice, fob } = current
   const update = (patch: Partial<CostInputs>) => setCostInputs(code, { ...(read() ?? current), ...patch })

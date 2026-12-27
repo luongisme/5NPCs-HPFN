@@ -9,10 +9,10 @@ import { num } from "./format"
 import { bounds, outline } from "./geometry"
 import { setsPerPly } from "./layout"
 import { checkPattern, kindsOf, type Check as PatternCheck } from "./pattern"
-import { markerHash, orderId } from "./place"
+import { markerHash, orderId, progressId } from "./place"
 import { addPreset, loadPresets, storePresets, type Preset } from "./presets"
 import { sameOrder } from "./pastOrders"
-import { activeWork, getState, backToFile, blockedReason, changeFabric, setMinutes, setAngle, importOrder, isChanged, orderNow, rememberOrder, setOrdered, setSingle, toast, useEditor } from "./store"
+import { activeWork, costKey, getState, backToFile, blockedReason, changeFabric, setMinutes, setAngle, importOrder, isChanged, orderNow, rememberOrder, setOrdered, setSingle, toast, useEditor } from "./store"
 import { ConnectionError } from "./CutPlans"
 import { nest, startPlan } from "./server"
 import { parseOrder } from "../../lib/order"
@@ -22,7 +22,7 @@ import { orderOf, type DemoOrder } from "../../demo/orders"
 
 /** Nút lập kế hoạch và trạng thái đơn nằm ở hàng thao tác ngay dưới thanh các bước. */
 export function OrderStep({ whole, askPrice, header }: { whole: boolean; askPrice: boolean; header: (buttons: ReactNode) => ReactNode }) {
-  const code = useEditor(s => s.code), settings = useEditor(s => s.settings[code]), ordered = useEditor(s => s.ordered[code]), price = useEditor(s => s.prices[code] ?? null)
+  const code = useEditor(s => s.code), settings = useEditor(s => s.settings[code]), ordered = useEditor(s => s.ordered[code]), price = useEditor(s => s.prices[costKey(code)] ?? null)
   const [presets, setPresets] = useState(loadPresets), [saving, setSaving] = useState(false), [dropping, setDropping] = useState(false)
   const order = orderOf(code), work = useEditor(activeWork)
   const { minutes } = settings
@@ -77,7 +77,7 @@ export function OrderStep({ whole, askPrice, header }: { whole: boolean; askPric
       onDrop={e => { drag(false)(e); const [file] = e.dataTransfer.files; if (file) importFile(file, code, whole) }}
       className={`wrap grid flex-1 content-start items-start gap-4 py-6 md:grid-cols-[minmax(0,1fr)_320px] ${dropping ? "bg-accent-soft outline-2 -outline-offset-8 outline-accent outline-dashed" : ""}`}>
       {work.busy && <p role="status" className="rounded bg-accent-soft px-4 py-3 md:col-span-2">
-        Đơn đang chạy nên phần này tạm khóa. <a className="font-semibold text-accent underline" href={markerHash(orderId(code), { whole })}>Xem tiến độ</a>
+        Đơn đang chạy nên phần này tạm khóa. <a className="font-semibold text-accent underline" href={markerHash(progressId(work) ?? orderId(code), { whole })}>Xem tiến độ</a>
       </p>}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 md:col-span-2">
         <div className="mr-auto"><h1 className="text-[22px] leading-tight">Mã hàng {code}</h1>{order.name !== code && <span className="text-muted">{order.name}</span>}</div>

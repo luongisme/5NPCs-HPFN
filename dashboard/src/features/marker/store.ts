@@ -168,8 +168,9 @@ const subscribe = (listener: () => void) => { listeners.add(listener); return ()
 export const getState = () => state
 export const serverName = (code: string, name = state.work[code]?.serverOrderName) => name ?? code
 export const orderName = (name: string) => name.replace(/, đã đổi$/, "")
+export const costKey = (code: string, name?: string) => orderName(serverName(code, name))
 export const sameOrder = (code: string, name?: string | null) =>
-  !!name && orderName(name) === orderName(serverName(code))
+  !!name && orderName(name) === costKey(code)
 let visit = 0
 export const orderVisit = () => visit
 export function setState(patch: Partial<State>) {
@@ -653,7 +654,7 @@ export function importOrder(name: string, file: Order, separate = false) {
 export function orderNow(code: string): PastOrder {
   const { name, base } = orderOf(code)
   return { at: Date.now(), code, name, ordered: state.ordered[code], fabric: fabricOf(state.settings[code]),
-    price: state.prices[code] ?? null, base }
+    price: state.prices[costKey(code)] ?? null, base }
 }
 function setPast(past: PastOrder[]) {
   setState({ past })
@@ -757,6 +758,7 @@ export function saveHand(marker: Marker, data: ServerMarker, single: boolean) {
 
 export const statusOf = (m: Marker): Status => isRunning(m) ? "running" : "done"
 export function setPrice(code: string, price: number | null) {
-  const { [code]: _, ...rest } = state.prices
-  setState({ prices: price ? { ...rest, [code]: price } : rest })
+  const key = costKey(code)
+  const { [key]: _, ...rest } = state.prices
+  setState({ prices: price ? { ...rest, [key]: price } : rest })
 }

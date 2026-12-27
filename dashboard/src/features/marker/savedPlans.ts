@@ -5,7 +5,7 @@ import {
 import type { Ratio } from "../../lib/plan"
 import { showPlan, useApprovedPlan, useChosenPlan, type Chosen } from "./chosen"
 import { orderOf } from "../../demo/orders"
-import { getState, orderName, serverName, useEditor } from "./store"
+import { costKey, getState, orderName, useEditor } from "./store"
 
 export { orderName }
 export const byEfficiency = (a: PlanRow, b: PlanRow) =>
@@ -17,7 +17,7 @@ export function savedRows(all: PlanRow[], code: string, open?: string, serverOrd
   const known = serverOrderName ?? getState().work[code]?.serverOrderName ?? source?.order_name
   // Tên được thêm số để phân biệt tệp cục bộ không phải bằng chứng về đơn trên máy chủ.
   if (!known && local && local.stem !== code) return []
-  const name = orderName(serverName(code, known ?? undefined))
+  const name = costKey(code, known ?? undefined)
   return all.filter(row => row.best && row.state !== "queued" && row.state !== "running"
     && (row.order_name ? orderName(row.order_name) === name : row === source)).sort(byEfficiency)
 }
