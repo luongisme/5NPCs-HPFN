@@ -88,7 +88,7 @@ export function LogList({ all, limit, more, error }: ReturnType<typeof useEntrie
   </div>
 }
 
-function CurveChart({ curve, seconds }: { curve: Curve; seconds: number }) {
+export function CurveChart({ curve, seconds }: { curve: Curve; seconds: number }) {
   if (!curve.length) return <p className="my-2.5 text-muted">–</p>
   const width = 520, height = 142, left = 44, right = 12, last = curve.at(-1)!
   const step = curve[0][1] < 50 ? 20 : curve[0][1] < 75 ? 10 : 5

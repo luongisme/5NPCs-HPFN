@@ -1,17 +1,22 @@
 import { createPortal } from "react-dom"
-import { createContext, lazy, Suspense, useContext, useEffect, useState, type ReactNode } from "react"
+import { createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, type ReactNode } from "react"
 import Marker, { MarkerActions } from "./Marker"
 import { MarkerList } from "./MarkerList"
 import { Compare } from "./Compare"
 import { OrderStep } from "./OrderStep"
-import { ratioText } from "./format"
-import { listHash, markerHash, orderId, readPlace, useHash, type Step } from "./place"
-import { CutPlans, Progress } from "./CutPlans"
+import { num, percent, ratioText } from "./format"
+import { markerHash, orderId, readPlace, useHash, type Step } from "./place"
+import { ConnectionError, Progress } from "./CutPlans"
 import { restorePlan } from "./server"
 import {
-  activeMarker, getState, openMarker, openOrder, setState, useEditor,
+  activeMarker, modes, getState, openMarker, openOrder, setState, useEditor,
 } from "./store"
-import { orderOf } from "../../demo/orders"
+import { NextStep } from "./NextStep"
+import { RunView } from "./RunView"
+import { useSavedPlans } from "./savedPlans"
+import { directions } from "./presets"
+import { runHistory } from "./planHistory"
+import { Button, primaryLink } from "./ui"
 
 export const ToolbarSlot = createContext<HTMLDivElement | null>(null)
 const Economics = lazy(() => import("./Economics"))
@@ -20,10 +25,7 @@ const Summary = lazy(() => import("./Summary"))
 export function MarkerPage() {
   const hash = useHash(), place = readPlace(hash), id = useEditor(s => s.id)
   useEffect(() => () => { if (getState().tool === "ruler") setState({ tool: "select" }) }, [])
-  // Danh sách không ghi trong địa chỉ là đang mở cả mã hay một sơ đồ, nên nhớ lại để các tab mở đúng chỗ cũ.
-  const [whole, setWhole] = useState(place.whole)
-  if (!place.list && place.whole !== whole) setWhole(place.whole)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const { id: next, list, step } = readPlace(hash), state = getState()
     if (state.tool === "ruler" && (list || step !== "marker" || next !== state.id)) setState({ tool: "select" })
     if (!next || next === state.id) return
@@ -44,68 +46,82 @@ export function MarkerPage() {
       history.replaceState(null, "", markerHash(id, rest))
     }
   }, [id])
-  return <>
-    {place.list ? <><Header whole={whole} step="list" /><MarkerList /></> : <Editor whole={place.whole} step={place.step} />}
-  </>
+  if (place.list) return <MarkerList />
+  return <Editor whole={place.whole} step={place.id ? place.step : "order"} named={place.id?.startsWith("order-")} />
 }
 
-type StepProps = { whole: boolean; step: Step }
+type StepProps = { whole: boolean; step: Step; named?: boolean }
 
 /** Màn giác cao vừa màn hình, trừ thanh điều hướng đang hiển thị. */
-function Editor({ whole, step }: StepProps) {
+function Editor({ whole, step, named }: StepProps) {
   const code = useEditor(s => s.code), id = useEditor(s => s.id), work = useEditor(s => s.work[code])
-  if (step === "order" || step === "price" || step === "marker" && !id && !work.busy && !work.planId && !work.error) return <main className="workbench flex min-h-[calc(100dvh-var(--bar-height))] flex-col">
-    <OrderStep key={code} whole={whole} askPrice={step === "price"} header={buttons => <Header whole={whole} step="order">{buttons}</Header>} />
+  const inPlan = useEditor(s => !!activeMarker(s)?.option && s.tool !== "ruler")
+  if (step === "order" || step === "price") return <main className="workbench flex min-h-[calc(100dvh-var(--bar-height))] flex-col">
+    <OrderStep key={code} whole={whole} askPrice={step === "price"} header={buttons => <Header>{buttons}</Header>} />
   </main>
   if (step === "cost") return <main className="workbench">
     <Suspense fallback={<p className="p-5" role="status">Đang tải chi phí…</p>}>
-      <Economics key={code} header={buttons => <Header whole={whole} step="cost">{buttons}</Header>} />
+      <Economics key={code} header={buttons => <Header>{buttons}</Header>} />
     </Suspense>
   </main>
   if (step === "report") return <main className="workbench">
-    <Header whole={whole} step="report" />
     <Suspense fallback={<p className="p-5" role="status">Đang tải tổng kết…</p>}><Summary key={code} /></Suspense>
   </main>
   if (step === "compare") return <main className="workbench min-h-[calc(100dvh-var(--bar-height))]">
-    <Header whole={whole} step="compare" /><Compare />
+    <Compare />
   </main>
-  if (!id) return <main className="workbench mx-auto grid max-w-180 gap-4 p-5">
-    <Header whole={whole} step="marker" />
-    <Progress />
-    <h2 className="text-lg">{work.busy ? "Đang chờ sơ đồ đầu tiên…" : "Chưa có sơ đồ"}</h2>
-    <CutPlans />
-    <a className="font-semibold text-accent" href={markerHash(orderId(code), { step: "order" })}>Về đơn hàng</a>
-  </main>
-  const siblings = <Siblings code={code} step={step} />
+  if (work.busy && !work.saving && (!work.nesting || !id)) {
+    return <RunView key={code + (work.submitting ? "/submit" : work.nesting ? "/single" : "/" + work.planId)} />
+  }
+  if (!id) {
+    if (work.paused || work.error) return <main className="workbench wrap grid gap-4 py-6">
+      <ConnectionError />
+      <a className="font-semibold text-accent" href={markerHash(orderId(code), { step: "order" })}>Về đơn hàng</a>
+    </main>
+    if (named) return <PlanList key={code} code={code} />
+    return <main className="workbench wrap grid gap-4 py-6">
+      <p role="status">Đang mở sơ đồ…</p>
+      <a className="font-semibold text-accent" href={markerHash(orderId(code), { step: "order" })}>Về đơn hàng</a>
+    </main>
+  }
   return <main className="workbench editor flex flex-col md:h-[calc(100dvh-var(--bar-height))]">
-    <Header whole={whole} step="marker"><div className="marker-actions flex items-center"><MarkerActions /></div></Header>
-    {siblings}
+    <Header><div className="marker-actions flex items-center"><MarkerActions /></div></Header>
+    <Siblings code={code} step={step} />
     <Progress />
+    {inPlan && work.detail && !work.busy && !work.paused && !work.error && <NextStep slim text="Đã có kế hoạch cắt."
+      href={markerHash(id, { whole, step: "compare" })} label="So sánh & duyệt" />}
     <Marker key={id + (work.detail?.key ?? "")} />
   </main>
 }
 
-const steps = [["order", "Đơn, rập, vải"], ["marker", "Giác sơ đồ"], ["compare", "So sánh & duyệt"], ["cost", "Chi phí & lợi nhuận"]] as const
-
-function Header({ whole, step, children }: { whole: boolean; step: Step | "list"; children?: ReactNode }) {
+function Header({ children }: { children: ReactNode }) {
   const slot = useContext(ToolbarSlot)
-  const code = useEditor(s => s.code), id = useEditor(s => s.id) || orderId(code), name = useEditor(s => activeMarker(s)?.name)
-  const order = orderOf(code), byOrder = step === "order" || step === "cost"
-  const orderName = order.name === code ? "" : order.name
-  const subtitle = [!byOrder && name, order.sample ? "Mẫu" : byOrder || !name ? orderName : ""].filter(Boolean).join(" · ")
-  if (!slot) return null
-  return createPortal(<>
-    <div className="identity" title={orderName ? code + " · " + orderName : code}>
-      <strong>{code}</strong>
-      {subtitle && <small>{subtitle}</small>}
-    </div>
-    <nav aria-label="Các bước">
-      <a href={listHash} aria-current={step === "list" ? "page" : undefined}>Danh sách đơn hàng</a>
-      {steps.map(([key, label]) => <a key={key} href={markerHash(id, { whole, step: key })}
-        aria-current={key === step ? "step" : undefined}>{label}</a>)}
-    </nav>
-    {children && <div className="page-actions">{children}</div>}
-  </>, slot)
+  return slot && children ? createPortal(<div className="page-actions">{children}</div>, slot) : null
+}
+
+function PlanList({ code }: { code: string }) {
+  const { rows, loading, error } = useSavedPlans(code)
+  return <main className="workbench wrap py-6">
+    <section className="page-card grid gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-xl">{rows.length ? `Đơn này đã chạy ${rows.length} lần` : `Mã hàng ${code}`}</h1>
+        <a className={primaryLink} href={markerHash(orderId(code), { step: "order" })}>Lập kế hoạch cắt mới</a>
+      </div>
+      {loading && <p role="status">Đang tải kế hoạch…</p>}
+      {error && <p role="alert" className="text-bad">{error}</p>}
+      {!loading && !error && !rows.length && <p>Đơn này chưa có kế hoạch cắt.</p>}
+      {!!rows.length && <table className="saved-plans w-full text-left">
+        <thead><tr><th>Chiều vải</th><th>Phút</th><th>Hiệu suất</th><th>Tổng vải</th><th>Thời điểm</th><th /></tr></thead>
+        <tbody>{rows.map(row => <tr key={row.plan_id}>
+          <td>{directions[modes.indexOf(row.mode)].name}</td><td>{row.max_minutes} phút</td>
+          <td>{row.efficiency == null ? "Chưa có" : percent(row.efficiency)}</td>
+          <td>{row.total_m == null ? "Chưa có" : num(row.total_m, 3) + " m"}</td>
+          <td><time dateTime={row.created}>{new Date(row.created).toLocaleString("vi-VN")}</time></td>
+          <td><Button onClick={() => void runHistory(row, "open", () => {})}>Mở</Button></td>
+        </tr>)}</tbody>
+      </table>}
+    </section>
+  </main>
 }
 
 /** Khi mở cả mã hàng: một hàng tab để chuyển qua lại giữa các sơ đồ của mã. */

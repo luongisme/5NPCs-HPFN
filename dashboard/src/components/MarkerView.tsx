@@ -128,7 +128,7 @@ export function MarkerView({
             role="img"
             aria-label={heading}
             className={`marker-svg block w-full bg-(--sheet-bg) outline outline-1 outline-(--border-strong) ${
-              wide ? "max-[600px]:min-w-[640px]" : ""
+              wide && !running ? "max-[600px]:min-w-[640px]" : ""
             }`}
           >
             <g transform={`translate(0 ${safeWidth}) scale(1 -1)`}>

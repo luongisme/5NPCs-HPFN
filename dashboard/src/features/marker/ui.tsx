@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react"
-import { CircleCheck, TriangleAlert } from "lucide-react"
+import { ChevronDown, ChevronUp, CircleCheck, TriangleAlert } from "lucide-react"
 
 const buttonBase = "inline-flex items-center justify-center gap-2 rounded border font-semibold whitespace-nowrap "
   + "disabled:cursor-not-allowed disabled:border-line disabled:bg-panel disabled:text-muted"
@@ -35,21 +35,68 @@ type NumberFieldProps = {
   max?: number
   step?: number
   large?: boolean
+  live?: boolean
+  placeholder?: string
+  onClear?: () => void
+  onCap?: () => void
   onChange: (value: number) => void
 }
-/** Ô nhập số. Chỉ ghi nhận khi rời ô hoặc bấm Enter, và ép về trong khoảng cho phép. */
-export function NumberField({ label, unit, value, min = 0, max = Infinity, step = 1, large, onChange }: NumberFieldProps) {
+export function liveNumber(text: string, min: number, max: number) {
+  const value = Number(text.replace(",", "."))
+  if (!/^(?:\d+|\d*[.,]\d+)$/.test(text) || !Number.isFinite(value) || value < min) return null
+  return Math.min(value, max)
+}
+
+/** Ô thập phân giữ nguyên dấu phẩy và vị trí con trỏ đến khi rời ô. */
+export function NumberField({ label, unit, value, min = 0, max = Infinity, step = 1, large, live = unit === "giây",
+  placeholder, onClear, onCap, onChange }: NumberFieldProps) {
   const [draft, setDraft] = useState<string | null>(null)
+  const upper = Number.isFinite(max) ? max : undefined
   const commit = () => {
-    const next = draft?.trim() ? Number(draft) : NaN
-    if (Number.isFinite(next)) onChange(Math.min(max, Math.max(min, next)))
+    const next = draft?.trim() ? Number(draft.replace(",", ".")) : NaN
+    if (draft !== null && onClear && (!Number.isFinite(next) || next <= 0)) onClear()
+    else if (Number.isFinite(next)) onChange(Math.min(max, Math.max(min, next)))
     setDraft(null)
   }
-  return <Field label={label} unit={unit} large={large}>
-    <input type="number" className="w-full min-w-0 font-semibold outline-none" min={min} max={Number.isFinite(max) ? max : undefined}
-      step={step} aria-invalid={value == null || undefined} value={draft ?? value ?? ""} onChange={e => setDraft(e.target.value)} onBlur={commit}
-      onKeyDown={e => { if (e.key === "Enter") commit() }} />
+  function type(text: string) {
+    setDraft(text)
+    if (!live) return
+    const next = liveNumber(text, min, max)
+    if (next == null) return
+    if (Number(text.replace(",", ".")) > max) onCap?.()
+    onChange(next)
+  }
+  function move(delta: number) {
+    const current = value ?? 0
+    if (current >= max && delta > 0) onCap?.()
+    const next = Math.min(max, Math.max(min, +(current + delta * step).toFixed(6)))
+    setDraft(null)
+    onChange(next)
+  }
+  const field = <Field label={label} unit={unit} large={large}>
+    <input type={live ? "text" : "number"} inputMode={step < 1 ? "decimal" : "numeric"}
+      role={live ? "spinbutton" : undefined} aria-valuemin={min} aria-valuemax={upper} aria-valuenow={value ?? undefined}
+      className="w-full min-w-0 font-semibold outline-none" min={min} max={upper} step={step} placeholder={placeholder}
+      aria-invalid={value == null && !onClear || undefined} value={draft ?? value ?? ""} onChange={e => type(e.target.value)} onBlur={commit}
+      onKeyDown={e => {
+        if (e.key === "Enter") commit()
+        if (live && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+          e.preventDefault()
+          move(e.key === "ArrowUp" ? 1 : -1)
+        }
+      }} />
   </Field>
+  if (!live) return field
+  return <div className="live-number relative min-w-0">
+    {field}
+    <div className={`number-arrows absolute right-px bottom-px grid w-6 ${large ? "h-10" : "h-8"}`}>
+      {([ChevronUp, ChevronDown] as const).map((Icon, i) => <button type="button" key={i} tabIndex={-1}
+        title={(i ? "Giảm " : "Tăng ") + label.toLowerCase()} className="grid place-items-center text-muted hover:bg-panel"
+        onMouseDown={e => e.preventDefault()} onClick={() => move(i ? -1 : 1)}>
+        <Icon className="size-3.5" aria-hidden="true" />
+      </button>)}
+    </div>
+  </div>
 }
 
 export function Choices<T extends string | number>({ label, value, options, onChange }: {

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react"
 import { Bookmark, Check, ChevronDown, Play, TriangleAlert, Upload } from "lucide-react"
 import { Button, Field, NumberField } from "./ui"
+import { allocate, initialRatio } from "./sizeRatio"
+import { NextStep } from "./NextStep"
 import { FabricPanel, SavePreset } from "./FabricPanel"
 import { pieceTint, sizeColors } from "./colors"
 import { num } from "./format"
@@ -10,7 +12,7 @@ import { checkPattern, kindsOf, type Check as PatternCheck } from "./pattern"
 import { markerHash, orderId } from "./place"
 import { addPreset, loadPresets, storePresets, type Preset } from "./presets"
 import { sameOrder } from "./pastOrders"
-import { activeWork, backToFile, blockedReason, changeFabric, setMinutes, setAngle, importOrder, isChanged, orderNow, rememberOrder, setOrdered, setSingle, toast, useEditor } from "./store"
+import { activeWork, getState, backToFile, blockedReason, changeFabric, setMinutes, setAngle, importOrder, isChanged, orderNow, rememberOrder, setOrdered, setSingle, toast, useEditor } from "./store"
 import { ConnectionError } from "./CutPlans"
 import { nest, startPlan } from "./server"
 import { parseOrder } from "../../lib/order"
@@ -18,7 +20,7 @@ import { readTable, toOrdered } from "../../lib/orderTable"
 import { sizes as ladder, type Ratio } from "../../lib/plan"
 import { orderOf, type DemoOrder } from "../../demo/orders"
 
-/** Bước Đơn, rập, vải của một mã hàng. Nút của bước này nằm trên thanh các bước nên `header` nhận chúng vào. */
+/** Nút lập kế hoạch và trạng thái đơn nằm ở hàng thao tác ngay dưới thanh các bước. */
 export function OrderStep({ whole, askPrice, header }: { whole: boolean; askPrice: boolean; header: (buttons: ReactNode) => ReactNode }) {
   const code = useEditor(s => s.code), settings = useEditor(s => s.settings[code]), ordered = useEditor(s => s.ordered[code]), price = useEditor(s => s.prices[code] ?? null)
   const [presets, setPresets] = useState(loadPresets), [saving, setSaving] = useState(false), [dropping, setDropping] = useState(false)
@@ -29,9 +31,15 @@ export function OrderStep({ whole, askPrice, header }: { whole: boolean; askPric
   const genuine = new Set(order.source.map(p => p.size))
   const checked = Object.fromEntries(Object.entries(ordered).filter(([size]) => order.pieceList.some(p => p.size === size)))
   const checks = checkPattern(order.pieceList, checked, settings)
-  const blocked = useEditor(s => blockedReason("plan", s))
+  const [draft, setDraft] = useState<RatioDraft | null>(null)
+  // Đổi về file hoặc nhập bảng mới thì hiển thị lại số lượng vừa nhận.
+  const entry = draft?.ordered === ordered ? draft : null
+  const reason = entry?.invalid ? "Nhập tỉ lệ không âm, có ít nhất một cỡ dương và tổng là số nguyên từ 1." : undefined
+  const planReason = useEditor(s => blockedReason("plan", s))
+  const blocked = reason ?? planReason
   const ratio = Object.fromEntries(order.sizes.filter(s => ordered[s] > 0 && sets[s]).map(s => [s, sets[s]]))
-  const singleReason = useEditor(s => blockedReason("nest", s, code, automatic ? null : ratio))
+  const nestReason = useEditor(s => blockedReason("nest", s, code, automatic ? null : ratio))
+  const singleReason = reason ?? nestReason
   function start(single: boolean) {
     const reason = single ? singleReason : blocked
     if (reason) return toast(reason)
@@ -68,6 +76,9 @@ export function OrderStep({ whole, askPrice, header }: { whole: boolean; askPric
     <div onDragOver={drag(true)} onDragLeave={drag(false)}
       onDrop={e => { drag(false)(e); const [file] = e.dataTransfer.files; if (file) importFile(file, code, whole) }}
       className={`wrap grid flex-1 content-start items-start gap-4 py-6 md:grid-cols-[minmax(0,1fr)_320px] ${dropping ? "bg-accent-soft outline-2 -outline-offset-8 outline-accent outline-dashed" : ""}`}>
+      {work.busy && <p role="status" className="rounded bg-accent-soft px-4 py-3 md:col-span-2">
+        Đơn đang chạy nên phần này tạm khóa. <a className="font-semibold text-accent underline" href={markerHash(orderId(code), { whole })}>Xem tiến độ</a>
+      </p>}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 md:col-span-2">
         <div className="mr-auto"><h1 className="text-[22px] leading-tight">Mã hàng {code}</h1>{order.name !== code && <span className="text-muted">{order.name}</span>}</div>
         {order.sample && <strong className="text-accent">Mẫu</strong>}
@@ -76,18 +87,18 @@ export function OrderStep({ whole, askPrice, header }: { whole: boolean; askPric
       </div>
       <div className="flex min-w-0 flex-col gap-4">
         <ConnectionError />
-        <fieldset disabled={work.busy} className="min-w-0"><Amounts code={code} ordered={ordered} genuine={genuine} /></fieldset>
-        <section className="page-card grid gap-3">
+        <fieldset disabled={work.busy} className="min-w-0"><Amounts code={code} ordered={ordered} genuine={genuine} entry={entry} setEntry={setDraft} /></fieldset>
+        <fieldset disabled={work.busy} className="page-card grid gap-3">
           <h2 className="text-[15px]">Thời gian chạy</h2>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="flex flex-wrap content-start items-end gap-2">
               <strong className="w-full">Cả đơn</strong>
-              <div className="w-40"><NumberField label="Thời gian lập kế hoạch" unit="phút" min={1} max={60} value={minutes} onChange={n => setMinutes(code, Math.round(n))} /></div>
+              <div className="w-40"><NumberField live label="Thời gian lập kế hoạch" unit="phút" min={1} max={60} value={minutes} onChange={n => setMinutes(code, Math.round(n))} /></div>
               {[1, 5].map(n => <Button key={n} aria-pressed={minutes === n} onClick={() => setMinutes(code, n)} className="aria-pressed:border-accent aria-pressed:text-accent">{n} phút</Button>)}
             </div>
             <div className="flex flex-wrap content-start items-end gap-2 border-line max-sm:border-t max-sm:pt-4 sm:border-l sm:pl-4">
               <strong className="w-full">Một sơ đồ</strong>
-              <div className="w-40"><NumberField label="Thời gian giác riêng" unit="giây" min={5} max={300} value={settings.maxSeconds}
+              <div className="w-40"><NumberField live label="Thời gian giác riêng" unit="giây" min={5} max={300} value={settings.maxSeconds}
                 onChange={n => changeFabric(code, { maxSeconds: Math.round(n) })} /></div>
               <label className="flex min-h-9 items-center gap-2"><input type="checkbox" checked={automatic} onChange={e => setSingle(code, { automatic: e.target.checked })} />Máy gợi ý</label>
               <Button disabled={!!singleReason} title={singleReason} onClick={() => start(true)}>Giác một sơ đồ</Button>
@@ -95,13 +106,15 @@ export function OrderStep({ whole, askPrice, header }: { whole: boolean; askPric
           </div>
           {forced && <p className="text-warn">Góc đã đặt chỉ áp dụng khi lập kế hoạch cho cả đơn.</p>}
           {!automatic && <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {order.sizes.filter(s => ordered[s]).map(s => <NumberField key={s} label={`Số bộ cỡ ${s}`} unit="bộ" value={sets[s] ?? 0}
+            {order.sizes.filter(s => ordered[s]).map(s => <NumberField live key={s} label={`Số bộ cỡ ${s}`} unit="bộ" value={sets[s] ?? 0}
               onChange={n => setSingle(code, { sets: { ...sets, [s]: Math.round(n) } })} />)}
           </div>}
-        </section>
+        </fieldset>
         <Pattern order={order} checks={checks} />
       </div>
       <fieldset className="min-w-0" disabled={work.busy}><FabricPanel code={code} settings={settings} price={price} askPrice={askPrice} presets={presets} onChange={keepPresets} /></fieldset>
+      {!blocked && <div className="md:col-span-2"><NextStep text="Đơn đã đủ dữ liệu để giác sơ đồ."
+        href={markerHash(orderId(code), { whole })} label="Giác sơ đồ" /></div>}
     </div>
     {saving && <SavePreset settings={settings} price={price} presets={presets} onClose={() => setSaving(false)}
       onSave={(preset, replaced) => keepPresets(addPreset(presets, preset), `${replaced ? "Đã cập nhật" : "Đã lưu"} mẫu ${preset.title}.`)} />}
@@ -135,8 +148,11 @@ export async function importFile(file: File, code: string, whole: boolean) {
     location.hash = markerHash(orderId(imported), { whole, step: "order" })
     return
   }
+  const locked = "Đơn đang chạy, chưa thể nhập số lượng."
+  if (getState().work[code].busy) return toast(locked)
   const table = await readTable(file).then(toOrdered).catch(() => null)
   if (ticket !== lastImport) return
+  if (getState().work[code].busy) return toast(locked)
   if (!table) return toast(`Không đọc được ${file.name}. File cần cột cỡ như ${ladder.join(", ")}.`)
   const undo = setOrdered(code, { ...Object.fromEntries(orderOf(code).sizes.map(size => [size, 0])), ...table.ordered })
   rememberOrder(code)
@@ -144,7 +160,11 @@ export async function importFile(file: File, code: string, whole: boolean) {
 }
 
 /* ---------- số lượng đặt ---------- */
-function Amounts({ code, ordered, genuine }: { code: string; ordered: Ratio; genuine: Set<string> }) {
+type RatioDraft = { ordered: Ratio; values: string[]; total: string; invalid: boolean }
+
+function Amounts({ code, ordered, genuine, entry, setEntry }: {
+  code: string; ordered: Ratio; genuine: Set<string>; entry: RatioDraft | null; setEntry: (draft: RatioDraft | null) => void
+}) {
   const { sizes, ordered: original, width } = orderOf(code)
   const changed = useEditor(s => isChanged(code, s)), now = useEditor(s => s.settings[code].width)
   const changes = [
@@ -157,9 +177,23 @@ function Amounts({ code, ordered, genuine }: { code: string; ordered: Ratio; gen
     const { [size]: _, ...rest } = ordered
     setOrdered(code, rest)
   }
+  function edit(values: string[], total: string) {
+    const counts = allocate(values, total)
+    if (counts) setOrdered(code, Object.fromEntries(sizes.map((size, i) => [size, counts[i]])))
+    setEntry({ values, total, invalid: !counts, ordered: getState().ordered[code] })
+  }
+  function byRatio() {
+    if (entry) return
+    const total = setsPerPly(ordered)
+    setEntry({ values: initialRatio(sizes.map(size => ordered[size])), ordered, total: String(total), invalid: !total })
+  }
   return <section aria-labelledby="order-title" className="page-card">
     <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
       <h2 id="order-title" className="text-[15px]">Đơn hàng</h2>
+      <div className="flex gap-1">
+        <Button aria-pressed={!entry} className="aria-pressed:border-accent aria-pressed:text-accent" onClick={() => setEntry(null)}>Số lượng</Button>
+        <Button aria-pressed={!!entry} className="aria-pressed:border-accent aria-pressed:text-accent" onClick={byRatio}>Tỉ lệ</Button>
+      </div>
       <span className="text-muted">Tổng <strong className="text-xl text-ink">{num(setsPerPly(ordered))}</strong> sản phẩm</span>
     </div>
     {changed && <div role="status" className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded border border-line bg-accent-soft px-3 py-2">
@@ -167,17 +201,24 @@ function Amounts({ code, ordered, genuine }: { code: string; ordered: Ratio; gen
       <Button onClick={() => backToFile(code)}>Về đơn gốc</Button>
     </div>}
     <div className="grid grid-cols-[repeat(auto-fit,minmax(130px,1fr))] gap-3">
-      {sizes.map(size => <div key={size} className="min-w-0">
+      {sizes.map((size, i) => <div key={size} className="min-w-0">
         <Field swatch={sizeColors[size]} large label={`Cỡ ${size}`}>
-          <Amount value={ordered[size]} onChange={value => setOrdered(code, { ...ordered, [size]: value })} />
+          {entry ? <input inputMode="decimal" autoComplete="off" className="w-full min-w-0 font-semibold outline-none"
+            value={entry.values[i]} onChange={e => edit(entry.values.with(i, e.target.value), entry.total)} />
+            : <Amount value={ordered[size]} onChange={value => setOrdered(code, { ...ordered, [size]: value })} />}
         </Field>
+        {entry && <p className="pt-1 text-muted">= {num(ordered[size])} sp</p>}
         <div className="flex flex-wrap justify-between gap-1 text-xs">
           {!genuine.has(size) && <span className="text-warn">rập ước tính</span>}
-          {(!ordered[size] || !Object.hasOwn(original, size)) && <button type="button" className="ml-auto py-1 font-semibold text-accent"
+          {!entry && (!ordered[size] || !Object.hasOwn(original, size)) && <button type="button" className="ml-auto py-1 font-semibold text-accent"
             aria-label={`Xóa cỡ ${size}`} onClick={() => remove(size)}>Xóa</button>}
         </div>
       </div>)}
-      {!!available.length && <label className="flex min-w-0 flex-col gap-1 text-[13px] text-muted">Thêm cỡ
+      {entry && <Field large label="Tổng sản phẩm">
+        <input inputMode="numeric" className="w-full min-w-0 font-semibold outline-none" value={entry.total}
+          onChange={e => edit(entry.values, e.target.value)} />
+      </Field>}
+      {!entry && !!available.length && <label className="flex min-w-0 flex-col gap-1 text-[13px] text-muted">Thêm cỡ
         <select className="min-h-11 rounded border border-control bg-surface px-2 text-ink" value=""
           onChange={e => setOrdered(code, { ...ordered, [e.target.value]: 0 })}>
           <option disabled value="">Chọn cỡ</option>

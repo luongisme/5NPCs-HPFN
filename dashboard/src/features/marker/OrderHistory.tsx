@@ -12,7 +12,7 @@ import { clearPast, modes, openPast, useEditor } from "./store"
 import { money } from "../../lib/format"
 import { samples as originals } from "../../demo/orders"
 
-/** Hai đơn của đề, luôn nằm cuối lịch sử để mở lại số liệu gốc. */
+/** Các đơn mẫu, luôn nằm cuối lịch sử để mở lại số liệu gốc. */
 const samples: PastOrder[] = originals.map(({ code, name, ordered, width, base }) =>
   ({ at: 0, code, name, ordered, base, fabric: { ...fabricOf(defaults), width }, price: null }))
 
@@ -43,7 +43,7 @@ function Entry({ order, onOpen }: { order: PastOrder; onOpen: () => void }) {
   const { at, code, name, ordered, fabric, price } = order
   return <li className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 border-b border-line py-3">
     <div>
-      <strong className="text-[15px]">{code}</strong> <span className="text-muted">{name}</span><br />
+      <strong className="text-[15px]">{code}</strong>{name !== code && <span className="text-muted"> · {name}</span>}<br />
       <strong>{num(setsPerPly(ordered))} sản phẩm</strong><br />
       <span className="text-muted">{amountsText(ordered)}<br />{summarize(fabric)}{price ? `, ${money(price)}/m` : ""}</span>
     </div>

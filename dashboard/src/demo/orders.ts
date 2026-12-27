@@ -1,5 +1,13 @@
-import file228 from "../../../data/sample/228.json"
-import fileV3207 from "./V3207-BLUE.json"
+import file228 from "./orders/228.json"
+import fileV3207 from "./orders/V3207-BLUE.json"
+import file232161 from "./orders/232161.json"
+import file282626 from "./orders/282626.json"
+import file44720 from "./orders/44720.json"
+import file54304 from "./orders/54304.json"
+import file9968 from "./orders/9968.json"
+import fileIN51 from "./orders/IN51.json"
+import filePPJ from "./orders/PPJ-QJM-002-100CT.json"
+import fileZ80252 from "./orders/Z80252.json"
 import { toPiece, type Piece, type Pieces } from "../features/marker/layout"
 import { sortedSizes, type Order, type OrderPiece, type Ratio } from "../lib/plan"
 
@@ -52,9 +60,25 @@ export function makePiece(code: string, p: OrderPiece) {
   return { ...toPiece(p, Object.hasOwn(names, id) ? names[id] : id), key: keyOf(code, p) }
 }
 
+// Giữ thứ tự chi tiết trong yêu cầu V3207 cũ dù file gốc xếp lại các mảnh.
+const sequence = ["FRL", "FRR", "BKTR", "BKR", "LN", "BKYK", "FRPT2", "FRPT2-DX", "FRPK1", "FRPK1-DX",
+  "TUITR", "TUING", "FLYD", "FLYC", "NEP", "NEP-DX", "DAP", "COI"]
+const v3207 = fileV3207 as unknown as Order
+const sizesV3207 = sortedSizes(Object.keys(v3207.order))
+const piecesV3207 = v3207.pieces.toSorted((a, b) => sizesV3207.indexOf(a.size) - sizesV3207.indexOf(b.size)
+  || sequence.indexOf(a.id) - sequence.indexOf(b.id))
+
 export const samples = [
   load("228", "Quần jean, vải chính", file228 as unknown as Order, true),
-  load("V3207-BLUE", "Quần short, vải chính", fileV3207 as unknown as Order, true),
+  load("V3207-BLUE", "Quần short, vải chính", { ...v3207, pieces: piecesV3207 }, true),
+  load("232161", "232161", file232161 as unknown as Order, true),
+  load("282626", "282626", file282626 as unknown as Order, true),
+  load("44720", "44720", file44720 as unknown as Order, true),
+  load("54304", "54304", file54304 as unknown as Order, true),
+  load("9968", "9968", file9968 as unknown as Order, true),
+  load("IN51", "IN51", fileIN51 as unknown as Order, true),
+  load("PPJ-QJM-002-100CT", "PPJ-QJM-002-100CT", filePPJ as unknown as Order, true),
+  load("Z80252", "Z80252", fileZ80252 as unknown as Order, true),
 ]
 export const orders = [...samples]
 export const orderOf = (code: string) => orders.find(o => o.code === code)!

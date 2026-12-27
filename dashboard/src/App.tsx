@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState, useLayoutEffect, useRef, type ComponentProps, type ComponentType } from "react";
-import { History as Clock, Layers, Moon, Sun } from "lucide-react";
+import { History as Clock, Moon, Sun } from "lucide-react";
 import { Nest } from "./features/nest/Nest.tsx";
 import { MarkerPage, ToolbarSlot } from "./features/marker/MarkerPage.tsx";
+import { OrderPicker } from "./features/marker/OrderPicker"
 import { OrderHistory } from "./features/marker/OrderHistory.tsx";
 import { getState, undoToast, useEditor } from "./features/marker/store";
-import { listHash, markerHash, orderId } from "./features/marker/place";
+import { currentStep, listHash, markerHash, orderId, readPlace, useHash } from "./features/marker/place";
 import { useLogWarning } from "./features/marker/runLog";
 import { History } from "./features/history/History.tsx";
 import { Measured } from "./features/measured/Measured.tsx";
@@ -96,9 +97,9 @@ export default function App() {
       <header inert={measuring} ref={bar} className="masthead sticky top-0 z-20">
         <div className="top-row">
           <Logo />
-          <div className="workspace-slot" ref={setSlot} />
+          <OrderPicker />
+          <Steps />
           <div className="utilities">
-          <BarLink href="#xep" name="Xếp cả đơn" Icon={Layers} current={route.page === "xep"} />
           <BarLink href="#npc-bot" name="NPC-Bot" Icon={BotFace} current={chatting} />
           <BarButton label="Lịch sử đơn hàng" aria-expanded={orders} onClick={() => setOrders((open) => !open)}>
             <Clock className="w-[18px] h-[18px]" aria-hidden="true" />
@@ -112,9 +113,10 @@ export default function App() {
           </BarButton>
           </div>
         </div>
+        <div className="workspace-slot" ref={setSlot} />
       </header>
-      <div className="flex items-start" hidden={chatting}>
-        <div className="flex-1">
+      <div className="flex min-w-0 items-start">
+        <div className="min-w-0 flex-1" hidden={chatting}>
           {route.page === "giac" && <ToolbarSlot value={slot}><MarkerPage /></ToolbarSlot>}
           <main className="wrap py-6 pb-14" hidden={route.page === "giac"}>
             <div hidden={route.page !== "xep"}>
@@ -131,15 +133,35 @@ export default function App() {
             {route.page === "don-hang" && <Cost />}
           </main>
         </div>
+        {/* Kept in the tree so that the conversation is not lost on another page. */}
+        <main className="wrap min-w-0 flex-auto" hidden={!chatting}>
+          <h1 className="sr-only">NPC-Bot</h1>
+          <div><NpcBot active={chatting} goTo={goTo} /></div>
+        </main>
         {orders && <OrderHistory onClose={() => setOrders(false)} />}
       </div>
-      {/* Kept in the tree so that the conversation is not lost on another page. */}
-      <main className="wrap" hidden={!chatting}>
-        <h1 className="sr-only">NPC-Bot</h1>
-        <div><NpcBot active={chatting} goTo={goTo} /></div>
-      </main>
     </>
   );
+}
+
+const steps = [["order", "Đơn hàng"], ["marker", "Giác sơ đồ"], ["compare", "So sánh & duyệt"],
+  ["cost", "Chi phí & lợi nhuận"], ["report", "Bàn giao"]] as const
+
+export function Steps() {
+  const hash = useHash(), current = currentStep(hash), { whole, list } = readPlace(hash)
+  const id = useEditor(s => s.id || orderId(s.code))
+  const nav = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    const row = nav.current!, link = row.querySelector<HTMLElement>("[aria-current]")
+    if (link && row.scrollWidth > row.clientWidth) row.scrollLeft = link.offsetLeft - (row.clientWidth - link.offsetWidth) / 2
+  }, [current])
+  return <>
+    <a className="list-link" href={listHash} aria-current={list ? "page" : undefined}>Danh sách</a>
+    <nav ref={nav} aria-label="Các bước" className="steps">
+      {steps.map(([step, label], i) => <a key={step} href={markerHash(id, { whole, step })}
+        aria-current={current === step ? "step" : undefined}><span>{i + 1}</span> {label}</a>)}
+    </nav>
+  </>
 }
 
 function BarLink({ href, name, Icon, current }: { href: string; name: string; Icon: ComponentType<{ className?: string; "aria-hidden"?: "true" }>; current: boolean }) {

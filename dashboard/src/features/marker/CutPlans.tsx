@@ -1,7 +1,7 @@
 import { Button, Row } from "./ui"
 import { Gain, useGain } from "./Gain"
 import { num, percent, ratioText } from "./format"
-import { activeMarker, activeWork, blockedReason, openMarker, useEditor } from "./store"
+import { activeMarker, activeWork, blockedReason, openMarker, updateWork, useEditor } from "./store"
 import { bestEfficiency, choosePlan, dismissPlan, resumePlan, stopJob } from "./server"
 
 const efficiency = (n?: number) => n == null ? "–" : percent(n)
@@ -9,11 +9,16 @@ const metres = (n?: number) => n == null ? "–" : num(n, 3) + " m"
 const perProduct = (n?: number) => n == null ? "–" : num(n, 3) + " m/sp"
 
 export function ConnectionError() {
-  const { error, paused } = useEditor(activeWork)
+  const { error, paused, busy, retry, loading } = useEditor(activeWork)
+  const code = useEditor(s => s.code)
   const reason = useEditor(s => blockedReason("resume", s))
   if (!error && !paused) return null
   return <div className="flex flex-wrap items-center gap-2">
     <p role="alert" className="text-bad">{error ?? "Mất kết nối với máy tính toán"}</p>
+    {!busy && !loading && !paused && <>
+      {retry && <Button onClick={retry}>Thử lại</Button>}
+      <Button onClick={() => updateWork(code, { error: undefined, retry: undefined })}>Bỏ qua</Button>
+    </>}
     {paused && <>
       <Button disabled={!!reason} onClick={() => resumePlan()}>Thử lại</Button>
       <Button disabled={!!reason} onClick={dismissPlan}>Bỏ theo dõi</Button>

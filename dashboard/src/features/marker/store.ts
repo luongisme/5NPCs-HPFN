@@ -40,6 +40,7 @@ export type Work = {
   requested?: Settings
   original?: { limits: Limits; ordered: Ratio }
   paused?: { previous?: Work }
+  retry?: () => void
   saving?: boolean
   status?: PlanStatus
   detail?: OptionDetail
@@ -499,7 +500,7 @@ export function run(command: Command) {
   if (command === "butt") return butt(-1, 0)
   if (command === "tray") return commit(replace(free.map(i => ({ ...i, placed: false, group: 0 }))), { selection: new Set() })
   if (settings.direction === 2) return toast("Vải một chiều cả sơ đồ, không được xoay 180°.")
-  if (free.some(i => forcedAngle(pieces, i, settings) === i.angle)) return toast("Góc chi tiết đã đặt ở bước Đơn, rập, vải.")
+  if (free.some(i => forcedAngle(pieces, i, settings) === i.angle)) return toast("Góc chi tiết đã đặt ở bước Đơn hàng.")
   commit(replace(free.map(i => turn(pieces, i))))
 }
 
@@ -580,9 +581,9 @@ function recheck(code: string) {
 /* ---------- đơn hàng ---------- */
 function invalidate(code: string): Partial<Work> {
   const work = state.work[code]
-  if (!work.busy && !work.loading && !work.paused) return { ticket: Symbol(), error: undefined }
+  if (!work.busy && !work.loading && !work.paused) return { ticket: Symbol(), error: undefined, retry: undefined }
   return { ...idle(), planId: undefined, status: undefined, detail: undefined, loading: undefined, submitting: false,
-    nesting: false, warnings: undefined, stopping: false, paused: undefined, wanted: undefined, restored: false, error: undefined }
+    nesting: false, warnings: undefined, stopping: false, paused: undefined, wanted: undefined, restored: false, error: undefined, retry: undefined }
 }
 export function setOrdered(code: string, ordered: Ratio) {
   if (state.work[code].saving || state.work[code].nesting) return () => {}

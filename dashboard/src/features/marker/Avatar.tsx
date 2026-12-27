@@ -34,7 +34,7 @@ function trousers(points: Point[]) {
 /** Ảnh đại diện của mã hàng, vẽ từ chính rập của mã. */
 export const Avatar = memo(function Avatar({ code }: { code: string }) {
   const { pieceList } = orderOf(code), back = pieceList.find(p => p.size === "M" && p.name === "Thân sau")
-  if (!back) return <LargestPiece piece={kindsOf(pieceList).kinds[0].piece} />
+  if (!back || code !== "228" && code !== "V3207-BLUE") return <LargestPiece piece={kindsOf(pieceList).kinds[0].piece} />
   const { height, scale, path, middle, from, to } = trousers(back.points)
   return <svg aria-hidden="true" className={frame}
     viewBox={`${-24 * scale} ${height / 2 - 26 * scale} ${48 * scale} ${52 * scale}`}>
@@ -47,6 +47,6 @@ export const Avatar = memo(function Avatar({ code }: { code: string }) {
 function LargestPiece({ piece: { points } }: { piece: Piece }) {
   const { left, top, right, bottom } = bounds(points), pad = Math.max(right - left, bottom - top) * 0.1
   return <svg aria-hidden="true" className={frame} viewBox={`${left - pad} ${top - pad} ${right - left + 2 * pad} ${bottom - top + 2 * pad}`}>
-    <path d={outline(points)} className="fill-[#5b7db8]" />
+    <path d={outline(points)} className="fill-muted" />
   </svg>
 }

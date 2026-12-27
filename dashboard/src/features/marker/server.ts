@@ -68,7 +68,9 @@ export const readyOrder = (code: string) => withOrder(code, async order => order
 const current = (code: string, ticket: symbol) => getState().work[code]?.ticket === ticket
 const bestOf = (s: PlanStatus) => s.options.find(o => o.key === s.best)
 export const bestEfficiency = (status?: PlanStatus) => status && bestOf(status)?.efficiency
-const target = (w: Work) => {
+const target = (w: Work, polling = false) => {
+  // Màn tiến độ theo best. Khi xong, mở lại phương án người dùng đã chọn.
+  if (polling && (w.status?.state === "queued" || w.status?.state === "running")) return bestOf(w.status)
   const chosen = w.planId && getState().choices[w.planId]
   return w.status?.options.find(o => o.key === chosen) ?? (w.status && bestOf(w.status))
 }
@@ -80,16 +82,16 @@ function shownChoice(code: string) {
 
 async function loadOption(code: string, refresh = false) {
   const work = getState().work[code], { planId, ticket } = work
-  const row = target(work)
+  const row = target(work, refresh)
   if (!planId || !row) return
   const loading = Symbol()
   updateWork(code, { loading })
-  const valid = () => current(code, ticket) && getState().work[code].loading === loading && target(getState().work[code])?.key === row.key
+  const valid = () => current(code, ticket) && getState().work[code].loading === loading && target(getState().work[code], refresh)?.key === row.key
   try {
     const detail = await getOption(planId, row.key)
     if (valid()) showOption(code, detail, refresh)
   } catch (error) {
-    if (valid()) updateWork(code, { error: message(error), loading: undefined }, shownChoice(code))
+    if (valid()) updateWork(code, { error: message(error), loading: undefined, retry: () => void choosePlan(row.key) }, shownChoice(code))
   }
 }
 
@@ -99,7 +101,7 @@ export async function choosePlan(key: Key) {
   if (reason) return toast(reason)
   if (!id || !work[code].status?.options.some(o => o.key === key)) return toast("Chưa có phương án này.")
   cancelOpening()
-  updateWork(code, { error: undefined }, { choices: { ...choices, [id]: key } })
+  updateWork(code, { error: undefined, retry: undefined }, { choices: { ...choices, [id]: key } })
   await loadOption(code)
 }
 
@@ -111,7 +113,10 @@ async function poll(code: string, ticket: symbol, previous?: Work, failures = 0)
     const work = getState().work[code]
     // Nếu lượt mới chưa có sơ đồ, giữ cùng nhau cả hình, số liệu và mã phương án trước.
     const keep = previous?.detail && !work.detail && !work.loading && (error || !work.status?.options.length)
-    updateWork(code, { ...(keep && previous), ticket, busy: false, stopping: false, error, loading: work.loading, paused: undefined })
+    // Chỉ gửi lượt mới khi máy đã báo thất bại. Lỗi đọc thì mở lại đúng kế hoạch.
+    const retry = !error ? undefined : work.status?.state === "failed" ? () => void startPlan(code, work.requested?.minutes)
+      : !keep && work.retry ? work.retry : () => void restorePlan(id, work.wanted ?? 1, undefined, true)
+    updateWork(code, { ...(keep && previous), ticket, busy: false, stopping: false, error, retry, loading: work.loading, paused: undefined })
   }
   const started = Date.now()
   const id = getState().work[code].planId!
@@ -122,10 +127,10 @@ async function poll(code: string, ticket: symbol, previous?: Work, failures = 0)
     const work = getState().work[code], best = bestEfficiency(status)
     const curve: Curve = best == null ? work.curve : [...work.curve, [status.elapsed_s, best]]
     const busy = status.state === "queued" || status.state === "running"
-    updateWork(code, { status, curve, error: status.state === "failed" ? status.step : undefined })
-    const next = target(getState().work[code])
+    updateWork(code, { status, curve, retry: undefined, error: status.state === "failed" ? status.step : undefined })
+    const next = target(getState().work[code], true)
     if (!next && work.loading) updateWork(code, { loading: undefined })
-    if (next && (!busy || next.key !== work.detail?.key || JSON.stringify(next) !== JSON.stringify(target(work)))) {
+    if (next && (!busy || next.key !== work.detail?.key || JSON.stringify(next) !== JSON.stringify(target(work, true)))) {
       await loadOption(code, true)
     }
     if (!current(code, ticket)) return
@@ -152,7 +157,7 @@ export function resumePlan() {
   const reason = blockedReason("resume")
   if (reason || !paused || !planId) return toast(reason ?? "Chưa có kế hoạch.")
   const ticket = begin(code)
-  updateWork(code, { submitting: false })
+  updateWork(code, { submitting: false, warnings: work[code].warnings })
   return poll(code, ticket, paused.previous)
 }
 
@@ -167,14 +172,14 @@ export function dismissPlan() {
 
 function begin(code: string, nesting = false) {
   const ticket = Symbol(), state = getState()
-  updateWork(code, { ticket, busy: true, nesting, submitting: !nesting, error: undefined, stopping: false, loading: undefined, elapsed: undefined, paused: undefined }, {
+  updateWork(code, { ticket, busy: true, nesting, submitting: !nesting, error: undefined, retry: undefined, warnings: undefined, stopping: false, loading: undefined, elapsed: undefined, paused: undefined }, {
     ...(state.work[code].loading && shownChoice(code)),
     ...(state.code === code && { selection: new Set<number>(), tab: "plans", solidTab: "plans" }),
   })
   return ticket
 }
-function failed(code: string, ticket: symbol, error: unknown) {
-  if (current(code, ticket)) updateWork(code, { busy: false, nesting: false, submitting: false, error: message(error) })
+function failed(code: string, ticket: symbol, error: unknown, retry: () => void) {
+  if (current(code, ticket)) updateWork(code, { busy: false, nesting: false, submitting: false, error: message(error), retry })
 }
 
 const planMinutes = (minutes: number) => Math.max(1, Math.min(60, Math.round(minutes)))
@@ -220,7 +225,7 @@ export async function startPlan(code: string, minutes?: number) {
     updateWork(code, { planId: plan_id, signature: signature(code), requested, original: { limits: limits[code], ordered: ordered[code] }, wanted: undefined, restored: false,
       submitting: false, loading: undefined, detail: undefined, status: undefined, curve: [] })
     await poll(code, ticket, work[code])
-  } catch (error) { failed(code, ticket, error) }
+  } catch (error) { failed(code, ticket, error, () => void startPlan(code, minutes)) }
 }
 
 export async function stopJob(code = getState().code) {
@@ -265,7 +270,12 @@ export async function nest(code = getState().code, ratio?: Ratio | null, seconds
       markers: previous ? markers.map(m => m.id === previous.id ? marker : m) : [...markers, marker],
     })
     if (!previous && getState().code === code && getState().id === state.id) openMarker(marker.id)
-  } catch (error) { failed(code, ticket, error) }
+  } catch (error) {
+    failed(code, ticket, error, () => {
+      if (previous && previous.id !== getState().id) return toast("Mở lại sơ đồ vừa giác để thử lại.")
+      void nest(code, ratio, seconds)
+    })
+  }
 }
 
 let restoring: { id: string; wanted: number; ticket: symbol; request: Promise<void> } | undefined
@@ -321,7 +331,7 @@ async function restore(id: string, restoreTicket: symbol, original?: Original) {
     } : {})
     await poll(code, ticket)
   } catch (error) {
-    if (valid()) updateWork(initial.code, { error: message(error) })
+    if (valid()) updateWork(initial.code, { error: message(error), retry: () => void restorePlan(id, 1, original) })
   } finally {
     if (restoring?.ticket === restoreTicket) restoring = undefined
   }

@@ -23,4 +23,18 @@ function subscribe(onChange: () => void) {
   addEventListener("hashchange", onChange)
   return () => removeEventListener("hashchange", onChange)
 }
-export const useHash = () => useSyncExternalStore(subscribe, () => location.hash)
+const currentHash = () => location.hash
+export const useHash = () => useSyncExternalStore(subscribe, currentHash, currentHash)
+
+/** Địa chỉ trống và #giac mở đơn hàng dù vẫn còn sơ đồ trong bộ nhớ. */
+export function currentStep(hash: string): Step | undefined {
+  if (!hash || hash === "#giac") return "order"
+  const place = readPlace(hash)
+  if (!hash.startsWith("#giac/") || place.list) return
+  return !place.id || place.step === "price" ? "order" : place.step
+}
+
+export function pickerHash(code: string, hash: string) {
+  const { id, whole, step } = readPlace(hash)
+  return markerHash(orderId(code), { whole, step: id && currentStep(hash) ? step : "order" })
+}

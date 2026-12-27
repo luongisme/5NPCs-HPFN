@@ -3,6 +3,7 @@ import { Trash2 } from "lucide-react"
 import { Button, Dialog, Field, NumberField } from "./ui"
 import { capLimit, fabricOf, lengthLimit, pliesLimit, type Direction, type Fabric, type Settings } from "./layout"
 import { addPreset, changesOf, directions, findPreset, samePreset, summarize, type Preset } from "./presets"
+import { useSavedPlans } from "./savedPlans"
 import { changeFabric, setLimits, setPrice, toast, useEditor } from "./store"
 import { money, num, parseBig } from "../../lib/format"
 
@@ -45,7 +46,7 @@ export function FabricPanel({ code, settings, price, askPrice, presets, onChange
         className="grid h-10.5 w-9 place-items-center rounded text-muted hover:bg-panel hover:text-bad"><Trash2 className="size-4" aria-hidden="true" /></button>}
     </div>}
     <div className="grid grid-cols-[repeat(auto-fit,minmax(130px,1fr))] gap-3">
-      <NumberField large label="Khổ vải" unit="cm" min={50} max={500} step={0.1} value={fabric.width ? fabric.width / 10 : null} onChange={v => change({ width: v * 10 })} />
+      <NumberField live large label="Khổ vải" unit="cm" min={50} max={500} step={0.1} value={fabric.width ? fabric.width / 10 : null} onChange={v => change({ width: v * 10 })} />
       <PriceField price={price} focus={askPrice} onChange={value => setPrice(code, value)} />
     </div>
     {!fabric.width && <p role="alert" className="text-bad">File không có khổ vải, hãy nhập</p>}
@@ -64,27 +65,33 @@ export function FabricPanel({ code, settings, price, askPrice, presets, onChange
 }
 
 function LimitFields({ code }: { code: string }) {
-  const limits = useEditor(s => s.limits[code]), proposed = useEditor(s => s.work[code].detail?.proposed)
+  const limits = useEditor(s => s.limits[code])
+  const open = useEditor(s => s.work[code].detail?.proposed ?? s.work[code].status?.proposed)
+  const saved = useSavedPlans(code)
+  const proposed = open ?? saved.rows[0]?.proposed
   const fields: [keyof Limits, string, string][] = [
     ["max_plies", "Số lớp mỗi bàn", "lớp"], ["table_len", "Dài bàn tối đa", "m"], ["max_sets", "Bộ tối đa / sơ đồ", "bộ"],
   ]
   return <fieldset className="grid gap-2">
     <legend className="mb-2 font-semibold">Giới hạn khi cắt</legend>
     <p className="text-muted">Tối đa {pliesLimit} lớp và bàn dài {lengthLimit / 1000} m.</p>
-    {fields.map(([key, label, unit]) => <Field key={key} label={label} unit={unit}>
-      <input type="number" className="w-full min-w-0 outline-none" min={key === "table_len" ? 0.001 : 1}
-        max={key === "max_plies" ? pliesLimit : key === "table_len" ? lengthLimit / 1000 : undefined} step={key === "table_len" ? 0.001 : 1}
-        placeholder="Máy đề xuất" key={String(limits[key])} defaultValue={limits[key] == null ? "" : limits[key] / (key === "table_len" ? 1000 : 1)}
-        onBlur={e => {
-          const value = e.target.valueAsNumber, factor = key === "table_len" ? 1000 : 1
-          const typed = value > 0 ? Math.max(1, Math.round(value * factor)) : null, next = capLimit(key, typed)
-          if (typed != null && next != null && next < typed) toast(`${label}: nhiều nhất ${next / factor} ${unit}.`)
-          e.target.value = next == null ? "" : String(next / factor)
-          setLimits(code, { [key]: next })
-        }} />
-    </Field>)}
-    {proposed && <p className="text-muted">Máy đề xuất {fields.map(([key, , unit]) => proposed[key] == null ? "–" :
-      (key === "table_len" ? proposed[key] / 1000 : proposed[key]) + " " + unit).join(" · ")}</p>}
+    {fields.map(([key, label, unit]) => {
+      const factor = key === "table_len" ? 1000 : 1
+      const limit = limits[key], cap = capLimit(key, null), suggestion = proposed?.[key]
+      const apply = (value: number | null) => setLimits(code, { [key]: capLimit(key, value) })
+      return <div key={key} className="grid min-w-0 gap-1">
+        <NumberField live label={label} unit={unit} min={1 / factor} step={1 / factor} max={cap == null ? undefined : cap / factor}
+          placeholder="Máy đề xuất" value={limit == null ? null : limit / factor}
+          onChange={n => apply(Math.round(n * factor))} onClear={() => apply(null)}
+          onCap={() => { if (cap != null) toast(`${label}: nhiều nhất ${cap / factor} ${unit}.`) }} />
+        <div className="flex items-center justify-between gap-2 text-xs text-muted">
+          {suggestion != null ? <>
+            <span>Máy đề xuất {(suggestion / factor).toLocaleString("vi-VN")} {unit}</span>
+            <Button kind="small" className="text-accent" onClick={() => apply(suggestion)}>Dùng</Button>
+          </> : !open && saved.loading ? "Đang tải…" : !open && saved.error ? saved.error : "Có sau lần chạy đầu"}
+        </div>
+      </div>
+    })}
   </fieldset>
 }
 
@@ -100,7 +107,18 @@ function PriceField({ price, focus, onChange }: { price: number | null; focus: b
   const commit = () => { if (draft !== null && !wrong) { onChange(parseBig(draft)); setDraft(null) } }
   return <Field large label="Giá vải" unit="đ/m">
     <input inputMode="numeric" autoComplete="off" autoFocus={focus} placeholder="Chưa nhập" aria-invalid={wrong} title={wrong ? "Giá vải phải là số lớn hơn 0" : undefined}
-      value={draft ?? (price ? num(price) : "")} onChange={e => setDraft(e.target.value)} onBlur={commit} onKeyDown={e => { if (e.key === "Enter") commit() }}
+      value={draft ?? (price ? num(price) : "")} onChange={e => {
+        const text = e.target.value, next = parseBig(text)
+        setDraft(text)
+        if (next != null && !/[.,]$/.test(text)) onChange(next)
+      }} onBlur={commit} onKeyDown={e => {
+        if (e.key === "Enter") commit()
+        if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+          e.preventDefault()
+          onChange(Math.max(1, (price ?? 0) + (e.key === "ArrowUp" ? 1 : -1)))
+          setDraft(null)
+        }
+      }}
       className="w-full min-w-0 font-semibold outline-none placeholder:text-[13px] placeholder:font-normal" />
   </Field>
 }
