@@ -1,10 +1,16 @@
+import type { Chosen } from "../marker/chosen"
 import { num } from "../../lib/format"
 import { capLimit, lengthLimit, pliesLimit } from "../marker/layout"
 
 export type Tab = "list" | "order" | "marker" | "compare" | "cost" | "report"
 export type Mode = "one" | "set" | "free"
 type State = "queued" | "running" | "done" | "stopped" | "failed"
-export type Plan = { plan_id: string, order_name: string | null, name: string, state: State, mode: Mode, limits?: Settings["limits"] }
+export type Plan = {
+  plan_id: string, order_name: string | null, name: string, state: State, mode: Mode, limits?: Settings["limits"]
+  total_m?: number | null, best?: Chosen["option"] | null, option?: Chosen["option"]
+}
+type Context = { option?: Chosen["option"], fabric_price?: number, approved?: boolean }
+type Guidance = { intent: "cost" | "advise" | "greet", message: string, facts: string[], tab: Tab | null }
 type Order = { width: number, order: { size: string, quantity: number }[] }
 export type OrderPreview = {
   intent: "order", before: Order, after: Order
@@ -34,6 +40,7 @@ export type Waste = {
 }
 export type Exchange = {
   one_way?: boolean
+  guidance?: Guidance
   choice?: Choice
   waste?: Waste
   user: string, bot: string, refused?: boolean, explanation?: Pick<Explanation, "facts" | "related" | "tab">
@@ -57,7 +64,7 @@ export type Proposal = ({ intent: "goal", goal: Goal } | { intent: "set" | "comp
   scenarios: { id: string, label: string, settings: Settings, warning: string | null }[]
   notes: { target: string, field: Limit, text: string }[]
 }
-type Reply = { message: string } & (Proposal | Explanation | Choice | Waste | OrderPreview | { intent: "navigate", tab: Tab } | { intent: "clarify" | "refuse" })
+type Reply = { message: string } & (Proposal | Explanation | Guidance | Choice | Waste | OrderPreview | { intent: "navigate", tab: Tab } | { intent: "clarify" | "refuse" })
 export type Trial = {
   goal?: Goal
   request_id: string
@@ -70,7 +77,7 @@ export type Progress = {
   reached_id?: string | null
   state: "running" | "done"
   items: {
-    id: string, label: string, state: State | "waiting" | "skipped", elapsed_s: number, queue_place: number, error: string | null
+    plan_id: string | null, id: string, label: string, state: State | "waiting" | "skipped", elapsed_s: number, queue_place: number, error: string | null
     total_m: number | null, delta_m: number | null, efficiency: number | null
     markers: number | null, spreads: number | null, verdict: "less" | "more" | "unclear" | "none" | null
   }[]
@@ -101,6 +108,17 @@ export const firstPlan = (plans: Plan[]) => plans.find(selectable)
 export function refreshSelection(selected: Selection | undefined, plans: Plan[]) {
   if (selected && !("plan_id" in selected)) return selected
   return plans.find(p => p.plan_id === selected?.plan_id && selectable(p)) ?? firstPlan(plans)
+}
+
+// Only the current editor ticket can identify a renamed order without matching its name.
+export function orderPlan(plans: Plan[], code: string, chosen?: Chosen, approved?: Chosen, editorId?: string) {
+  const own = plans.filter(p => p.order_name === code || p.plan_id === editorId)
+  for (const pick of [chosen, approved]) {
+    const row = pick && own.find(p => p.plan_id === pick.planId)
+    if (row && pick) return { ...row, option: pick.option }
+  }
+  return own.find(p => p.plan_id === editorId) ?? own.filter(p => selectable(p) && p.best && Number.isFinite(p.total_m))
+    .sort((a, b) => a.total_m! - b.total_m!)[0]
 }
 
 export const expectedMinutes = (trial: Trial) => trial.minutes * (1 + trial.scenarios.length)
@@ -299,6 +317,7 @@ export function runTarget(runs: { id: string, done?: boolean }[], question: Ques
 
 export function chatTurn(user: string, reply: Reply, draft: Draft | null = null, runNumber?: number) {
   const exchange: Exchange = { user, bot: reply.message }
+  if (reply.intent === "cost" || reply.intent === "advise" || reply.intent === "greet") exchange.guidance = reply
   if (reply.intent === "waste") exchange.waste = reply
   if (reply.intent === "choose") {
     exchange.choice = !reply.tab && runNumber ? { ...reply, title: "Lượt " + num(runNumber) } : reply
@@ -322,13 +341,16 @@ export function chatTurn(user: string, reply: Reply, draft: Draft | null = null,
   }
 }
 
-export function ask(source: Source, text: string, draft: Settings | null, previous: Exchange[], run_id?: string, tied?: boolean, order?: Order) {
+export function ask(source: Source, text: string, draft: Settings | null, previous: Exchange[], run_id?: string, tied?: boolean, order?: Order, context?: Context) {
   return post<Reply>("/api/ai/ask", JSON.stringify({
-    ...source, text, draft, run_id, tied, order,
+    ...source, ...context, text, draft, run_id, tied, order,
     one_way: previous.findLast(p => p.one_way !== undefined)?.one_way || undefined,
-    previous: previous.filter(p => p.user && !p.refused).slice(-2).map(({ user, bot, choice, waste }) => ({
+    previous: previous.filter(p => p.user && !p.refused).slice(-2).map(({ user, bot, choice, waste, explanation, guidance }) => ({
       user, bot: waste ? "Đã chỉ ra sơ đồ thừa nhiều vải nhất." :
-        choice ? "Đã so các phương án." : bot.replace(/(kế hoạch đang chọn) \([\d.,]+ m\)/, "$1").slice(0, 500),
+        choice ? "Đã so các phương án." :
+        guidance?.intent === "cost" ? "Đã trả lời về chi phí." :
+        guidance?.intent === "advise" ? "Đã hướng dẫn bước tiếp theo." :
+        explanation?.facts.length ? "Đã giải thích kết quả." : bot.replace(/(kế hoạch đang chọn) \([\d.,]+ m\)/, "$1").slice(0, 500),
     })),
   }), connectionError)
 }

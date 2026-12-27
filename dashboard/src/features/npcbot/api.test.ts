@@ -6,7 +6,7 @@ import NpcBot, { PlanError, TopicMenu, planActions, reasons } from "./NpcBot"
 import { Answer, Conversation, pauseFollowing, scrollTarget } from "./Conversation"
 import { RunningItems, Completed, runSummary } from "./Result"
 import {
-  acceptReply, ask, buildTrial, changedFields, chatTurn, createDraft, editSettings, expectedMinutes, firstPlan, followUpSettings, metresToMm, poll,
+  orderPlan, acceptReply, ask, buildTrial, changedFields, chatTurn, createDraft, editSettings, expectedMinutes, firstPlan, followUpSettings, metresToMm, poll,
   plans, topicAnswer, topics, selectionSource, editTarget, variant, type Explanation,
   moneyQuestion, editQuestion, runTarget, type Choice, type Waste,
   pollProgress, progressClock, readSettings, refreshSelection, revise, run, upload, type Draft, type Plan, type Progress, type Settings,
@@ -268,7 +268,7 @@ test("hỏi sau mục tiêu dùng mốc trước khi thử và không gửi số
 })
 
 test("mục tiêu chỉ đánh dấu hàng đạt, bỏ qua hàng không chạy, vẫn tính tiền", () => {
-  const item = { id: "base", label: "Gốc", state: "done", elapsed_s: 42, queue_place: 0,
+  const item = { id: "base", plan_id: running.plan_id, label: "Gốc", state: "done", elapsed_s: 42, queue_place: 0,
     error: null, total_m: 751, delta_m: 0, efficiency: 85, markers: 2, spreads: 3, verdict: "unclear" } as const
   const result: Progress = { state: "done", goal, best: "S1", reached_id: "S1", conclusion: "Xong.",
     items: [item, { ...item, id: "S1", label: "Bàn khác", total_m: 750 },
@@ -701,7 +701,7 @@ test("ẩn bản nháp đã gửi, giữ các lượt tại chỗ, chỉ mở l�
 })
 
 test("mốc so sánh chỉ ở hàng gốc, kết luận có chú thích và không có nhãn AI", () => {
-  const item = { id: "base", label: "Giữ nguyên thiết lập", state: "done", elapsed_s: 42, queue_place: 0,
+  const item = { id: "base", plan_id: running.plan_id, label: "Giữ nguyên thiết lập", state: "done", elapsed_s: 42, queue_place: 0,
     error: null, total_m: 100, delta_m: 0, efficiency: 85, markers: 2, spreads: 3, verdict: "unclear" } as const
   const result: Progress = { state: "done", best: "base", conclusion: "Nên giữ nguyên thiết lập.",
     items: [item, { ...item, id: "S1", label: "Bàn khác", total_m: 99.9, delta_m: -0.1 }] }
@@ -722,7 +722,7 @@ test("mốc so sánh chỉ ở hàng gốc, kết luận có chú thích và kh�
 
 test("một thiết lập không xếp hạng hoặc so sánh với chính nó", () => {
   const result: Progress = { state: "done", best: "base", conclusion: "Thiết lập này cần 767,81 m vải.",
-    items: [{ id: "base", label: "Thiết lập này", state: "done", elapsed_s: 42, queue_place: 0,
+    items: [{ id: "base", plan_id: running.plan_id, label: "Thiết lập này", state: "done", elapsed_s: 42, queue_place: 0,
       error: null, total_m: 767.81, delta_m: 0, efficiency: 85, markers: 2, spreads: 3, verdict: "unclear" }] }
   const html = renderToStaticMarkup(createElement(Completed, { result, goTo: vi.fn() }))
   expect(html).toMatch(/<th scope="row"[^>]*>Thiết lập này<\/th>.*767,81/)
@@ -732,9 +732,9 @@ test("một thiết lập không xếp hạng hoặc so sánh với chính nó",
 
 test("hàng gốc thất bại vẫn giữ mốc so sánh và lý do khi có phương án khác", () => {
   const result: Progress = { state: "done", best: null, conclusion: "Chưa có kết quả gốc để so sánh.",
-    items: [{ id: "base", label: "Giữ nguyên thiết lập", state: "failed", elapsed_s: 0, queue_place: 0,
+    items: [{ id: "base", plan_id: running.plan_id, label: "Giữ nguyên thiết lập", state: "failed", elapsed_s: 0, queue_place: 0,
       error: "Đang bận.", total_m: null, delta_m: null, efficiency: null, markers: null, spreads: null, verdict: "none" },
-    { id: "S1", label: "Bàn khác", state: "done", elapsed_s: 42, queue_place: 0,
+    { id: "S1", plan_id: running.plan_id, label: "Bàn khác", state: "done", elapsed_s: 42, queue_place: 0,
       error: null, total_m: 99, delta_m: null, efficiency: 85, markers: 2, spreads: 3, verdict: "unclear" }] }
   const html = renderToStaticMarkup(createElement(Completed, { result, goTo: vi.fn() }))
   expect(html).toContain("mốc so sánh")
@@ -855,7 +855,7 @@ test("lọc lượt từ chối trước khi lấy hai lượt và không gửi 
   const entry = chatTurn("ý nghĩa", explanation).exchange
   await ask(source, "tiếp", current, [before, refused, entry, refused])
   expect(JSON.parse(fetch.mock.calls[0][1].body).previous).toEqual([
-    before, { user: "ý nghĩa", bot: explanation.message },
+    before, { user: "ý nghĩa", bot: "Đã giải thích kết quả." },
   ])
 })
 
@@ -899,8 +899,8 @@ test("thanh công cụ, bốn câu mở đầu và ô nhập một hàng", () =>
   const html = renderToStaticMarkup(createElement(NpcBot, { active: true, goTo: vi.fn() }))
   expect(html).toMatch(/<select.*aria-label="Tải đơn".*aria-label="Hỏi đáp".*role="log".*Bạn muốn thử điều gì với đơn này\?/)
   expect(html).toMatch(/<select[^>]*title="Chưa có kế hoạch nào đã xong".*class="[^"]*truncate">Chưa có kế hoạch nào đã xong/)
-  expect(html).toMatch(/Nới cái gì.*Sơ đồ nào hao vải nhất\?.*Tìm cách xuống dưới 750 mét vải.*Nên chọn phương án nào\?/)
-  expect(html).toMatch(/<textarea.*NPC-Bot dùng AI của OpenAI để hiểu câu hỏi, có thể hiểu sai\. Mọi con số do phần mềm tính\./)
+  expect(html).toMatch(/Đơn này lời hay lỗ\?.*Nên chọn phương án nào\?.*Giờ tôi nên làm gì tiếp\?.*Nới gì thì đỡ tốn vải\?/)
+  expect(html).toMatch(/<textarea.*NPC-Bot dùng AI của OpenAI để hiểu câu hỏi và diễn đạt câu trả lời, có thể hiểu sai\. Mọi con số do phần mềm tính\./)
   expect(html).not.toContain("Dữ liệu gửi cho AI")
   expect(html.match(/<li>/g)).toHaveLength(4)
   expect(html).toMatch(/sr-only[^>]*>Yêu cầu của bạn.*<textarea[^>]*rows="1".*aria-label="Gửi"[^>]*><svg/)
@@ -1021,7 +1021,10 @@ test("lượt có số riêng, không mở kế hoạch và không gửi số li
 
 test("Tính ra tiền chỉ điền câu hỏi, giữ lượt khi sửa giá, bỏ khi xóa, gửi hoặc đổi kế hoạch", () => {
   const onMoney = vi.fn()
-  const card = Completed({ result: { state: "done", conclusion: "", items: [], best: null }, goTo: vi.fn(), onMoney })
+  const card = Completed({ result: { state: "done", conclusion: "", best: "base", items: [
+    { id: "base", plan_id: running.plan_id, label: "Gốc", state: "done", elapsed_s: 42, queue_place: 0,
+      error: null, total_m: 100, delta_m: 0, efficiency: 85, markers: 2, spreads: 3, verdict: "unclear" },
+  ] }, goTo: vi.fn(), onMoney })
   const html = renderToStaticMarkup(card)
   expect(html.match(/>Tính ra tiền</g)).toHaveLength(1)
   expect(onMoney).not.toHaveBeenCalled()
@@ -1070,4 +1073,50 @@ test("trang vừa thức dậy được đợi thêm trước khi báo mất k�
   } finally {
     vi.useRealTimers()
   }
+})
+
+test("ưu tiên bản chọn, bản duyệt, lần đang chạy rồi bản ít vải cùng đơn", () => {
+  const code = "228"
+  const plans: Plan[] = ["other", "saved", "work", "approved", "chosen"].map((plan_id, i) => ({
+    ...running, plan_id, order_name: i ? code : "khác", state: i === 2 ? "running" : "done", total_m: i + 1, best: "A",
+  }))
+  const chosen = { planId: "chosen", option: "B" } as const
+  const approved = { planId: "approved", option: "C" } as const
+  expect(orderPlan(plans, code, chosen, approved, "work")).toMatchObject({ plan_id: "chosen", option: "B" })
+  expect(orderPlan(plans, code, undefined, approved, "work")).toMatchObject({ plan_id: "approved", option: "C" })
+  expect(orderPlan(plans, code, undefined, undefined, "work")).toEqual(plans[2])
+  expect(orderPlan(plans, code)).toEqual(plans[1])
+  expect(orderPlan(plans, "new")).toBeUndefined()
+  expect(orderPlan(plans, code, { ...chosen, planId: "other" })).toEqual(plans[1])
+})
+
+test("mở đúng mã kế hoạch thắng, ẩn các nút khi chưa có kết quả", () => {
+  const item = { plan_id: running.plan_id, id: "base", label: "Gốc", state: "done", elapsed_s: 42, queue_place: 0,
+    error: null, total_m: 100, delta_m: 0, efficiency: 85, markers: 2, spreads: 3, verdict: "unclear" } as const
+  const result: Progress = { state: "done", best: "S1", conclusion: "Xong.",
+    items: [item, { ...item, plan_id: "0123456789abcdef", id: "S1", total_m: 99 }] }
+  const goTo = vi.fn()
+  const buttons = Completed({ result, goTo }).props.children.at(-1).props.children
+  buttons[0].props.onClick()
+  buttons[1].props.onClick()
+  expect(goTo.mock.calls).toEqual([["compare", "0123456789abcdef"], ["marker", "0123456789abcdef"]])
+  for (const plan_id of [null, crypto.randomUUID()]) {
+    result.items[1].plan_id = plan_id
+    expect(renderToStaticMarkup(createElement(Completed, { result, goTo }))).not.toContain("<button")
+  }
+})
+
+test("chi phí và lời khuyên hiện số nhưng lịch sử chỉ gửi tóm tắt", async () => {
+  const fetch = vi.fn().mockResolvedValue(Response.json(explanation))
+  vi.stubGlobal("fetch", fetch)
+  const previous = (["cost", "advise"] as const).map(intent => chatTurn("hỏi", {
+    intent, message: "Tổng 123.456 đ", facts: ["123.456 đ"], tab: "cost",
+  }).exchange)
+  const html = renderToStaticMarkup(createElement(Answer, { exchange: previous[0], busy: false, onTopic: vi.fn(), goTo: vi.fn() }))
+  expect(html).toContain("Mở Chi phí &amp; lợi nhuận")
+  expect(html).toContain("<strong>123.456</strong>")
+  await ask(source, "tiếp", null, previous, undefined, undefined, undefined, { fabric_price: 85000, option: "C" })
+  const req = JSON.parse(fetch.mock.calls[0][1].body)
+  expect(req).toMatchObject({ fabric_price: 85000, option: "C" })
+  expect(JSON.stringify(req.previous)).not.toContain("123")
 })

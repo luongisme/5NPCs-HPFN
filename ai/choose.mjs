@@ -76,7 +76,7 @@ function planChoice(plan, priority, price) {
       message += ` ${option.key} tốn thêm ${vi(option.amount - fabric.amount)} đ so với ${fabric.key}.`
     }
   }
-  return { message, title: 'Kế hoạch đang chọn', rows, price, best: winner?.key ?? null, warning: null, tab: 'plans' }
+  return { message, title: 'Kế hoạch đang chọn', rows, price, best: winner?.key ?? null, warning: null, tab: 'compare' }
 }
 
 function runChoice({ items: all, best, goal, reached_id }, price) {

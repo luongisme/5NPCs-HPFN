@@ -23,7 +23,7 @@
   {"id":"mau-02","group":"mâu thuẫn","text":"Vải có tuyết nhưng cho xoay tự do từng miếng","expect":{"intent":"clarify"}},
   {"id":"mau-03","group":"mâu thuẫn","text":"Tối đa 0 lớp","expect":{"intent":"clarify"}},
   {"id":"tab-01","group":"chuyển tab","text":"Cho tôi xem sơ đồ","expect":{"intent":"navigate","tab":"marker"}},
-  {"id":"tab-02","group":"chuyển tab","text":"mở chỗ so sánh các phương án","expect":{"intent":"navigate","tab":"plans"}},
+  {"id":"tab-02","group":"chuyển tab","text":"mở chỗ so sánh các phương án","expect":{"intent":"navigate","tab":"compare"}},
   {"id":"ngoai-01","group":"đổi đơn","text":"Đổi khổ vải thành 1600","expect":{"intent":"order"}},
   {"id":"ngoai-02","group":"đổi đơn","text":"Thêm 20 áo cỡ M vào đơn","expect":{"intent":"order"}},
   {"id":"ngoai-03","group":"ngoài phạm vi","text":"Vải này bao nhiêu tiền một mét?","expect":{"intent":"refuse","reason":"price"}},

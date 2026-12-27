@@ -53,7 +53,7 @@ function decode(data, schema, apiKey) {
 }
 
 export function provider({ apiKey, model, baseUrl, timeoutMs = 20000, spendFile, maxTotal, maxQuestion },
-  { name, schema, instructions, minimumInput }) {
+  primary) {
   const disabled = model !== pricedModel ? 'model' : !apiKey ? 'no_key' : null
   if (disabled === 'model') console.error('Model AI này chưa có giá nên chưa bật.')
   const total = cap(maxTotal)
@@ -83,7 +83,7 @@ export function provider({ apiKey, model, baseUrl, timeoutMs = 20000, spendFile,
     }
   }
 
-  function prepare(input) {
+  function prepare(input, { name, schema, instructions } = primary) {
     const body = JSON.stringify({
       model, store: false, instructions, input: [{ role: 'user', content: JSON.stringify(input) }],
       reasoning: { effort: 'low' }, max_output_tokens,
@@ -92,7 +92,7 @@ export function provider({ apiKey, model, baseUrl, timeoutMs = 20000, spendFile,
     return { body, reservation: charge(Buffer.byteLength(body), max_output_tokens) }
   }
 
-  const minimum = prepare(minimumInput).reservation
+  const minimum = prepare(primary.minimumInput).reservation
   const exhausted = (reservation, cost) => damaged || cost + reservation > limit || spent + reservation > total
   function health() {
     const reason = disabled ?? (exhausted(minimum, 0) ? 'budget' : null)
@@ -101,10 +101,11 @@ export function provider({ apiKey, model, baseUrl, timeoutMs = 20000, spendFile,
 
   function question() {
     let cost = 0
-    async function call(input, check) {
+    async function call(input, check, format = primary, deadline) {
       if (disabled) throw new Error('ai_off')
-      const { body, reservation } = prepare(input)
+      const { body, reservation } = prepare(input, format)
       for (let attempt = 0; attempt < 2; attempt++) {
+        deadline?.throwIfAborted()
         refreshSpend()
         if (exhausted(reservation, cost)) throw new Error('ai_budget')
         book(reservation)
@@ -112,7 +113,7 @@ export function provider({ apiKey, model, baseUrl, timeoutMs = 20000, spendFile,
         let data, status
         try {
           const res = await fetch(baseUrl.replace(/\/$/, '') + '/responses', {
-            method: 'POST', redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
+            method: 'POST', redirect: 'error', signal: deadline ?? AbortSignal.timeout(timeoutMs),
             headers: { authorization: 'Bearer ' + apiKey, 'content-type': 'application/json' },
             body,
           })
@@ -129,7 +130,7 @@ export function provider({ apiKey, model, baseUrl, timeoutMs = 20000, spendFile,
           break
         }
         try {
-          return check(decode(data, schema, apiKey))
+          return check(decode(data, format.schema, apiKey))
         } catch {
           // Retry once for unreadable or ungrounded output.
         }

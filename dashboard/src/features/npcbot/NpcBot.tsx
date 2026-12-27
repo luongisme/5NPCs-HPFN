@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { ChevronDown, CircleHelp, Send, Upload, X } from "lucide-react"
 import {
-  acceptReply, ask, chatTurn, editQuestion, followUpSettings, health, moneyQuestion, plans, planWarnings, poll, refreshSelection,
+  acceptReply, ask, chatTurn, editQuestion, followUpSettings, health, moneyQuestion, plans, planWarnings, poll, orderPlan,
   createDraft, run, runTarget, selectable, variant, type OrderPreview, type Uploaded,
   selectionSource, topicAnswer, topics, upload, type CatalogTopic, type Topic,
   type Draft, type Exchange, type Plan, type Question, type Selection, type SelectionSnapshot, type Tab, type Trial,
 } from "./api"
+import { approvedPlan, chosenPlan } from "../marker/chosen"
+import { getState } from "../marker/store"
+import { readyOrder } from "../marker/server"
 import Preview from "./Preview"
 import OrderChange from "./OrderChange"
 import { Conversation, TopicButtons, type TopicActions } from "./Conversation"
@@ -42,7 +45,7 @@ export function OrderWarnings({ list }: { list: string[] }) {
 export function AiNotice({ list, busy, onTopic }: TopicActions & { list: CatalogTopic[] }) {
   const privacy = list.find(item => item.id === "privacy")
   return <p className="mt-1.5 text-xs leading-relaxed wrap-anywhere text-(--fg-muted)">
-    NPC-Bot dùng AI của OpenAI để hiểu câu hỏi, có thể hiểu sai. Mọi con số do phần mềm tính.{" "}
+    NPC-Bot dùng AI của OpenAI để hiểu câu hỏi và diễn đạt câu trả lời, có thể hiểu sai. Mọi con số do phần mềm tính.{" "}
     {privacy && <button type="button" disabled={busy} onClick={() => onTopic(privacy)}
       className="min-h-6! max-w-full border-0! bg-transparent! p-0! text-xs! font-normal! text-(--primary)! underline underline-offset-2">
       Dữ liệu gửi cho AI
@@ -125,16 +128,15 @@ function useHealth(active: boolean) {
   return reason
 }
 
-// Mỗi lượt chạy thử sinh một kế hoạch mới. Nhớ kế hoạch người dùng đã chọn để lần sau không mở nhầm.
-const planKey = "hpfn-npc-plan"
-
-// Trình duyệt có thể chặn bộ nhớ. Khi đó vẫn chọn kế hoạch được, chỉ không nhớ.
-function rememberedPlan() {
-  try { return localStorage.getItem(planKey) } catch { return null }
-}
-
-function rememberPlan(id: string) {
-  try { localStorage.setItem(planKey, id) } catch { /* Không nhớ được thì bỏ qua. */ }
+function contextFor(plan?: Plan) {
+  if (!plan) return
+  const { code, work, prices } = getState()
+  const owner = work[code]?.planId === plan.plan_id ? code : plan.order_name
+  const approved = owner && approvedPlan(owner)
+  return {
+    option: plan.option, fabric_price: owner && prices[owner] || undefined,
+    approved: approved && approved.planId === plan.plan_id && (!plan.option || plan.option === approved.option) || undefined,
+  }
 }
 
 export default function NpcBot({ active, goTo }: Props) {
@@ -192,7 +194,9 @@ export default function NpcBot({ active, goTo }: Props) {
 
   function selectSource(next: Selection | undefined, refresh = false) {
     const snapshot = { selection: next, revision: selection.current.revision }
-    const keep = refresh && acceptReply(selection.current, snapshot)
+    const old = selection.current.selection
+    const option = (s?: Selection) => s && "plan_id" in s ? s.option : undefined
+    const keep = refresh && acceptReply(selection.current, snapshot) && option(old) === option(next)
     if (!keep) snapshot.revision++
     selection.current = snapshot
     setSelected(next)
@@ -230,11 +234,19 @@ export default function NpcBot({ active, goTo }: Props) {
     const { signal } = controller
     setLoading(true)
     setSourceError("")
-    plans(AbortSignal.any([signal, AbortSignal.timeout(10000)])).then(list => {
+    plans(AbortSignal.any([signal, AbortSignal.timeout(10000)])).then(async list => {
       if (signal.aborted) return
-      const next = refreshSelection(selection.current.selection ?? list.find(p => p.plan_id === rememberedPlan()), list)
       setOptions(list)
-      selectSource(next, true)
+      const { code, work } = getState()
+      const next = orderPlan(list, code, chosenPlan(code), approvedPlan(code), work[code]?.planId)
+      if (next) {
+        selectSource(next, true)
+      } else {
+        const { order_id, width, order, warnings } = await readyOrder(code)
+        if (signal.aborted) return
+        selectSource({ order_id, name: code, data: { width, order } }, true)
+        setWarnings(warnings)
+      }
       setPlanError("")
     }).catch(error => {
       if (!signal.aborted) setPlanError(error.message)
@@ -274,10 +286,10 @@ export default function NpcBot({ active, goTo }: Props) {
     }
     const timer = setTimeout(() => {
       setDestination(null)
-      goTo(destination)
+      goTo(destination, plan?.plan_id)
     }, 1200)
     return () => clearTimeout(timer)
-  }, [destination, active, goTo])
+  }, [destination, active, goTo, plan?.plan_id])
 
   function selectOrder({ order_id, width, order, warnings = [] }: Uploaded, name: string) {
     selectSource({ order_id, name, data: { width, order } })
@@ -343,7 +355,7 @@ export default function NpcBot({ active, goTo }: Props) {
     setAskError("")
     try {
       const reply = topicId ? await topicAnswer(topicId, source.plan_id) :
-        await ask(source, user, base, history, target?.id, question.runId && target ? true : undefined, order?.data)
+        await ask(source, user, base, history, target?.id, question.runId && target ? true : undefined, order?.data, contextFor(plan))
       if (!acceptReply(sent, selection.current)) return
       setOrderPreview(reply.intent === "order" ? reply : null)
       setOrderError("")
@@ -387,11 +399,10 @@ export default function NpcBot({ active, goTo }: Props) {
     data-active={active || undefined}>
     <div className="border-b border-(--border) py-2 sm:py-3">
       <TopicMenu list={catalog} reason={reason} busy={busy} onTopic={openTopic}>
-        <label className="relative flex-1 rounded-md border border-(--border-strong) bg-(--surface) focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-(--ring)">
-          <select aria-label="Kế hoạch đã có" title={selectedLabel} className="absolute inset-0 mt-0! h-full! cursor-pointer opacity-0"
+        <label className="relative min-w-0 flex-1 rounded-md border border-(--border-strong) bg-(--surface) focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-(--ring)">
+          <select aria-label="Kế hoạch đã có" title={selectedLabel} className="absolute inset-0 w-full mt-0! h-full! cursor-pointer opacity-0"
             value={plan?.plan_id ?? ""} disabled={busy || !!planError || !options.length}
             onChange={e => {
-              rememberPlan(e.target.value)
               selectSource(options.find(p => p.plan_id === e.target.value))
             }}>
             {!plan && <option value="" disabled>{placeholder}</option>}
@@ -420,7 +431,7 @@ export default function NpcBot({ active, goTo }: Props) {
       <OrderWarnings list={warnings} />
     </div>
     <Conversation active={active} history={history} pending={pending} runs={runs} busy={busy}
-      onDone={finishRun} onMoney={priceRun} goTo={goTo} onTopic={openTopic} canSend={canSend} off={!!reason} onExample={send}>
+      onDone={finishRun} onMoney={priceRun} goTo={(tab, id) => goTo(tab, id ?? plan?.plan_id)} onTopic={openTopic} canSend={canSend} off={!!reason} onExample={send}>
       {orderPreview ? <OrderChange preview={orderPreview} busy={!canRun} error={orderError}
         onDismiss={() => setOrderPreview(null)} onCreate={createOrder} /> :
         draft && <Preview key={previewKey} draft={draft} sourceMode={sourceMode} busy={!canRun} error={runError}

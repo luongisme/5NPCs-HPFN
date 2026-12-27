@@ -10,10 +10,10 @@ const tabNames = {
   cost: "Chi phí & lợi nhuận", report: "Bàn giao",
 }
 const examples = [
-  "Nới cái gì thì đỡ tốn vải nhất?",
-  "Sơ đồ nào hao vải nhất?",
-  "Tìm cách xuống dưới 750 mét vải",
+  "Đơn này lời hay lỗ?",
   "Nên chọn phương án nào?",
+  "Giờ tôi nên làm gì tiếp?",
+  "Nới gì thì đỡ tốn vải?",
 ]
 
 export type TopicActions = { busy: boolean, onTopic: (topic: Topic) => void }
@@ -46,8 +46,9 @@ function Speaker({ mood, children }: { mood: Mood, children: ReactNode }) {
 export function Answer({ exchange, busy, onTopic, goTo, latest = true }: Actions & {
   exchange: Exchange, latest?: boolean
 }) {
-  const { facts = [], related = [] } = exchange.explanation ?? {}
-  const tab = exchange.choice?.tab ?? exchange.explanation?.tab
+  const { related = [] } = exchange.explanation ?? {}
+  const facts = exchange.guidance?.facts ?? exchange.explanation?.facts ?? []
+  const tab = exchange.guidance?.tab ?? exchange.choice?.tab ?? exchange.explanation?.tab
   return <div data-answer="" className="min-w-0"><Speaker mood={exchange.choice || exchange.waste ? "happy" : "idle"}>
     <span className="sr-only">NPC-Bot</span>
     <div className="whitespace-pre-wrap">{exchange.bot}</div>
@@ -61,7 +62,7 @@ export function Answer({ exchange, busy, onTopic, goTo, latest = true }: Actions
       <small className="text-xs text-(--fg-muted)">Số liệu do phần mềm tính</small>}
     {latest && related.length > 0 &&
       <TopicButtons followUp items={related.slice(0, 3)} busy={busy} onTopic={onTopic} />}
-    {tab && <button className="mt-1 flex! border-0! bg-transparent! px-0! text-(--primary)! hover:underline"
+    {tab && <button className="mt-1 flex! max-w-full text-left whitespace-normal! border-0! bg-transparent! px-0! text-(--primary)! hover:underline"
       disabled={busy} onClick={() => goTo(tab)}>Mở {tabNames[tab]}<ArrowRight aria-hidden="true" /></button>}
   </Speaker></div>
 }
@@ -158,7 +159,7 @@ export function Conversation({ history, runs, pending, children, active = true, 
         </div>
         <ul className="divide-y divide-(--border)">
           {examples.map(example => <li key={example}>
-            <button className="min-h-12! w-full justify-start! border-0! bg-transparent! px-0! text-left font-normal! hover:text-(--primary)! hover:underline"
+            <button className="min-h-12! w-full whitespace-normal! justify-start! border-0! bg-transparent! px-0! text-left font-normal! hover:text-(--primary)! hover:underline"
               disabled={!canSend} onClick={() => onExample?.(example)}>{example}</button>
           </li>)}
         </ul>

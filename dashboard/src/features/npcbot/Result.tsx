@@ -145,6 +145,9 @@ type RunActions = {
 export function Completed({ result, goTo, onMoney, busy }: Navigation & {
   result: Progress, onMoney?: () => void, busy?: boolean
 }) {
+  const winner = result.items.find(item => item.id === result.best)
+  const planId = winner && (winner.state === "done" || winner.state === "stopped") && Number.isFinite(winner.total_m)
+    && winner.plan_id && /^[a-f0-9]{16}$/i.test(winner.plan_id) ? winner.plan_id : null
   const conclusion = result.conclusion ?? ""
   // Số dùng dấu phẩy thập phân, nên dấu chấm kèm khoảng trắng là hết câu đầu.
   const lead = conclusion.split(/(?<=\.)\s/, 1)[0]
@@ -157,12 +160,12 @@ export function Completed({ result, goTo, onMoney, busy }: Navigation & {
     <p className="hint">Kết luận do phần mềm viết từ số liệu đã tính, không phải AI viết.</p>
     <Comparison result={result} />
     {skipped.length > 0 && <p className="hint mt-2">Không cần chạy: {skipped.map(item => item.label).join("; ")}.</p>}
-    <div className="mt-4 flex flex-wrap gap-2">
-      <button onClick={() => goTo("compare")}>Xem phương án</button>
-      <button onClick={() => goTo("marker")}>Xem sơ đồ</button>
+    {planId && <div className="mt-4 flex flex-wrap gap-2">
+      <button onClick={() => goTo("compare", planId)}>Xem phương án</button>
+      <button onClick={() => goTo("marker", planId)}>Xem sơ đồ</button>
       <button disabled={busy} onClick={onMoney}
         className="border-0! bg-transparent! text-(--primary)! font-normal! hover:underline">Tính ra tiền</button>
-    </div>
+    </div>}
   </>
 }
 
@@ -214,7 +217,7 @@ function Result({ id, minutes, base, goal, goTo, newest, number, onDone, onMoney
     }}>Nối lại</button>}
     {result && error !== missingRun && <>
       {result.state === "running" && <RunningItems goal={goal} items={result.items} />}
-      {result.state === "done" && <Completed result={result} goTo={tab => goTo(tab, id)} busy={busy} onMoney={() => onMoney?.(id)} />}
+      {result.state === "done" && <Completed result={result} goTo={goTo} busy={busy} onMoney={() => onMoney?.(id)} />}
     </>}
   </details>
 }

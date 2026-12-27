@@ -1,7 +1,10 @@
 import { readFileSync } from 'node:fs'
 import { vi } from './numbers.mjs'
 
-export const tabs = { order: 'Đơn hàng', plans: 'Phương án', marker: 'Sơ đồ' }
+export const tabs = {
+  list: 'Danh sách đơn hàng', order: 'Đơn hàng', marker: 'Giác sơ đồ',
+  compare: 'So sánh & duyệt', cost: 'Chi phí & lợi nhuận', report: 'Bàn giao',
+}
 const states = { queued: 'đang chờ', running: 'đang chạy', done: 'đã xong', stopped: 'đã dừng', failed: 'thất bại' }
 const fallback = ['product', 'workflow', 'options', 'bot']
 const unknown = 'Mình chưa có thông tin chắc chắn về phần này, nên không đoán. Bạn xem các mục mình giải thích được bên dưới.'

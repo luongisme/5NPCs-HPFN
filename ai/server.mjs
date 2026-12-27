@@ -4,6 +4,9 @@ import { fileURLToPath } from 'node:url'
 import { createGzip } from 'node:zlib'
 import { pricedModel, provider } from './openai.mjs'
 import { understand, understanding, validSettings } from './understand.mjs'
+import { cost } from './cost.mjs'
+import { advise, greet } from './advice.mjs'
+import { compose } from './compose.mjs'
 import { choose } from './choose.mjs'
 import { waste } from './waste.mjs'
 import { readOrderChange, validOrder } from './order.mjs'
@@ -91,17 +94,20 @@ function proxy(req, res, target, unavailable) {
   req.pipe(upstream)
 }
 
-async function lookupPlan(engine, id) {
+async function listPlans(engine) {
   const rows = await engine('/plans')
   if (!Array.isArray(rows)) fail(502, 'engine_down')
-  return rows.find(row => row?.plan_id === id)
+  return rows
 }
 
-async function ask(body, ai, engine, index, runs) {
+async function ask(body, ai, engine, index, runs, composeTimeoutMs) {
   const start = performance.now()
   const { text, previous = [], draft, plan_id, order_id, tied = false, one_way = false } = body
   const short = value => typeof value === 'string' && [...value].length <= 500
   if (typeof tied !== 'boolean' || typeof one_way !== 'boolean') fail(400)
+  if (body.option != null && !['A', 'B', 'C'].includes(body.option)) fail(400)
+  if (body.approved != null && typeof body.approved !== 'boolean') fail(400)
+  if (body.fabric_price != null && (!Number.isFinite(body.fabric_price) || body.fabric_price <= 0)) fail(400)
   if (body.order !== undefined && !validOrder(body.order)) fail(400)
   if (Object.hasOwn(body, 'run_id') && (typeof body.run_id !== 'string' ||
       !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(body.run_id))) fail(400)
@@ -109,10 +115,11 @@ async function ask(body, ai, engine, index, runs) {
       !previous.every(p => short(p?.user) && short(p?.bot)) || (draft != null && !validSettings(draft))) fail(400)
   if (['no_key', 'model'].includes(ai.health().reason)) fail(503, 'ai_off')
   // Classify before deciding whether the selected plan is needed.
-  let plan, planError
+  let plan, planError, plans = []
   if (plan_id) {
     try {
-      plan = await lookupPlan(engine, plan_id)
+      plans = await listPlans(engine)
+      plan = plans.find(row => row?.plan_id === plan_id)
       if (!plan) fail(404, 'not_found')
     } catch (error) {
       planError = error
@@ -120,9 +127,12 @@ async function ask(body, ai, engine, index, runs) {
   }
   const current = draft ?? (plan && { mode: plan.mode, limits: plan.limits })
   const fallback = { mode: 'set', limits: { max_sets: null, max_plies: null, table_len: null } }
-  const request = { text, tied, one_way, previous: previous.map(({ user, bot }) => ({ user, bot })) }
+  const question = ai.question()
+  const request = { text, tied, one_way, previous: previous.map(({ user, bot }) => ({
+    user, bot: /\p{N}/u.test(bot) || (plan?.order_name && bot.includes(plan.order_name)) ? 'Đã trả lời về đơn hàng.' : bot,
+  })) }
   const valid = validSettings(current)
-  let result = await understand(ai, request, valid ? current : fallback, plan, index).catch(error => {
+  let result = await understand(ai, request, valid ? current : fallback, plan, index, question).catch(error => {
     throw planError ?? error
   })
   async function loadPlan(suffix = '') {
@@ -149,6 +159,13 @@ async function ask(body, ai, engine, index, runs) {
       result = preview.question ? { ...result, intent: 'clarify', message: preview.question }
         : { ...result, ...preview, change: { order_id: id, ...preview.change } }
     }
+  } else if (result.intent === 'cost') {
+    result = await cost(result, body, loadPlan)
+  } else if (result.intent === 'advise') {
+    if (planError && planError.status !== 404) throw planError
+    result = advise(result, plan, plans, body)
+  } else if (result.intent === 'greet') {
+    result = greet(result, text)
   } else if (result.intent === 'waste') {
     result = await waste(result, plan_id, loadPlan)
   } else if (result.intent === 'choose') {
@@ -160,7 +177,8 @@ async function ask(body, ai, engine, index, runs) {
     if (plan && !valid) fail(502, 'engine_down')
   }
   if (result.base && !plan_id && !order_id) fail(400)
-  return { ...result, ms: Math.round(performance.now() - start) }
+  const reply = await compose(question, request, result, composeTimeoutMs)
+  return { ...reply, cost_usd: question.cost, ms: Math.round(performance.now() - start) }
 }
 
 export function createApp(config = {}) {
@@ -227,7 +245,7 @@ export function createApp(config = {}) {
           if (!topic) fail(404, 'not_found')
           const planId = new URL(req.url, target).searchParams.get('plan_id')
           if (planId && !validId(planId)) fail(400)
-          const plan = planId && topic.live ? await lookupPlan(engine, planId).catch(() => null) : null
+          const plan = planId && topic.live ? await listPlans(engine).then(rows => rows.find(row => row?.plan_id === planId)).catch(() => null) : null
           return send(200, { ...explain(index, [id], plan), cost_usd: 0, ms: Math.round(performance.now() - start) })
         }
         if (route.startsWith('run/')) {
@@ -237,7 +255,7 @@ export function createApp(config = {}) {
       }
       if (req.method === 'POST') {
         const body = await readBody(req)
-        if (route === 'ask') return send(200, await ask(body, ai, engine, index, runs))
+        if (route === 'ask') return send(200, await ask(body, ai, engine, index, runs, options.composeTimeoutMs))
         if (route === 'run') {
           const run = await runs.submit(body)
           if (!run) fail(400)
