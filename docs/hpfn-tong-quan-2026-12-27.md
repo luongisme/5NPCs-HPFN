@@ -32,13 +32,15 @@ Hai câu hỏi ảnh hưởng lẫn nhau: ghép cỡ hợp lý thì các mảnh 
 
 | Nhóm | Người dùng làm được |
 |---|---|
-| Nhận đơn | Tải file JSON của đề, đổi khổ vải, đổi số lượng, thêm hoặc bỏ cỡ, quay về đơn gốc |
+| Nhận đơn | Chọn 1 trong 10 đơn mẫu hoặc tải file JSON của đề, đổi khổ vải, nhập số lượng hoặc tỉ lệ cỡ, thêm hoặc bỏ cỡ, quay về đơn gốc |
 | Thiết lập | Chọn 1 trong 3 chiều hướng, đặt số lớp, chiều dài bàn, số bộ mỗi sơ đồ, góc từng mảnh ở chế độ hai chiều, thời gian chạy |
 | Lập kế hoạch | Xem tiến độ, dừng sớm và giữ kết quả đã có, chạy tiếp, chạy lại với thiết lập khác |
 | Xem và sửa | Xem sơ đồ 2D và 3D, kéo, xoay, khóa từng mảnh, giác lại phần còn lại |
-| So sánh | Đặt hai lần chạy cạnh nhau, tính tiền vải và công theo giá người dùng nhập |
-| Xuất | File kết quả JSON theo mẫu đề và báo cáo A4 in được |
-| Hỏi đáp | Hỏi NPC-Bot bằng tiếng Việt, xem trước đề xuất rồi bấm mới chạy |
+| So sánh và duyệt | Xem 8 chỉ tiêu của A, B, C cạnh nhau, so với lần chạy khác của cùng đơn, duyệt một phương án |
+| Chi phí | Tính tiền vải, công và lời lỗ theo giá người dùng nhập |
+| Bàn giao | Xem tác động khi yêu cầu thay đổi, điều rút ra, bảng cắt và tệp cho xưởng |
+| Xuất | File kết quả JSON theo mẫu đề, báo cáo A4 in được, tệp DXF và PLT của từng sơ đồ |
+| Hỏi đáp | Hỏi NPC-Bot bằng tiếng Việt về kết quả, lời lỗ và bước tiếp theo, xem trước đề xuất rồi bấm mới chạy |
 
 ### Ba phương án
 
@@ -104,9 +106,9 @@ Máy giác dựa trên thư viện mã nguồn mở Sparrow, bản đã chỉnh 
 
 ## NPC-Bot dùng AI thế nào
 
-Mô hình ngôn ngữ `gpt-6-luna` của OpenAI chỉ làm một việc: đọc câu hỏi và xếp nó vào một trong các ý định đã định sẵn, trả về JSON theo khuôn. Phần còn lại là mã thường.
+Mô hình ngôn ngữ `gpt-6-luna` của OpenAI làm hai việc. Việc đầu là đọc câu hỏi và xếp nó vào một trong các ý định đã định sẵn. Việc sau là viết câu trả lời, trong đó chỗ nào cần số thì để tên ô trống. Mã thường điền số, kiểm câu chữ, và dùng câu soạn sẵn nếu câu của AI không đạt.
 
-- **Số không đến từ AI.** Số trong yêu cầu được đọc thẳng từ câu của người dùng. Số kết quả lấy từ máy chủ.
+- **Số không đến từ AI.** Số trong yêu cầu được đọc thẳng từ câu của người dùng. Số kết quả lấy từ máy chủ, tiền tính bằng công thức của trang chi phí. Câu trả lời của AI có chữ số thì bị loại.
 - **AI không tự chạy.** Bot chỉ đề xuất. Người dùng xem thẻ xem trước rồi bấm nút thì máy mới tính.
 - **Dữ liệu gửi đi.** Chỉ gồm câu hỏi, vài lượt trò chuyện trước và thiết lập đang dùng. File đơn và kết quả không được gửi.
 - **Có hạn mức chi.** File mẫu đặt tối đa 0,01 USD mỗi câu và 5 USD tổng cộng.

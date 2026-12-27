@@ -80,8 +80,8 @@ export const HAS_DASHBOARD = dashboard !== ""
 export const DASHBOARD = {
   list: `${dashboard}#giac/danh-sach`,
   marker: `${dashboard}#giac`,
-  compare: `${dashboard}#giac/m1/so-sanh`,
-  run: `${dashboard}#xep`,
+  compare: `${dashboard}#giac/order-228/so-sanh`,
+  run: `${dashboard}#giac/order-228/don`,
 }
 
 export function num(value: number, digits = 0) {

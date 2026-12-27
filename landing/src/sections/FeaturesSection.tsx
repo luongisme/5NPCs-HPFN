@@ -173,7 +173,7 @@ export function FeaturesSection() {
               ))}
             </div>
             <p className="mt-5 text-[15px] leading-[1.6] text-ink-soft">
-              Các đơn mở sẵn là đơn mẫu của đề. Nhập file của bạn ở bước Đơn, rập, vải, hoặc mở trang Xếp sơ đồ để lập kế hoạch cho cả đơn.
+              Các đơn mở sẵn là đơn mẫu của đề. Chọn một đơn trên thanh đầu trang, hoặc tải file của bạn lên ở bước Đơn hàng.
             </p>
             </>
           ) : null}

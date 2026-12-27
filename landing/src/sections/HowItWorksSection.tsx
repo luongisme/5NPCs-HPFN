@@ -7,7 +7,7 @@ import { DashboardShot } from "../components/DashboardShot.tsx"
 
 const FLOW_STEPS = [
   {
-    title: "Đơn, rập, vải",
+    title: "Đơn hàng",
     description:
       "Nhập file JSON của đơn, hoặc file Excel, CSV để thay số lượng từng cỡ. Dashboard kiểm tra rập, rồi bạn chọn khổ vải, giá vải và chiều vải.",
     image: donRapVai,
