@@ -2605,6 +2605,8 @@ test.each(["", ", đã đổi"])("Giá vải bước 1 theo đơn tải lên khi
   expect(renderToStaticMarkup(createElement(Cost))).toBe("3/56053043")
   expect(orderNow(second).price).toBe(78_690)
   expect(orderHtml()).toContain("78.690")
+  const { contextFor } = await import("../npcbot/NpcBot")
+  expect(contextFor({ ...row, order_name: first + suffix, plan_id: getState().work[second].planId! } as Parameters<typeof contextFor>[0])?.fabric_price).toBe(78_690)
   setPrice(second, 52_460)
   expect(getState().prices[first]).toBe(52_460)
   expect(renderToStaticMarkup(createElement(Cost))).toBe("2/37368695")

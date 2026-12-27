@@ -196,7 +196,12 @@ const numberWords = [...digits, 'mốt', 'tư', 'lăm', 'bẩy', 'mười', 'mư
 export const numberWord = new RegExp('(?<!\\p{L})(?:' + numberWords.flatMap(w => [w, plain(w)]).join('|') + ')(?!\\p{L})', 'u')
 
 const priceChange = /\b(?<direction>tang(?: them)?|len them|dat them|giam(?: di)?|re hon) $/
-const unclearChange = /\b(?:tang|giam|len|xuong|dat|re|(?<!npc-)bot|tru|nhich|(?<!loi |lai )them|cao hon|thap hon|mac hon|cong them|phan tram)\b|[%+−]/
+// The wide gap after a word is where a price was masked. “Trừ lùi”, “đạt” and
+// “tiết kiệm thêm” name an option or a result, not a change of the price.
+const unclearChange = /\b(?:tang|giam|len|xuong|nhich|dat (?:hon|them|len)|re (?:hon|di)|cao hon|thap hon|mac hon|(?:vai|gia|cong) them|phan tram)\b|\b(?:bot|tru|(?<!loi |lai |kiem |duoc )them) {2,}|[%+−]/
+// A change belongs to the last cost named before it.
+const costName = /\b(?:vai|chi phi|cong|luong|gia ban|ty gia|hieu suat|doanh thu)\b/g
+const otherCost = /^ *(?:(?:tien |chi phi )?(?:cong|cat|nhan cong|khac)|chi phi(?! vai)|luong|gia ban|ty gia)\b/
 
 function unconsumedPrice(rest) {
   const currency = /(?<!\p{L})(?:đô|đ|d|vnd|tệ|bảng|xu|yên nhật|đồng|dong|k|tr)(?!\p{L})/u
@@ -220,6 +225,9 @@ export function readCostPrice(text, saved, rate, quotePrice) {
   const before = plain(now.text.slice(0, start))
   const change = start == null ? null : before.match(priceChange)
   const target = !percent && start != null && before.match(/\b(?:(?:tang )?len|giam (?:xuong|con)|xuong) $/)
+  const named = [...before.matchAll(costName)].at(-1)?.[0]
+  if (change && ((named && named !== 'vai') ||
+      otherCost.test(plain(now.text.slice(percent ? start + percent[0].length : now.prices[0].end))))) return null
   if (percent && (!change || now.prices.length || /^ *\//.test(now.text.slice(start + percent[0].length)))) return null
   const consumed = [...now.prices]
   if (change || target) consumed.push({ start: (change || target).index, end: start + (percent?.[0].length ?? 0) })

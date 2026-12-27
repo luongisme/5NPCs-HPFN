@@ -7,7 +7,7 @@ import {
   type Draft, type Exchange, type Plan, type Question, type Selection, type SelectionSnapshot, type Tab, type Trial,
 } from "./api"
 import { approvedPlan, choosePlan, chosenPlan } from "../marker/chosen"
-import { getState } from "../marker/store"
+import { costKey, getState } from "../marker/store"
 import { readyOrder } from "../marker/server"
 import Preview from "./Preview"
 import OrderChange from "./OrderChange"
@@ -150,14 +150,14 @@ export async function openBotPage(goTo: Props["goTo"], tab: Tab, plan?: Plan, op
   goTo(tab, id)
 }
 
-function contextFor(plan?: Plan) {
+export function contextFor(plan?: Plan) {
   if (!plan) return
   const owner = planOwner(plan)
   const { prices } = getState()
   const approved = owner && approvedPlan(owner)
   return {
     option: plan.option ?? (approved && approved.planId === plan.plan_id ? approved.option : undefined),
-    fabric_price: owner && prices[owner] || undefined,
+    fabric_price: owner && prices[costKey(owner)] || undefined,
     approved: approved && approved.planId === plan.plan_id && (!plan.option || plan.option === approved.option) || undefined,
   }
 }

@@ -3507,6 +3507,24 @@ test('relative fabric prices use saved or quoted base and never become absolute'
   }
 })
 
+test('only a named fabric price changes, option names and savings words do not', async t => {
+  const f = await economicsFixture(t)
+  for (const text of ['Nếu chi phí cắt tăng 10% thì lãi bao nhiêu?', 'Lương tăng 10% thì lãi bao nhiêu?', 'Nếu tăng 10% công cắt thì lãi bao nhiêu?']) {
+    assert.equal((await f.ask(text, { fabric_price: 68198 })).intent, 'clarify', text)
+  }
+  for (const text of ['Chi phí vải tăng 10% thì lãi bao nhiêu?', 'Giá tăng 10% thì lãi bao nhiêu?']) {
+    assert.match((await f.ask(text, { fabric_price: 68198 })).message, /75\.018 đồng\/m/, text)
+  }
+  for (const text of ['Phương án C (Trừ lùi) lãi bao nhiêu?', 'Phương án C đạt lãi bao nhiêu?']) {
+    const r = await f.ask(text, { fabric_price: 68198 })
+    assert.equal(r.intent, 'cost', text)
+    assert.equal(r.option, 'C')
+  }
+  const { ask } = await selectedTrial(t)
+  const r = await ask('Vải 85k/m thì tiết kiệm thêm bao nhiêu?')
+  assert.equal(r.rows[0].amount - r.rows[1].amount, 2419950)
+})
+
 test('polite profit questions keep the saved price', async t => {
   const f = await economicsFixture(t)
   for (const text of ['Đơn này có lãi không ạ?', 'có lời không bạn?', 'lãi không vậy?']) {
