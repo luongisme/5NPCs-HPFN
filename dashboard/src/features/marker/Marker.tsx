@@ -1,10 +1,8 @@
 import { sortedSizes } from "../../lib/plan"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { CircleQuestionMark, Ellipsis, Play, Redo2, Undo2 } from "lucide-react"
+import { CircleQuestionMark, Ellipsis, Redo2, Undo2 } from "lucide-react"
 import { Button, Dialog } from "./ui"
 import { findProblems } from "./layout"
-import { renest } from "./editing"
-import { nest } from "./server"
 import { pieces } from "../../demo/orders"
 import { sizeColors } from "./colors"
 import { Fabric } from "./Fabric"
@@ -14,7 +12,7 @@ import { Runs } from "./Runs"
 import { Solid } from "./Solid"
 import { SolidInspector } from "./SolidInspector"
 import {
-  activeMarker, blockedReason, butt, getState, isBusy, nudge, redo, run, setState, showSolid, undo, useEditor,
+  activeMarker, butt, getState, isBusy, nudge, redo, run, setState, showSolid, undo, useEditor,
 } from "./store"
 import { Toolbar } from "./Toolbar"
 import { startTool, tools } from "./tools"
@@ -69,11 +67,9 @@ export default function Marker() {
 /** Các nút trên thanh của trang giác. */
 export function MarkerActions() {
   const solid = useEditor(s => s.solid), busy = useEditor(isBusy)
-  const { undo: past, redo: future, dirty, items } = useEditor(activeMarker)
-  const locked = items.some(i => i.placed && i.locked)
-  const reason = useEditor(s => blockedReason(locked ? "renest" : "nest", s))
+  const { undo: past, redo: future } = useEditor(activeMarker)
   const [more, setMore] = useState(false)
-  const [dialog, setDialog] = useState<"help" | "replace" | null>(null), close = () => setDialog(null)
+  const [help, setHelp] = useState(false)
   return <>
     <span role="group" aria-label="Chế độ xem" className="inline-flex overflow-hidden rounded border border-control">
       {([[false, "2D"], [true, "3D"]] as const).map(([value, text]) => <button key={text} type="button" aria-pressed={solid === value}
@@ -85,20 +81,10 @@ export function MarkerActions() {
       <div className="more-tools" onClick={() => setMore(false)}>
         <Button kind="icon" aria-label="Hoàn tác" title="Hoàn tác (Ctrl Z)" disabled={busy || !past.length} onClick={undo}><Undo2 className="size-4.25" /></Button>
         <Button kind="icon" aria-label="Làm lại" title="Làm lại (Ctrl Y)" disabled={busy || !future.length} onClick={redo}><Redo2 className="size-4.25" /></Button>
-        <Button kind="icon" aria-label="Phím tắt" title="Phím tắt" onClick={() => setDialog("help")}><CircleQuestionMark className="size-4.25" /></Button>
+        <Button kind="icon" aria-label="Phím tắt" title="Phím tắt" onClick={() => setHelp(true)}><CircleQuestionMark className="size-4.25" /></Button>
       </div>
     </div>
-    <Button kind="primary" disabled={!!reason} title={reason}
-      onClick={() => locked ? renest() : dirty ? setDialog("replace") : nest()}>
-      <Play className="size-3.5 fill-current" aria-hidden="true" />{locked ? "Giác lại phần chưa khóa" : "Giác tự động"}
-    </Button>
-    {dialog === "help" && <Help onClose={close} />}
-    {dialog === "replace" && <Dialog title="Giác lại sơ đồ?" onClose={close} actions={<>
-      <Button onClick={close}>Quay lại</Button>
-      <Button kind="primary" onClick={() => { close(); nest() }}>Giác lại</Button>
-    </>}>
-      <p>Bản đang sửa được giữ trong Các lần chạy. Bạn có thể mở lại bản nháp sau khi giác.</p>
-    </Dialog>}
+    {help && <Help onClose={() => setHelp(false)} />}
   </>
 }
 

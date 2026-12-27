@@ -35,7 +35,7 @@ Hai câu hỏi ảnh hưởng lẫn nhau: ghép cỡ hợp lý thì các mảnh 
 | Nhận đơn | Chọn 1 trong 10 đơn mẫu hoặc tải file JSON của đề, đổi khổ vải, nhập số lượng hoặc tỉ lệ cỡ, thêm hoặc bỏ cỡ, quay về đơn gốc |
 | Thiết lập | Chọn 1 trong 3 chiều hướng, đặt số lớp, chiều dài bàn, số bộ mỗi sơ đồ, góc từng mảnh ở chế độ hai chiều, thời gian chạy |
 | Lập kế hoạch | Xem tiến độ, dừng sớm và giữ kết quả đã có, chạy tiếp, chạy lại với thiết lập khác |
-| Xem và sửa | Xem sơ đồ 2D và 3D, kéo, xoay, khóa từng mảnh, giác lại phần còn lại |
+| Xem và sửa | Xem sơ đồ 2D và 3D, kéo, xoay, khóa từng mảnh, nén các mảnh chưa khóa |
 | So sánh và duyệt | Xem 8 chỉ tiêu của A, B, C cạnh nhau, so với lần chạy khác của cùng đơn, duyệt một phương án |
 | Chi phí | Tính tiền vải, công và lời lỗ theo giá người dùng nhập |
 | Bàn giao | Xem tác động khi yêu cầu thay đổi, điều rút ra, bảng cắt và tệp cho xưởng |

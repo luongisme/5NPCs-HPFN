@@ -1512,7 +1512,7 @@ test.each(["continue", "rerun"] as const)("R4.6 %s trả lời khi đã chuyển
   expect(location.hash).toBe(action === "continue" ? "#giac" : "#npc-bot")
 })
 
-test.each(["busy", "loading", "paused", "width", "size"])("R4.5 lý do chặn %s khớp nút và lệnh", async field => {
+test.each(["busy", "loading", "paused", "width", "size"])("R4.5 lý do chặn %s chặn lệnh, các nút giác đã ẩn", async field => {
   const { blockedReason } = await import("./store")
   const { MarkerActions } = await import("./Marker")
   replies.push(order(), created, status(), detail())
@@ -1522,7 +1522,7 @@ test.each(["busy", "loading", "paused", "width", "size"])("R4.5 lý do chặn %s
   else setState({ work: { ...getState().work, [code]: { ...work(), [field]: true } } })
   const reason = blockedReason("nest")
   expect(reason).toBeTruthy()
-  expect(renderToStaticMarkup(createElement(MarkerActions))).toContain(reason)
+  expect(renderToStaticMarkup(createElement(MarkerActions))).not.toMatch(/Giác (tự động|lại)/)
   await nest()
   expect(getState().toast?.text).toBe(reason)
   expect(requests).toHaveLength(4)
