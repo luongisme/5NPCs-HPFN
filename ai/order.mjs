@@ -203,6 +203,14 @@ export function readOrderChange(raw, before) {
   const width = measured.width === before.width ? null : measured.width
   const order = parsed.order
   if (!width && !order) return { question: 'Đơn vẫn như cũ. Bạn muốn đổi gì?' }
-  const message = parsed.replace ? 'Đơn mới chỉ gồm các cỡ này.' : 'Các cỡ khác giữ nguyên.'
+  const changes = []
+  if (width) changes.push('khổ vải còn ' + width + ' mm')
+  if (order) {
+    const total = order.reduce((sum, row) => sum + row.quantity, 0)
+    changes.push('số lượng đặt thành ' + total + ' sản phẩm')
+  }
+  const detail = !order ? ', số lượng các cỡ giữ nguyên.'
+    : parsed.replace ? '. Đơn mới chỉ gồm các cỡ này.' : '. Các cỡ khác giữ nguyên.'
+  const message = 'Mình đổi ' + changes.join(' và ') + detail
   return { message, change: { width, order }, before, after: { width: width ?? before.width, order: order ?? before.order } }
 }

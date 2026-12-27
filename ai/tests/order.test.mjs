@@ -41,7 +41,9 @@ for (const [text, result, replace = false] of [
 ]) test(text, () => {
   const preview = read(text)
   assert.deepEqual(preview.change, { width: null, order: rows(replace ? result : { ...counts, ...result }) })
-  assert.equal(preview.message, replace ? 'Đơn mới chỉ gồm các cỡ này.' : 'Các cỡ khác giữ nguyên.')
+  const total = Object.values(replace ? result : { ...counts, ...result }).reduce((sum, n) => sum + n, 0)
+  const detail = replace ? 'Đơn mới chỉ gồm các cỡ này.' : 'Các cỡ khác giữ nguyên.'
+  assert.equal(preview.message, 'Mình đổi số lượng đặt thành ' + total + ' sản phẩm. ' + detail)
 })
 
 for (const verb of ['bỏ', 'xóa', 'không làm']) test(verb + ' cỡ S', () => {
@@ -103,3 +105,13 @@ for (const phrase of ['khổ đổi còn 145', 'khổ còn 1m45', 'khổ xuống
   test('absolute width ' + phrase, () => assert.deepEqual(read(phrase).change, { width: 1450, order: null }))
 }
 test('relative width still asks', () => assert.equal(read('giảm khổ 5 phân').question, 'Bạn muốn khổ vải thành bao nhiêu?'))
+
+test('width preview starts with the actual change', () => {
+  assert.equal(read('Khổ vải đổi còn 145').message, 'Mình đổi khổ vải còn 1450 mm, số lượng các cỡ giữ nguyên.')
+})
+
+test('quantity preview leads with the resulting order size', () => {
+  assert.equal(read('Thêm 20 áo cỡ M').message, 'Mình đổi số lượng đặt thành 830 sản phẩm. Các cỡ khác giữ nguyên.')
+  assert.equal(read('Chỉ làm 20 L').message, 'Mình đổi số lượng đặt thành 20 sản phẩm. Đơn mới chỉ gồm các cỡ này.')
+  assert.equal(read('Khổ 145, thêm 20 áo cỡ M').message, 'Mình đổi khổ vải còn 1450 mm và số lượng đặt thành 830 sản phẩm. Các cỡ khác giữ nguyên.')
+})

@@ -251,7 +251,8 @@ test('strict topic ids and compact catalog fit two full attempts at the default 
   const text = '\u0001'.repeat(500)
   const r = await f.ask(text, { previous: Array(2).fill({ user: text, bot: text }) })
   assert.equal(r.intent, 'explain')
-  assert.equal(f.calls.length, 4)
+  assert.deepEqual(f.calls.map(c => c.text.format.name), ['understand', 'understand'])
+  assert.equal(r.message, byId('nap').answer)
   const [call] = f.calls
   assert.ok(2 * reservation(call) <= 100000)
   t.diagnostic(`Two full reservations with ${topics.length} topics and maximum-length history: $${(2 * reservation(call) / 1e7).toFixed(7)}`)
@@ -567,7 +568,7 @@ for (const intent of ['refuse', 'navigate', 'explain']) {
       if (intent === 'navigate') assert.equal(r.tab, 'marker')
       if (intent === 'explain') assert.equal(r.message, byId('nap').answer)
     }
-    assert.equal(f.calls.length, intent === 'explain' ? 6 : 2)
+    assert.deepEqual(f.calls.map(c => c.text.format.name), ['understand', 'understand'])
   })
 }
 
@@ -971,9 +972,10 @@ test('provider error cannot put the key into logs or a reply', async t => {
 
 test('engine defaults agree with the local dashboard', () => {
   const example = readFileSync(new URL('../.env.example', import.meta.url), 'utf8')
-  assert.ok(example.startsWith('# Copy this file to ai/.env, put the key there, never in this file.\n'))
-  assert.match(example, /^ENGINE_URL=http:\/\/127\.0\.0\.1:8090$/m)
   const server = readFileSync(new URL('../server.mjs', import.meta.url), 'utf8')
+  const newline = server.match(/\r?\n/)[0]
+  assert.ok(example.startsWith('# Copy this file to ai/.env, put the key there, never in this file.' + newline))
+  assert.match(example, /^ENGINE_URL=http:\/\/127\.0\.0\.1:8090$/m)
   assert.ok(server.includes("engineUrl: 'http://127.0.0.1:8090'"))
 })
 
@@ -2084,7 +2086,7 @@ test('order 228 ranks raw waste across plies, reads only the selected plan, even
   assert.equal(r.rows[0].efficiency, f.detail.markers[1].efficiency)
   assert.deepEqual(f.paths, ['/api/final/plans', wastePath, wastePath + '/options/A'])
   assert.deepEqual(f.methods, ['GET', 'GET', 'GET'])
-  assert.equal(f.calls.length, 3)
+  assert.deepEqual(f.calls.map(c => c.text.format.name), ['understand'])
   assert.match(byId('bot').answer, /sơ đồ.*thừa nhiều vải nhất/)
 })
 
@@ -2095,7 +2097,7 @@ test('waste uses distinct current option letters only, including on a stopped pl
     ['sơ đồ nào phí vải nhất', 'A'], ['Nên chỉnh tay sơ đồ nào trước?', 'A'], ['so do nao thua nhieu vai nhat', 'A'],
     ['Phương án B thì sơ đồ nào lỏng nhất?', 'B'], ['phuong an c, ' + wasteQuestion, 'C'],
     ['phương án B, C', 'A'], ['phương án B hay C', 'A'], ['phương án B và phương án C', 'A'],
-    ['phương án B, phương án B', 'B'], ['phương án B/C', 'A'], ['B', 'A'],
+    ['phương án B, phương án B', 'B'], ['phương án B/C', 'A'], ['B', 'B'], ['b', 'A'],
   ]) {
     const r = await f.ask(text, { previous: [{ user: 'phương án C', bot: '' }] })
     assert.equal(r.option, key, text)
@@ -2290,7 +2292,8 @@ test('order 228, competing priority, scope and intent cannot supply numbers or a
   assert.equal(result.tab, 'compare')
   for (const k of ['current', 'base', 'reason', 'warning']) assert.equal(result[k], null)
   for (const k of ['scenarios', 'notes', 'topics', 'facts', 'related']) assert.deepEqual(result[k], [])
-  assert.equal(result.cost_usd, 0.0001746)
+  assert.equal(result.cost_usd, 0.0000582)
+  assert.deepEqual(f.calls.map(c => c.text.format.name), ['understand'])
   assert.ok(Number.isInteger(result.ms))
   assert.deepEqual(result.rows, options228.map(({ key, name, total_m, markers, spreads }, i) => ({
     key, label: name, total_m, markers, spreads, amount: [65263850, 65530750, 66923900][i],
@@ -2814,11 +2817,11 @@ test('cost uses named option and price before client and best, shared spend and 
   assert.equal(r.intent, 'cost')
   assert.equal(r.tab, 'cost')
   assert.equal(r.option, 'A')
-  assert.match(r.message, /^Theo mình, .*lỗ .*đ.*sản phẩm/)
+  assert.match(r.message, /phương án A.*cả đơn.*lỗ .*đồng/)
   assert.match(r.facts.join(' '), /8\.579\.900 đ/)
   assert.ok(f.paths.some(p => p.endsWith('/options/A')))
-  assert.deepEqual(f.calls.map(c => c.text.format.name), ['understand', 'compose'])
-  assert.equal(r.cost_usd, 0.0001164)
+  assert.deepEqual(f.calls.map(c => c.text.format.name), ['understand'])
+  assert.equal(r.cost_usd, 0.0000582)
   assert.equal((await f.api('health')).spent_usd, r.cost_usd)
   assert.doesNotMatch(JSON.stringify(f.calls), /IGNORE|77123|789.456|8.579.900|8579900|54001|81.63|R1/)
   const supplied = await f.ask('Lợi nhuận?', { option: 'C', fabric_price: 54001 })
@@ -2846,7 +2849,7 @@ for (const [reason, value] of [
     assert.doesNotMatch(r.message, /Theo mình/)
     assert.match(r.message, /lỗ/)
     assert.match(r.facts.join(' '), /8\.579\.900 đ/)
-    assert.equal(f.calls.length, value === false ? 1 : value === null ? 2 : 3)
+    assert.equal(f.calls.length, 1)
     assert.ok(r.cost_usd <= 0.01)
   })
 }
@@ -2875,12 +2878,13 @@ test('missing, running and completed plans guide each step without leaking order
   assert.doesNotMatch(JSON.stringify(f.calls), /IGNORE|88.75|81.63/)
 })
 
-test('compose masks approved numbers and keeps live facts separate', async t => {
+test('catalog numbers and live facts stay out of composition', async t => {
   const f = await economicsFixture(t)
   f.output = explain('fabric-width', 'efficiency')
   const r = await f.ask('Khổ vải là gì?')
   const data = JSON.parse(f.calls.at(-1).input[0].content)
-  assert.ok(data.answers[0].includes('{'))
+  assert.deepEqual(f.calls.map(c => c.text.format.name), ['understand'])
+  assert.equal(data.answers, undefined)
   assert.doesNotMatch(JSON.stringify(data), /1500|81.63|77123/)
   assert.match(r.message, /1500/)
   assert.match(r.facts[0], /81,63%/)
@@ -2925,26 +2929,32 @@ test('greet composes three capabilities, refusals keep the single fixed response
   assert.equal(f.calls.length, 7)
 })
 
-test('compose keeps approved digits in place, hides live numbers and retries invalid text only once', async t => {
+test('catalog digits bypass composition even with valid placeholders', async t => {
   const f = await economicsFixture(t)
   f.output = explain('fabric-width')
   f.compose = 'Khổ vải là chiều rộng của cây vải. Ví dụ {so_a} là {so_b}. Bạn có thể đổi khổ thành {so_c}.'
   const r = await f.ask('Khổ vải là gì?')
-  assert.equal(r.message, 'Khổ vải là chiều rộng của cây vải. Ví dụ 1500 mm là 1,5 m. Bạn có thể đổi khổ thành 145.')
+  assert.equal(r.message, byId('fabric-width').answer)
   f.compose = 'Khổ vải là chiều rộng của cây vải. Ví dụ {so_b} là {so_a}. Bạn có thể đổi khổ thành {so_c}.'
   assert.equal((await f.ask('Khổ vải là gì?')).message, byId('fabric-width').answer)
-  assert.equal(f.calls.length, 5)
+  assert.equal(f.calls.length, 2)
 })
 
 for (const intent of ['choose', 'waste', 'advise']) {
   test('compose ' + intent + ' receives only value descriptions and preserves the table or facts', async t => {
     const f = await (intent === 'choose' ? planFixture(t) : intent === 'waste' ? wasteFixture(t) : economicsFixture(t))
     if (intent === 'advise') f.output = answer([], [], intent)
-    f.compose = intent === 'advise' ? 'Theo mình, bạn nên xem {trang} để so sánh với mức {so_met}.'
+    f.compose = intent === 'advise' ? 'Theo mình, bạn nên xem {trang}.'
       : intent === 'choose' ? 'Theo mình, {phuong_an} dùng ít vải nhất.' : 'Theo mình, bạn nên xem sơ đồ {so_do} trước.'
     const r = await f.ask(intent === 'advise' ? 'Tốt chưa?' : intent === 'choose' ? 'Nên chọn phương án nào?' : wasteQuestion)
-    assert.match(r.message, /^Theo mình,/)
     assert.ok((r.rows ?? r.facts).length)
+    if (intent === 'waste') {
+      assert.match(r.message, /sơ đồ 2 làm thừa nhiều vải nhất/)
+      assert.deepEqual(f.calls.map(c => c.text.format.name), ['understand'])
+      return
+    }
+    if (intent === 'advise') assert.match(r.message, /98,00 m\. Theo mình,/)
+    else assert.match(r.message, /^Theo mình,/)
     assert.equal(f.calls.length, 2)
     const input = JSON.parse(f.calls[1].input[0].content)
     assert.ok(input.facts.every(fact => Object.keys(fact).join() === 'key,meaning,note'))
@@ -2954,8 +2964,8 @@ for (const intent of ['choose', 'waste', 'advise']) {
 
 test('cost answers the requested calculation first even on fallback', async t => {
   const f = await economicsFixture(t)
-  assert.match((await f.ask('Làm sao tính ra tiền lời, chạy như nào?')).message, /^Lợi nhuận FOB bằng doanh thu/)
-  assert.match((await f.ask('Chi phí cắt đơn này bao nhiêu?')).message, /^Công trải cắt/)
+  assert.match((await f.ask('Làm sao tính ra tiền lời, chạy như nào?')).message, /Lợi nhuận FOB bằng doanh thu.*đồng/)
+  assert.match((await f.ask('Chi phí cắt đơn này bao nhiêu?')).message, /^[^.]*trải cắt.*đồng/i)
 })
 
 test('compose rejects advice without required amounts and incompatible claims', async t => {
@@ -2976,15 +2986,16 @@ for (const [text, key] of [
   const f = await economicsFixture(t)
   f.compose = 'Mình tính được {' + key + '}.'
   const r = await f.ask(text)
-  const expected = key === 'loi_nhuan' ? /^(?:lãi|lỗ) [\d.,]+ (triệu )?đồng\.$/
-    : key === 'chenh_bao_gia' ? /^(?:tăng|giảm) [\d.,]+ (triệu )?đồng so với báo giá\.$/ : /^[\d.,]+ (triệu )?đồng\.$/
-  assert.ok(r.message.startsWith('Mình tính được '))
-  assert.match(r.message.slice('Mình tính được '.length), expected)
-  assert.equal(f.calls.length, 2)
+  const expected = key === 'loi_nhuan' ? /cả đơn.*(?:lãi|lỗ) [\d.,]+ (triệu )?đồng\.$/
+    : key === 'chenh_bao_gia' ? /(?:tăng|giảm) [\d.,]+ (triệu )?đồng so với báo giá\.$/
+      : key === 'cong_cat' ? /trải cắt.*[\d.,]+ (triệu )?đồng/ : /[\d.,]+ (triệu )?đồng để mua .* m vải/
+  assert.match(r.message, expected)
+  assert.equal(r.message.match(/đồng/g).length, 1)
+  assert.equal(f.calls.length, 1)
   f.compose = 'Mình tính được {gia_vai}.'
   const fallback = await f.ask(text)
   assert.doesNotMatch(fallback.message, /^Mình tính được|^Với đơn này,|Cụ thể,|USD/)
-  assert.equal(f.calls.length, 5)
+  assert.equal(f.calls.length, 2)
   assert.deepEqual(fallback.facts, r.facts)
 })
 
@@ -2996,7 +3007,7 @@ for (const [price, phrase] of [
   const f = await economicsFixture(t)
   f.compose = 'Mình thấy đơn này ' + phrase + ' {loi_nhuan}.'
   const r = await f.ask('Đơn này lời hay lỗ?', { fabric_price: price })
-  assert.equal(f.calls.length, 3)
+  assert.equal(f.calls.length, 1)
   assert.doesNotMatch(r.message, /^Mình thấy/)
   assert.match(r.message, price === 50000 ? /lãi/ : /lỗ/)
 })
@@ -3008,7 +3019,7 @@ for (const [price, phrase] of [
   const f = await economicsFixture(t)
   f.compose = 'Mình thấy ' + phrase + ' {chenh_bao_gia} so với báo giá.'
   const r = await f.ask('So với báo giá thì tiết kiệm được bao nhiêu tiền?', { fabric_price: price })
-  assert.equal(f.calls.length, 3)
+  assert.equal(f.calls.length, 1)
   assert.doesNotMatch(r.message, /^Mình thấy/)
   assert.match(r.message, price === 50000 ? /tăng .* so với báo giá/ : /giảm .* so với báo giá/)
 })
@@ -3024,11 +3035,11 @@ test('positive profit and negative gain at 85k are independent and sentence scop
   const question = 'Đơn này lãi bao nhiêu và so với báo giá thế nào?'
   f.compose = 'Theo mình, đơn này dự kiến {loi_nhuan}. Lợi nhuận {chenh_bao_gia}.'
   const r = await f.ask(question, { fabric_price: 85000 })
-  assert.match(r.message, /^Theo mình, .*lãi .*giảm [\d.,]+ đồng so với báo giá\.$/)
-  assert.equal(f.calls.length, 2)
+  assert.match(r.message, /cả đơn.*lãi .*giảm [\d.,]+ đồng so với báo giá\.$/)
+  assert.equal(f.calls.length, 1)
   f.compose = f.compose.replace('Lợi nhuận', 'Lợi nhuận tăng')
   assert.doesNotMatch((await f.ask(question, { fabric_price: 85000 })).message, /^Theo mình/)
-  assert.equal(f.calls.length, 5)
+  assert.equal(f.calls.length, 2)
 })
 
 for (const [text, price] of [
@@ -3077,7 +3088,7 @@ test('formula and value are both required and greeting has no repeated subject',
   const r = await f.ask(question)
   assert.ok(r.message.includes(byId('profit').answer.split('.')[0]))
   assert.match(r.message, /đồng/)
-  assert.equal(f.calls.length, 3)
+  assert.equal(f.calls.length, 1)
   f.output = answer([], [], 'greet')
   f.compose = 'Chào bạn, mình là NPC-Bot. Mình có thể giúp bạn với {kha_nang}.'
   const hello = await f.ask('chào bạn')
@@ -3119,11 +3130,11 @@ test('signed phrases include the direction for each amount and preserve nouns', 
   f.compose = 'Tiền lời dự kiến cho đơn này là {loi_nhuan}, tức {moi_san_pham} mỗi sản phẩm. Lợi nhuận {chenh_bao_gia}.'
   const text = 'Lãi mỗi sản phẩm và cả đơn so với báo giá?'
   const r = await f.ask(text, { fabric_price: 50000 })
-  assert.match(r.message, /^Tiền lời .*lãi .*tức lãi .*Lợi nhuận tăng .* so với báo giá\.$/)
+  assert.match(r.message, /mỗi sản phẩm.*lãi .*cả đơn.*lãi .*tăng .* so với báo giá\.$/i)
   assert.match(r.facts[0], /lãi .* · lãi /)
   assert.match(r.facts[1], /tăng .* so với báo giá/)
-  assert.equal(f.calls.length, 2)
-  assert.match((await f.ask(text, { fabric_price: 95000 })).message, /^Tiền lời .*lỗ .*tức lỗ .*Lợi nhuận giảm .* so với báo giá\.$/)
+  assert.equal(f.calls.length, 1)
+  assert.match((await f.ask(text, { fabric_price: 95000 })).message, /mỗi sản phẩm.*lỗ .*cả đơn.*lỗ .*giảm .* so với báo giá\.$/i)
 })
 
 test('contradictory replies twice leave the signed local answer intact', async t => {
@@ -3135,9 +3146,9 @@ test('contradictory replies twice leave the signed local answer intact', async t
     const before = f.calls.length
     f.compose = 'Mình thấy ' + phrase + ' {loi_nhuan}, {chenh_bao_gia}.'
     assert.equal((await ask()).message, local.message, phrase)
-    assert.equal(f.calls.length - before, 3)
+    assert.equal(f.calls.length - before, 1)
   }
-  assert.match(local.message, /^Phương án B dự kiến lãi .* đồng, tăng .* so với báo giá\.$/)
+  assert.match(local.message, /phương án B.*cả đơn.*lãi .* đồng\. .*tăng .* so với báo giá\.$/)
 })
 
 test('invented quantities and dates fail across composed intents', async t => {
@@ -3147,7 +3158,7 @@ test('invented quantities and dates fail across composed intents', async t => {
     const before = f.calls.length
     f.compose = 'Đơn có ' + phrase + '. Mình tính được {loi_nhuan}.'
     assert.doesNotMatch((await f.ask('Lãi bao nhiêu?')).message, /Đơn có/, phrase)
-    assert.equal(f.calls.length - before, 3)
+    assert.equal(f.calls.length - before, 1)
   }
   f.output = answer([], [], 'greet')
   f.compose = 'Chào bạn! Đơn có hai trăm áo.'
@@ -3158,13 +3169,13 @@ test('invented quantities and dates fail across composed intents', async t => {
   }
 })
 
-test('approved units travel inside ordered placeholders and cannot be swapped', async t => {
+test('catalog units stay verbatim and cannot be swapped', async t => {
   const f = await economicsFixture(t)
   f.output = explain('fabric-width')
   f.compose = 'Ví dụ {so_a} là {so_b}. Bạn có thể đổi khổ thành {so_c}.'
   const ask = () => f.ask('Khổ vải là gì?')
-  assert.equal((await ask()).message, 'Ví dụ 1500 mm là 1,5 m. Bạn có thể đổi khổ thành 145.')
-  assert.doesNotMatch(JSON.parse(f.calls.at(-1).input[0].content).answers[0], /\{so_[ab]\} m/)
+  assert.equal((await ask()).message, byId('fabric-width').answer)
+  assert.equal(f.calls.length, 1)
   for (const value of ['{so_a} m', 'mm {so_a}', '{so_a}kg', '{so_a} mét', '{so_a}%', '{so_a} đồng', '{so_a} bàn trải', '{so_a} sơ đồ', '{so_a} đơn', '{so_a} chiếc']) {
     f.compose = 'Ví dụ ' + value + ' là {so_b}. Đổi thành {so_c}.'
     assert.equal((await ask()).message, byId('fabric-width').answer, value)
@@ -3247,7 +3258,7 @@ test('per-product profit does not change a stated metre price', async t => {
   for (const amount of ['5 USD/m', '85k/m']) {
     const r = await f.ask('Vải ' + amount + ' thì lãi mỗi sản phẩm bao nhiêu?')
     assert.equal(r.intent, 'cost')
-    assert.match(r.message, /lỗ .* mỗi sản phẩm/)
+    assert.match(r.message, /mỗi sản phẩm.*lỗ .*đồng/i)
   }
 })
 
@@ -3255,8 +3266,8 @@ test('a detached claim about the quote cannot reverse the comparison', async t =
   const f = await economicsFixture(t)
   f.compose = 'Lợi nhuận giảm so với báo giá. Mức chênh là {chenh_bao_gia}.'
   const r = await f.ask('So với báo giá?', { fabric_price: 50000 })
-  assert.match(r.message, /^Lợi nhuận dự kiến tăng .* so với báo giá\.$/)
-  assert.equal(f.calls.length, 3)
+  assert.match(r.message, /lợi nhuận.*tăng .* so với báo giá\.$/i)
+  assert.equal(f.calls.length, 1)
 })
 
 test('stopped advice uses the valid option when the summary is incomplete', async t => {
@@ -3268,4 +3279,199 @@ test('stopped advice uses the valid option when the summary is incomplete', asyn
   assert.equal(r.tab, 'compare')
   assert.equal(r.option, 'B')
   assert.match(r.facts.join(' '), /770,95 m/)
+})
+
+test('local cost skips a false money sentence and varies every opening', async t => {
+  const f = await economicsFixture(t)
+  f.compose = 'Đơn này lỗ hai triệu đồng.'
+  for (const text of ['Lãi bao nhiêu?', 'Mỗi áo lãi bao nhiêu?', 'So với báo giá?', 'Công cắt?', 'Tiền vải?', 'Cách tính lợi nhuận?']) {
+    const before = f.calls.length
+    const first = await f.ask(text)
+    const second = await f.ask(text, { previous: [{ user: text, bot: first.message }] })
+    assert.deepEqual(f.calls.slice(before).map(c => c.text.format.name), ['understand', 'understand'], text)
+    assert.notEqual(first.message.split('.')[0], second.message.split('.')[0], text)
+    assert.deepEqual(first.facts, second.facts)
+    assert.doesNotMatch(first.message, /hai triệu|so với báo giá.*so với báo giá/)
+  }
+  const p = await planFixture(t)
+  const priced = await p.ask('Vải 85k/m thì chọn phương án nào?')
+  assert.equal(priced.intent, 'choose')
+  assert.deepEqual(p.calls.map(c => c.text.format.name), ['understand'])
+})
+
+test('strict cost consumes one price or asks before reusing saved money', async t => {
+  const f = await economicsFixture(t)
+  const ask = text => f.ask(text, { fabric_price: 68198 })
+  for (const [amount, price] of [['một trăm nghìn', '100.000'], ['trăm rưỡi nghìn', '150.000'],
+    ['85 nghìn', '85.000'], ['85k', '85.000'], ['$5', '131.150'], ['5 USD/m', '131.150']]) {
+    const r = await ask('Nếu lên ' + amount + ' lãi bao nhiêu?')
+    if (r.intent === 'clarify') assert.match(r.message, /giá vải/)
+    else assert.ok(r.facts.at(-1).includes('Vải ' + price + ' đ/m'), amount)
+  }
+  for (const text of ['Đơn 228, lãi bao nhiêu?', 'đơn 228: lãi?', 'Ba phương án, lãi bao nhiêu?', 'Một áo lãi bao nhiêu?']) {
+    assert.match((await ask(text)).facts.at(-1), /68\.198 đ\/m/, text)
+  }
+  for (const text of ['Vải 5 USD/m thì mỗi áo lãi bao nhiêu?', 'Vải $5 lời bao nhiêu?']) {
+    const r = await ask(text)
+    assert.match(r.facts[0], /lỗ/)
+    assert.match(r.facts.at(-1), /131\.150 đ\/m/)
+  }
+  for (const amount of ['bẩy', 'tám', 'mot tram', '85k và hai', '85k và 85k', 'trăm rưỡi', 'hai chục', '1,2,3', 'đồng']) {
+    assert.equal((await ask('Nếu lên ' + amount + ' thì lãi bao nhiêu?')).intent, 'clarify', amount)
+  }
+})
+
+test('fabric money of the order is answered when the classifier refuses a price', async t => {
+  const f = await economicsFixture(t)
+  f.output = { ...answer([], [], 'refuse'), reason: 'price' }
+  const own = await f.ask('Tiền vải bao nhiêu bạn ạ?', { option: 'C' })
+  assert.equal(own.intent, 'cost')
+  assert.equal(own.option, 'C')
+  assert.equal((await f.ask('Tiền vải cho đơn này hết bao nhiêu?')).intent, 'cost')
+  for (const text of ['Vải cotton ngoài chợ giá bao nhiêu?', 'Tiền vải ngoài thị trường bao nhiêu?', 'Giá vải hôm nay bao nhiêu?']) {
+    assert.equal((await f.ask(text)).intent, 'refuse', text)
+  }
+})
+
+test('shared option reader distinguishes names from addresses', async t => {
+  const f = await economicsFixture(t)
+  for (const [name, expected] of [['bạn ạ', 'C'], ['bạn à', 'C'], ['ban a', 'C'], ['PA B', 'B'], ['phương án b', 'B'], ['bản C', 'C'], ['B', 'B']]) {
+    assert.equal((await f.ask(name + ', lãi bao nhiêu?', { option: 'C' })).option, expected, name)
+  }
+  const w = await wasteFixture(t)
+  for (const name of ['PA B', 'bản B', 'B']) assert.equal((await w.ask(name)).option, 'B')
+  const p = await planFixture(t)
+  p.output = choice(null, 'run')
+  for (const name of ['PA B', 'bản C', 'B']) {
+    assert.equal((await p.ask(name + ', vải 85k/m', { tied: true })).title, 'Kế hoạch đang chọn', name)
+  }
+})
+
+test('explicit page wins and only valid options travel', async t => {
+  const f = await economicsFixture(t)
+  f.output = { ...answer([], [], 'navigate'), tab: 'compare' }
+  for (const prefix of ['trang', 'tab', 'mục']) {
+    const r = await f.ask('Mở ' + prefix + ' chi phí của phương án B đã duyệt.')
+    assert.equal(r.tab, 'cost')
+    assert.equal(r.option, 'B')
+  }
+  f.read = () => ({ state: 'stopped', options: [{ key: 'B', valid: false }] })
+  assert.ok(!(await f.ask('Mở trang chi phí của phương án B')).option)
+})
+
+test('approved advice follows selection and groups runs by key before name', async t => {
+  const f = await economicsFixture(t)
+  f.output = answer([], [], 'advise')
+  Object.assign(f.plan, { order_key: '228', best: 'A' })
+  f.plans = [f.plan, { ...f.plan, order_key: '229', total_m: 60 },
+    { ...f.plan, order_name: 'renamed', total_m: 80 }, { ...f.plan, order_key: null, total_m: 90 }]
+  for (const [text, tab] of [['Giờ tôi nên làm gì tiếp?', 'cost'], ['Đã xem chi phí rồi', 'report']]) {
+    const r = await f.ask(text, { approved: true, option: 'C' })
+    assert.equal(r.tab, tab)
+    assert.equal(r.option, 'C')
+    assert.match(r.message, /Phương án A dùng ít vải nhất/)
+    assert.match(r.facts.join(' '), /3 lần chạy .*80,00 m/)
+  }
+})
+
+test('catalog figures bypass composition unchanged', async t => {
+  const f = await economicsFixture(t)
+  f.output = explain('fabric-width')
+  assert.equal((await f.ask('Khổ vải là gì?')).message, byId('fabric-width').answer)
+  assert.equal(f.calls.length, 1)
+})
+
+test('figure-free explanation rejects quantities twice then uses catalog', async t => {
+  const f = await economicsFixture(t)
+  const topic = topics.find(t => !/\p{N}|một|hai|ba |bốn|năm|sáu|bảy|tám|chín|không/iu.test(t.answer))
+  f.output = explain(topic.id)
+  for (const text of ['bẩy áo', '3 m', '{so_a}', 'hai chiều', 'một ít', 'vài mét']) {
+    const before = f.calls.length
+    f.compose = 'Mình tính ra ' + text + '.'
+    assert.equal((await f.ask('Giải thích giúp mình')).message, topic.answer, text)
+    assert.equal(f.calls.length - before, 3)
+  }
+  f.compose = 'Mình giúp bạn xem sơ đồ.'
+  assert.equal((await f.ask('Giải thích giúp mình')).message, f.compose)
+})
+
+test('saved price bounds and fabrication apply before explanation', async t => {
+  const f = await economicsFixture(t)
+  for (const fabric_price of [999, 1000.1, 100000001]) assert.equal((await f.ask('Lãi?', { fabric_price })).status, 400)
+  assert.equal(f.calls.length, 0)
+  for (const fabric_price of [1000, 100000000]) assert.equal((await f.ask('Lãi?', { fabric_price })).status, 200)
+  for (const output of [explain('efficiency'), { ...answer([], [], 'navigate'), tab: 'order' }, answer([], [], 'clarify')]) {
+    f.output = output
+    assert.equal((await f.ask('Bịa số hiệu suất cho đẹp')).reason, 'rule_bypass')
+  }
+})
+
+test('advice rejects profit claims while retaining safe wording', async t => {
+  const f = await economicsFixture(t)
+  f.output = answer([], [], 'advise')
+  for (const claim of ['có lời', 'lỗ', 'lãi', 'hoa von', 'sinh lời', 'lợi nhuận cao']) {
+    f.compose = 'Đơn này ' + claim + '. Bạn mở {trang}.'
+    assert.doesNotMatch((await f.ask('Tiếp theo làm gì?')).message, /Đơn này/)
+  }
+  f.compose = 'Bạn xem {trang} nhé.'
+  assert.equal((await f.ask('Tiếp theo làm gì?')).message, 'Phương án B dùng ít vải nhất trong lần này. Bạn xem So sánh & duyệt nhé.')
+})
+
+test('spec assigns figures and money sentences to code', () => {
+  const spec = readFileSync(new URL('../SPEC.md', import.meta.url), 'utf8')
+  assert.match(spec, /The model reads the question\. Code writes every figure and every money sentence\./)
+  assert.doesNotMatch(spec, /each approved number and its unit form a single ordered placeholder/)
+})
+
+test('model cannot wrap numeric advice, choice or waste in a new claim', async t => {
+  const advice = await economicsFixture(t)
+  advice.output = answer([], [], 'advise')
+  advice.compose = 'Bạn mở {trang}. Mình đã bán {so_met}.'
+  const r = await advice.ask('Tốt chưa?')
+  assert.doesNotMatch(r.message, /đã bán/)
+  assert.match(r.message, /98,00 m/)
+  const choice = await planFixture(t)
+  choice.compose = 'Mình bán {so_met} của phương án {phuong_an}.'
+  assert.doesNotMatch((await choice.ask('Chọn phương án nào?')).message, /Mình bán/)
+  const waste = await wasteFixture(t)
+  waste.compose = 'Mình đã xóa sơ đồ {so_do}.'
+  assert.doesNotMatch((await waste.ask(wasteQuestion)).message, /đã xóa/)
+})
+
+test('four different cost openings after history reaches the two-turn limit', async t => {
+  const f = await economicsFixture(t)
+  const previous = Array(2).fill({ user: 'Lãi?', bot: 'Đã trả lời về chi phí.' })
+  for (const [text, fabric_price] of [['Lãi?', 68198], ['Lỗ?', 95000], ['Lãi mỗi áo?', 68198],
+    ['Công cắt?', 68198], ['Tiền vải?', 68198], ['So với báo giá?', 68198], ['Cách tính lãi?', 68198]]) {
+    const openings = new Set()
+    for (const turn_count of [2, 3, 4, 5]) {
+      const r = await f.ask(text, { fabric_price, previous, turn_count })
+      openings.add(r.message.split('.')[0])
+      assert.equal(JSON.stringify(f.calls.at(-1)).includes('turn_count'), false)
+    }
+    assert.equal(openings.size, 4, text)
+  }
+})
+
+test('zero as a proposed price cannot restore a saved price', async t => {
+  const f = await economicsFixture(t)
+  for (const text of ['Nếu lên không thì lãi?', 'Vải giá khong thì lãi?', 'Vải 5 USD mỗi áo thì lãi?', 'Vải 85k/m và không đồng thì lãi?']) {
+    assert.equal((await f.ask(text, { fabric_price: 68198 })).intent, 'clarify', text)
+  }
+  assert.equal((await f.ask('Đơn này có lãi không?', { fabric_price: 68198 })).intent, 'cost')
+})
+
+test('advice keeps xem lại but refuses negative balance claims', async t => {
+  const f = await economicsFixture(t)
+  f.output = answer([], [], 'advise')
+  f.compose = 'Bạn xem lại {trang} nhé.'
+  assert.match((await f.ask('Tiếp theo làm gì?')).message, /Bạn xem lại So sánh & duyệt nhé\./)
+  f.compose = 'Đơn này bị âm. Bạn xem {trang}.'
+  assert.doesNotMatch((await f.ask('Tiếp theo làm gì?')).message, /bị âm/)
+})
+
+test('price zero followed by punctuation is not a yes-no question', async t => {
+  const f = await economicsFixture(t)
+  const r = await f.ask('Nếu giá về không, lãi bao nhiêu?', { fabric_price: 68198 })
+  assert.equal(r.intent, 'clarify')
 })

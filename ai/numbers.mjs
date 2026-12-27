@@ -88,6 +88,8 @@ function foldedValue(value) {
   return wordValue(words.join(' '))
 }
 
+export const validFabricPrice = amount => Number.isInteger(amount) && amount >= 1000 && amount <= 100000000
+
 function dong({ value, unit, negative, half, continued }) {
   if (negative || continued) return null
   const places = pricePlaces[unit] ?? 0
@@ -100,7 +102,7 @@ function dong({ value, unit, negative, half, continued }) {
     amount = foldedValue(value) * 10 ** places
   }
   if (half) amount += 10 ** places / 2
-  return Number.isInteger(amount) && amount >= 1000 && amount <= 100000000 ? amount : null
+  return validFabricPrice(amount) ? amount : null
 }
 
 const dollars = /(?<![\p{L}\d.,−-])(?:(?:us)?\$ ?(?<prefix>\d+(?:[.,]\d+)?)|(?<suffix>\d+(?:[.,]\d+)?) ?(?:đô(?: la)?|usd|\$))(?![\p{L}\d]|[.,]\d)/gu
@@ -108,7 +110,7 @@ const dollars = /(?<![\p{L}\d.,−-])(?:(?:us)?\$ ?(?<prefix>\d+(?:[.,]\d+)?)|(?
 function priceSpans(raw, cost) {
   const spans = []
   const text = plain(raw)
-  const cue = priceCue.test(text)
+  const cue = cost || priceCue.test(text)
   const usd = cost ? [...raw.matchAll(dollars)] : []
   // Reserve the prefix and value together so "$5/m" is not also read as 5 đồng/m.
   const local = mask(text, usd.map(m => ({ start: m.index, end: m.index + m[0].length })))
@@ -175,7 +177,7 @@ function priceSpans(raw, cost) {
     const anchor = left.match(priceCue)
     const bare = anchor ? bareGap.test(raw.slice(leftStart + anchor.index + anchor[0].length, match.index).trim()) :
       /^(?:ban(?: dai)?)?$/.test(left.trim())
-    const unclosed = !per && (hasUnit || !bare || !priceTail.test(right.trim()))
+    const unclosed = !per && (hasUnit || (!cost && !bare) || !priceTail.test(right.trim()))
     spans.push({ start, end, value: dong(match.groups), unsupported, unclosed, shorthand: !per && !currency })
   }
   return spans
@@ -183,19 +185,33 @@ function priceSpans(raw, cost) {
 
 const foreignCurrency = /(?!₫)\p{Sc}|(?:^|[^a-z])(?:usd|eur|euro|dollars?|(?<!so )do la|cny|rmb|jpy|yen|gbp|thb|baht|kip|riel|won|aud|cad)(?![a-z])/u
 
-// Cost may use a saved price only when there is no unconsumed price expression.
+// Exclude only the non-price operands before looking for a metre denominator.
+// A punctuation mark can end an order code, but not split a decimal price.
+const orderCode = /(?<!\p{L})(?:đơn|don) \d+(?![\p{L}\p{N}]|[.,]\d)/gu
+const optionCount = /(?<![\p{L}\p{N}])(?:[123]|một|mot|hai|ba) (?:phương án|phuong an)(?!\p{L})/gu
+const product = /(?<!\p{L})(?:mỗi|một|moi|mot) (?:áo|ao|sản phẩm|san pham|bộ|bo|chiếc|chiec|cái|cai|quần|quan)(?!\p{L})/gu
+const profitStart = / (?=(?:(?:có|co) )?(?:lời|loi|lỗ|lo|lãi|lai|lợi nhuận|loi nhuan)(?!\p{L}))/gu
+const numberWords = [...digits, 'mốt', 'tư', 'lăm', 'bẩy', 'mười', 'mươi', 'chục', 'trăm',
+  'nghìn', 'ngàn', 'triệu', 'tỷ', 'tỉ', 'rưỡi', 'nửa', 'đôi', 'vạn', 'tá']
+export const numberWord = new RegExp('(?<!\\p{L})(?:' + numberWords.flatMap(w => [w, plain(w)]).join('|') + ')(?!\\p{L})', 'u')
+
 export function readCostPrice(text, saved, rate) {
-  const now = scan(text, 'cost')
+  const input = normalize(text).replace(orderCode, ' ').replace(optionCount, ' ')
+  // “5 USD mỗi áo” is a product price. “5 USD/m thì mỗi áo” asks about scope.
+  const words = input.replace(product, (match, offset) =>
+    /(?:usd|đô|\$|đồng|vnd|₫|đ|\d(?:k|tr)?|nghìn|ngàn) $/u.test(input.slice(0, offset)) ? match : ' ')
+    .replace(profitStart, ' thì ')
+  const now = scan(words, 'cost')
   const rest = mask(now.text, now.prices)
-  const currency = /(?<!\p{L})(?:đô|đ|vnd|tệ|bảng|xu|yên nhật|đồng)(?!\p{L})/u
+    .replace(/(?<=(?:lãi|lai|lời|loi|lỗ|lo|vốn|von|nhuận|nhuan) )(?:không|khong)(?=\s*(?:[?!.,]|$))/gu, ' ')
+  const currency = /(?<!\p{L})(?:đô|đ|d|vnd|tệ|bảng|xu|yên nhật|đồng|dong|k|tr)(?!\p{L})/u
   const denominator = /\b(?:kg|ky|yard|yd|cuon|cay|met vuong|per|pound)\b/
-  if (foreignCurrency.test(plain(rest)) || /[\d₫]/.test(rest) ||
-      currency.test(rest.replace(/bao nhiêu đồng/gu, '')) || denominator.test(plain(rest))) return null
+  if (now.prices.length > 1 || numberWord.test(rest) || foreignCurrency.test(plain(rest)) ||
+      /[\p{N}₫]/u.test(rest) || currency.test(rest) || denominator.test(plain(rest))) return null
   if (!now.prices.length) return saved == null ? undefined : saved / rate
   const { price } = readPrice({ ...now, text: rest })
   if (!price) return null
-  if (now.prices.some(p => p.usd)) return now.prices.length === 1 ? price : null
-  return price / rate
+  return now.prices[0].usd ? price : price / rate
 }
 
 export function readPrice({ text, prices, remaining, mentions, extraNumber }, saved) {

@@ -1,5 +1,5 @@
 import { moneyText, plain, readCostPrice, vi } from './numbers.mjs'
-import { tabs, validOptions } from './knowledge.mjs'
+import { namedOption, validOptions } from './knowledge.mjs'
 import { validOrder } from './order.mjs'
 
 // Mirrors marker/costModel.ts on engine vertices. Keep the two price cases in
@@ -49,13 +49,7 @@ export function calculate(cell, sets, a, price, fob = true) {
 }
 
 function unitPrice(text, typed, a) {
-  // Ignore an order code as a price operand. Give readPrice a clause boundary
-  // after the price even when the user omits “thì” before the profit question.
-  const words = text.normalize('NFC').toLowerCase()
-    .replace(/(?<!\p{L})(?:đơn|don)\s+\d+(?![.,\p{L}\d])/gu, ' ')
-    .replace(/\s+(?=(?:(?:có|co) )?(?:lời|loi|lỗ|lo|lãi|lai|lợi nhuận|loi nhuan)(?!\p{L}))/gu, ' thì ')
-    .replace(/(?<=(?:lãi|lai|lời|loi|lỗ|lo|nhuận|nhuan) )(?:mỗi|một|moi|mot) (?:áo|ao|sản phẩm|san pham|bộ|bo|chiếc|chiec|cái|cai)(?!\p{L})/gu, ' ')
-  const price = readCostPrice(words, typed, a.rate)
+  const price = readCostPrice(text, typed, a.rate)
   return price === undefined ? a.quotePrice : price
 }
 
@@ -67,7 +61,7 @@ export function moneyPhrase(value, quote = false, format = moneyText) {
   return (value > 0 ? 'lãi ' : 'lỗ ') + format(value)
 }
 
-export async function cost(reply, { text, option, fabric_price }, loadPlan, explanation) {
+export async function cost(reply, { text, option, fabric_price, previous = [], turn_count = previous.length }, loadPlan, explanation) {
   const plan = await loadPlan()
   if (['running', 'queued'].includes(plan?.state)) {
     const state = plan.state === 'running' ? 'đang chạy' : 'đang chờ đến lượt'
@@ -76,9 +70,7 @@ export async function cost(reply, { text, option, fabric_price }, loadPlan, expl
   const missing = { ...reply, tab: 'order', message: 'Chưa có kế hoạch hoàn tất. Bạn mở Đơn hàng và chạy kế hoạch trước nhé.' }
   const valid = validOptions(plan)
   if (!valid.length) return missing
-  const named = plain(text.toLowerCase()).match(/\b(?:phuong an|pa|ban)\s*([abc])\b/)?.[1]
-    ?? text.match(/(?<!\p{L})([ABC])(?!\p{L})/u)?.[1]
-  const key = named?.toUpperCase() ?? option ?? plan.best
+  const key = namedOption(text) ?? option ?? plan.best
   if (!valid.some(o => o.key === key)) {
     return { ...reply, tab: 'compare', message: 'Chưa có kết quả cho phương án này. Bạn mở So sánh & duyệt để chọn phương án hợp lệ nhé.' }
   }
@@ -102,36 +94,38 @@ export async function cost(reply, { text, option, fabric_price }, loadPlan, expl
   const cutting = /\b(?:chi phi cat|tien cong|cong cat|cong trai)\b/.test(words)
   const material = /\b(?:tien vai|chi phi vai|het bao nhieu|ton bao nhieu)\b/.test(words)
   const asksProfit = /\b(?:loi nhuan|(?:loi|lai)(?! them\b)|lo)\b/.test(words)
-  const required = []
+  // Keep scope and sign together. Rotate only the lead, never the calculation.
+  const turn = (text.length + turn_count % 4) % 4
   const lines = []
-  if (formula) lines.push(formula)
+  const planName = 'phương án ' + key
+  if (formula) {
+    const intro = ['', 'Mình tính như sau. ', 'Cách tính là thế này. ', 'Mình dùng công thức sau. ']
+    lines.push(intro[turn] + formula)
+  }
   if (cutting) {
-    required.push('cong_cat')
-    lines.push('Công trải cắt dự kiến là ' + moneyText(labor))
+    const lead = ['Công trải cắt dự kiến là', 'Tiền công trải cắt vào khoảng',
+      'Mình ước tính công trải cắt là', 'Chi phí trải cắt ước tính là']
+    lines.push(lead[turn] + ' ' + moneyText(labor) + ' cho cả đơn')
   }
   if (material) {
-    required.push('tien_vai')
-    lines.push(`Bạn cần khoảng ${moneyText(fabric)} để mua ${vi(buy, 2)} m vải`)
+    const lead = ['Tiền vải cả đơn khoảng', 'Mình ước tính tiền vải là',
+      'Cả đơn cần khoảng', 'Bạn dự trù khoảng']
+    lines.push(lead[turn] + ' ' + moneyText(fabric) + ' để mua ' + vi(buy, 2) + ' m vải')
   }
-  if (quote) required.push('chenh_bao_gia')
-  if (formula || asksProfit || !required.length) {
-    required.push('loi_nhuan')
-    const perPiece = /\b(?:moi|mot|tung) (?:cai|ao|san pham|chiec|bo)\b/.test(words)
-    if (perPiece) required.push('moi_san_pham')
-    const rate = /\b(?:neu|gia vai|usd)\b|\d\s*(?:đô|k)/u.test(words) ? 'Ở giá ' + moneyText(price * a.rate) + '/m, ' : ''
-    const piece = perPiece ? ', tức ' + each + ' mỗi sản phẩm' : ''
-    lines.push(`${rate}phương án ${key} dự kiến ${outcome}${piece}${quote ? ', ' + comparison : ''}`)
-  } else if (quote) lines.push('Lợi nhuận dự kiến ' + comparison)
-  const values = {
-    loi_nhuan: [outcome, 'kết quả cả đơn, gồm cả lãi, lỗ hoặc hòa vốn'],
-    moi_san_pham: [each, 'kết quả mỗi sản phẩm, gồm cả lãi, lỗ hoặc hòa vốn'],
-    chenh_bao_gia: [comparison, 'cụm đầy đủ gồm hướng, số tiền và so sánh với báo giá'],
-    tien_vai: [moneyText(fabric), 'tiền mua vải'],
-    cong_cat: [moneyText(labor), 'tiền công trải cắt'],
-    so_met: [vi(buy, 2) + ' m', 'lượng vải cần mua'],
-    gia_vai: [moneyText(price * a.rate) + '/m', 'đơn giá vải'],
-    phuong_an: [key, 'chữ cái phương án đang tính'],
-    trang: [tabs.cost, 'tên trang có giả định'],
+  const perPiece = /\b(?:moi|mot|tung) (?:cai|ao|san pham|chiec|bo|quan)\b/.test(words)
+  if (formula || asksProfit || (!cutting && !material && !quote)) {
+    const rate = /\b(?:neu|gia vai|usd)\b|\$|\d\s*(?:đô|k)/u.test(words) ? ' với giá vải ' + moneyText(price * a.rate) + '/m' : ''
+    const lead = ['Với ' + planName + ', cả đơn dự kiến', 'Theo ' + planName + ', cả đơn',
+      'Mình tính theo ' + planName + ', cả đơn', 'Nếu chọn ' + planName + ', cả đơn dự kiến']
+    const piece = ['Với ' + planName + ', mỗi sản phẩm dự kiến', 'Tính theo ' + planName + ', mỗi sản phẩm',
+      'Bình quân mỗi sản phẩm ở ' + planName, 'Nếu chọn ' + planName + ', mỗi sản phẩm dự kiến']
+    if (perPiece) lines.push(piece[turn] + ' ' + each + rate)
+    if (!perPiece || /\b(?:ca don|tong)\b/.test(words)) lines.push(lead[turn] + ' ' + outcome + (perPiece ? '' : rate))
+  }
+  if (quote) {
+    const lead = ['Lợi nhuận cả đơn dự kiến', 'Theo ' + planName + ', lợi nhuận cả đơn',
+      'Lợi nhuận dự kiến của cả đơn', 'Với ' + planName + ', lợi nhuận cả đơn dự kiến']
+    lines.push(lead[turn] + ' ' + comparison)
   }
   const facts = [
     `Phương án ${key} · Cả đơn ${moneyPhrase(profit, false, money)} · ${moneyPhrase(profit / sets, false, money)}/sản phẩm`,
@@ -139,6 +133,5 @@ export async function cost(reply, { text, option, fabric_price }, loadPlan, expl
     `Vải: ${money(fabric)} (${vi(buy, 2)} m) · Công trải cắt: ${money(labor)}`,
     `FOB · Giá bán ${a.sale} USD, chi phí khác ${a.other} USD mỗi sản phẩm · Vải ${money(price * a.rate)}/m · Dự phòng ${a.reserve}% · Tỷ giá ${money(a.rate)}/USD`,
   ]
-  const message = lines.map(line => line[0].toUpperCase() + line.slice(1)).join('. ') + '.'
-  return { ...reply, tab: 'cost', option: key, message, facts, wording: { values, required, formula, options: [key] } }
+  return { ...reply, tab: 'cost', option: key, message: lines.join('. ') + '.', facts }
 }

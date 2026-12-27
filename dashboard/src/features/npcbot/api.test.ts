@@ -13,7 +13,7 @@ import { RunningItems, Completed, runSummary } from "./Result"
 import {
   orderPlan, acceptReply, ask, buildTrial, changedFields, chatTurn, createDraft, editSettings, expectedMinutes, firstPlan, followUpSettings, metresToMm, poll,
   plans, topicAnswer, topics, selectionSource, editTarget, variant, type Explanation,
-  moneyQuestion, editQuestion, runTarget, type Choice, type Waste, type Tab,
+  moneyQuestion, editQuestion, pendingAfterReply, runTarget, type Choice, type Waste, type Tab,
   pollProgress, progressClock, readSettings, refreshSelection, revise, run, upload, type Draft, type Plan, type Progress, type Settings,
 } from "./api"
 
@@ -490,7 +490,7 @@ test.each(["clarify", "refuse", "navigate"])("hỏi %s chỉ gửi bản nháp v
   const [url, init] = fetch.mock.calls[0]
   expect(url).toBe("/api/ai/ask")
   expect(JSON.parse(init.body)).toEqual({
-    ...source, text: "Thêm hai mét", draft: current, previous: previous.slice(1),
+    ...source, text: "Thêm hai mét", draft: current, turn_count: 3, previous: previous.slice(1),
   })
 })
 
@@ -1192,4 +1192,32 @@ test("reopening a conversation refreshes only its own plan and keeps its option"
   expect(orderPlan([page, fresh], "228", chosen, undefined, undefined, discussed, false))
     .toEqual({ ...page, option: "C" })
   expect(() => orderPlan([page], "228", chosen, undefined, undefined, discussed, true)).toThrow()
+})
+
+test("clarification keeps the original trial until answered or dismissed", () => {
+  const runs = [{ id: "later", done: true }, { id: "first", done: true }]
+  const pending = pendingAfterReply(moneyQuestion("first"), null, { intent: "clarify", message: "Giá vải?" })
+  expect(pending.runId).toBe("first")
+  const edited = editQuestion({ text: "", runId: pending.runId }, "85k/m")
+  expect(runTarget(runs, edited)?.id).toBe("first")
+  const refused = pendingAfterReply(edited, null, { intent: "refuse", message: "" })
+  expect(refused.runId).toBe("first")
+  expect(editQuestion(edited, "").runId).toBeUndefined()
+  const answered = pendingAfterReply(edited, null, {
+    intent: "choose", message: "", title: "Lượt chạy thử", tab: null, price: 85000, best: null, warning: null, rows: [],
+  })
+  expect(answered.runId).toBeUndefined()
+})
+
+test("pending order survives other answers until replacement", () => {
+  const before = { width: 1500, order: [{ size: "M", quantity: 2 }] }
+  const preview = { intent: "order" as const, before, after: { ...before, width: 1450 },
+    change: { order_id: "abc", width: 1450, order: null }, message: "Đổi khổ" }
+  const question = { text: "Giải thích" }
+  const explanation = { intent: "explain" as const, message: "", topics: [], related: [], facts: [], tab: null }
+  expect(pendingAfterReply(question, preview, explanation).preview).toBe(preview)
+  expect(pendingAfterReply(question, preview, { intent: "refuse", message: "" }).preview).toBe(preview)
+  const replacement = { ...preview, message: "Đổi lại" }
+  expect(pendingAfterReply(question, preview, replacement).preview).toBe(replacement)
+  expect(pendingAfterReply(question, null, explanation).preview).toBeNull()
 })

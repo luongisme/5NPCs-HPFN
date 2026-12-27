@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { ChevronDown, CircleHelp, Send, Upload, X } from "lucide-react"
 import {
-  acceptReply, ask, chatTurn, editQuestion, followUpSettings, health, moneyQuestion, modeNames, plans, planWarnings, poll, orderPlan,
+  acceptReply, ask, chatTurn, editQuestion, followUpSettings, health, moneyQuestion, pendingAfterReply, modeNames, plans, planWarnings, poll, orderPlan,
   createDraft, run, runTarget, selectable, variant, type OrderPreview, type Uploaded,
   selectionSource, topicAnswer, topics, upload, type CatalogTopic, type Topic,
   type Draft, type Exchange, type Plan, type Question, type Selection, type SelectionSnapshot, type Tab, type Trial,
@@ -156,7 +156,8 @@ function contextFor(plan?: Plan) {
   const { prices } = getState()
   const approved = owner && approvedPlan(owner)
   return {
-    option: plan.option, fabric_price: owner && prices[owner] || undefined,
+    option: plan.option ?? (approved && approved.planId === plan.plan_id ? approved.option : undefined),
+    fabric_price: owner && prices[owner] || undefined,
     approved: approved && approved.planId === plan.plan_id && (!plan.option || plan.option === approved.option) || undefined,
   }
 }
@@ -190,6 +191,8 @@ export default function NpcBot({ active, goTo }: Props) {
   const [runError, setRunError] = useState("")
   const [runs, setRuns] = useState<ChatRun[]>([])
   const [warnings, setWarnings] = useState<string[]>([])
+  const [pendingRunId, setPendingRunId] = useState<string>()
+  const linkedQuestion = pendingRunId ? { ...question, runId: pendingRunId } : question
   const input = useRef<HTMLTextAreaElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
 
@@ -213,6 +216,7 @@ export default function NpcBot({ active, goTo }: Props) {
   }, [])
 
   function priceRun(id: string) {
+    setPendingRunId(undefined)
     setQuestion(moneyQuestion(id))
     input.current?.focus({ preventScroll: true })
   }
@@ -245,6 +249,7 @@ export default function NpcBot({ active, goTo }: Props) {
     setAskError("")
     changeDraft(null)
     setRuns([])
+    setPendingRunId(undefined)
     setQuestion(q => ({ text: q.text }))
   }
 
@@ -389,7 +394,7 @@ export default function NpcBot({ active, goTo }: Props) {
   async function send(user: string, topicId?: string) {
     if (busy || (!topicId && (!canSend || !user.trim()))) return
     const sent = selection.current
-    const target = runTarget(runs, question)
+    const target = runTarget(runs, linkedQuestion)
     if (!topicId) {
       input.current?.focus({ preventScroll: true })
       setQuestion({ text: "" })
@@ -398,10 +403,12 @@ export default function NpcBot({ active, goTo }: Props) {
     setAskError("")
     try {
       const reply = topicId ? await topicAnswer(topicId, source.plan_id) :
-        await ask(source, user, base, history, target?.id, question.runId && target ? true : undefined, order?.data, contextFor(plan))
+        await ask(source, user, base, history, target?.id, linkedQuestion.runId && target ? true : undefined, order?.data, contextFor(plan))
       if (!acceptReply(sent, selection.current)) return
-      setOrderPreview(reply.intent === "order" ? reply : null)
-      setOrderError("")
+      const next = pendingAfterReply(linkedQuestion, orderPreview, reply)
+      if (!topicId) setPendingRunId(next.runId)
+      setOrderPreview(next.preview)
+      if (reply.intent === "order") setOrderError("")
       const turn = chatTurn(user, reply, draft, target?.number)
       setHistory([...history, turn.exchange])
       if (turn.destination) setDestination({ tab: turn.destination, option: turn.exchange.option })
@@ -481,6 +488,8 @@ export default function NpcBot({ active, goTo }: Props) {
         onChange={changeDraft} onRun={start} />}
     </Conversation>
     <div className="py-2 sm:py-3">
+      {linkedQuestion.runId && <button className="npc-chip mb-1" disabled={busy}
+        onClick={() => { setPendingRunId(undefined); setQuestion({ text }) }}>Bỏ liên kết với lượt thử <X aria-hidden="true" /></button>}
       {askError && <p role="alert" className="mb-2">{askError}</p>}
       {draft && !base && <p role="alert" className="mb-2">Kiểm tra lại thiết lập chung trước khi gửi.</p>}
       <div className="flex items-end gap-1 rounded-lg border border-(--border-strong) bg-(--surface) p-1 focus-within:border-(--ring) focus-within:ring-1 focus-within:ring-(--ring)">
@@ -488,7 +497,10 @@ export default function NpcBot({ active, goTo }: Props) {
           <span className="sr-only">Yêu cầu của bạn</span>
           <textarea className="block max-h-[calc(5lh+1.25rem)] min-h-11 w-full resize-none overflow-y-auto px-2 py-2.5 text-base leading-6 font-normal outline-none! placeholder:text-(--fg-muted)"
             ref={input} value={text} rows={1} maxLength={500} placeholder="Ví dụ, bàn cắt dài 5 mét"
-            disabled={reason !== ""} readOnly={asking} onChange={e => setQuestion(editQuestion(question, e.target.value))}
+            disabled={reason !== ""} readOnly={asking} onChange={e => {
+              if (!e.target.value.trim()) setPendingRunId(undefined)
+              setQuestion(editQuestion(question, e.target.value))
+            }}
             onKeyDown={e => {
               if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing || e.keyCode === 229) return
               e.preventDefault()

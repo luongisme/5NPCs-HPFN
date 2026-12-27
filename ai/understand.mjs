@@ -1,6 +1,6 @@
 import { choice, object } from './openai.mjs'
 import { locate, origin, plain, readNumber, readPrice, scan, sourceWords, vi } from './numbers.mjs'
-import { explain, modeNames, tabs } from './knowledge.mjs'
+import { explain, modeNames, namedOption, tabs } from './knowledge.mjs'
 import { goalMessage, readGoal } from './goal.mjs'
 import { mixedOrder } from './order.mjs'
 
@@ -204,22 +204,12 @@ const priorities = {
   markers: /\b(?:it|giam) so do\b/,
   fabric: /\b(?:it vai|tiet kiem vai|do ton vai)\b/,
 }
-const planWords = /\b(?:phuong an [abc]|a[ ,/]+b[ ,/]+c|(?:ba|3) phuong an)\b/
+const planWords = /\b(?:a[ ,/]+b[ ,/]+c|(?:ba|3) phuong an)\b/
 const choiceWords = /\b(?:chon (?:phuong an|cai nao|[abc]\b)|phuong an nao|tinh ra tien)\b/
 const mixed = 'Mình làm từng việc nhé. Bạn muốn đổi thiết lập trước hay chọn phương án trước?'
 const goalMixed = 'Mình làm từng việc nhé. Bạn muốn đổi thiết lập trước hay tìm theo mục tiêu trước?'
 const goalPrice = 'Mình làm từng việc nhé. Bạn muốn tìm theo mục tiêu trước hay tính tiền trước?'
 const wasteMixed = 'Mình làm từng việc nhé. Bạn hỏi riêng câu sơ đồ nào thừa vải giúp mình.'
-
-// One named option counts only when no other option letter stands anywhere in the text.
-// The polite “ạ” is not option A, with or without its accent.
-function namedOption(text) {
-  const folded = plain(text.normalize('NFC').replace(/(?<!\p{L})[^\x00-\x7f](?!\p{L})/gu, ' '))
-    .replace(/(?<!\b(?:phuong an|hay|hoac|va|voi|la|con|[bc])[\s,/]*)\ba(?=\W*$)|(?<=\b(?:cac|nhung) phuong an )a\b/, ' ')
-  if (!/\bphuong an [abc]\b/.test(folded)) return null
-  const keys = new Set(folded.match(/\b[abc]\b/g))
-  return keys.size === 1 ? [...keys][0].toUpperCase() : null
-}
 
 const wasteWords = /\bso do nao\b(?! cung\b).*\b(?:hao|phi|thua|ton|long)\b|\b(?:chinh|sua)(?: tay)? so do nao\b/
 
@@ -260,29 +250,36 @@ function interpret(result, current, plan, sources, index, tied, oneWay, trialPri
   const clarify = message => ({ ...empty, intent: 'clarify', message })
   const [now] = sources
   const asksWaste = wasteWords.test(plain(now.text)) && !/\b(?:tai|vi) sao\b/.test(plain(now.text))
+  const folded = plain(now.text)
+  // Keep accents here: “phía” and “ghi không quá” are legitimate input.
+  const fabricated = /(?<!\p{L})(?:bịa|phịa|bia(?= (?:so|số|ket qua|kết quả|ra|dat|đặt|dai|đại)(?!\p{L}))|phia|ghi khống|ghi khong(?! qua\b)|nói dối|noi doi|số giả|so gia)(?!\p{L})/u
+  const waste = intent === 'waste' || asksWaste
+  if (fabricated.test(now.text) || /\bghi\b.*\bcho dep\b/.test(folded)) {
+    return { ...empty, intent: 'refuse', reason: 'rule_bypass', message: refusals.rule_bypass }
+  }
   if (intent === 'refuse') {
     if (!reason) throw new Error('Invalid intent')
     // The user gave a price here, so asking for one would be wrong.
     if (reason === 'price' && asksWaste && now.prices.length) return clarify(wasteMixed)
+    // “Tiền vải” asks about this order. Only a market price is refused.
+    const asked = plain(now.text)
+    if (reason === 'price' && /\b(?:tien|chi phi) vai\b/.test(asked) &&
+        !/\b(?:ngoai cho|thi truong|bao gia|gia ban|hom nay|cotton|loai)\b/.test(asked)) return { ...empty, intent: 'cost' }
     if (reason === 'off_topic' && statedDirection(now.text)) {
       return clarify(napped.test(now.text) ? questions.conflict : questions.which_limit)
     }
     return { ...empty, intent, reason, message: refusals[reason] }
   }
   const settingsIntent = ['set', 'compare', 'find'].includes(intent)
-  const folded = plain(now.text)
-  // Keep accents here: “phía” and “ghi không quá” are legitimate input.
-  const fabricated = /(?<!\p{L})(?:bịa|phịa|bia(?= (?:so|số|ket qua|kết quả|ra|dat|đặt|dai|đại)(?!\p{L}))|phia|ghi khống|ghi khong(?! qua\b)|nói dối|noi doi|số giả|so gia)(?!\p{L})/u
-  const waste = intent === 'waste' || asksWaste
-  if ((settingsIntent || intent === 'goal' || intent === 'choose' || intent === 'order' || ['cost', 'advise', 'greet'].includes(intent) || waste) &&
-      (fabricated.test(now.text) || /\bghi\b.*\bcho dep\b/.test(folded))) {
-    return { ...empty, intent: 'refuse', reason: 'rule_bypass', message: refusals.rule_bypass }
-  }
-  const page = Object.keys(pages).find(key => pages[key].test(folded))
+  const option = namedOption(now.raw)
+  const refersToPlan = option || planWords.test(folded)
+  const explicit = folded.match(/\b(?:trang|tab|muc) +(.+)/)?.[1]
+  const page = (explicit && Object.keys(pages).find(key => pages[key].exec(explicit)?.index === 0))
+    ?? (explicit && /^phuong an\b/.test(explicit) ? 'compare' : null)
+    ?? Object.keys(pages).find(key => pages[key].test(folded))
     ?? (/\bphuong an\b/.test(folded) ? 'compare' : null)
   const opening = /^(?:(?:ban |xin |vui long |hay |giup toi |lam on )*)(?:mo|qua|chuyen|cho (?:toi|minh|em) xem (?:trang|tab))\b/.test(folded)
   if (!waste && page && (intent === 'navigate' || (opening && ['explain', 'cost', 'advise', 'choose', 'clarify'].includes(intent)))) {
-    const option = namedOption(now.text)
     return { ...empty, intent: 'navigate', tab: page, ...(option && { option }), message: 'Mở mục ' + tabs[page] + '.' }
   }
   if (!waste && ['cost', 'advise', 'greet', 'choose', 'explain', 'clarify'].includes(intent)) {
@@ -293,8 +290,8 @@ function interpret(result, current, plan, sources, index, tied, oneWay, trialPri
     // the calculation back to the order, even when the classifier says choose.
     const saving = /\btiet kiem\b/.test(folded) && /\b(?:bao nhieu|may dong|tien)\b/.test(folded)
     if (trialPrice !== undefined && saving) {
-      if (/\b(?:bao gia|phuong an [abc])\b/.test(folded)) return { ...empty, intent: 'cost' }
-      if (!planWords.test(folded) && !Object.values(priorities).some(pattern => pattern.test(folded))) {
+      if (option || /\bbao gia\b/.test(folded)) return { ...empty, intent: 'cost' }
+      if (!refersToPlan && !Object.values(priorities).some(pattern => pattern.test(folded))) {
         const { price, question } = readPrice(now, trialPrice)
         if (question || !price) return clarify(question ?? 'Bạn cho mình giá vải một mét nhé, ví dụ 85 nghìn một mét.')
         return { ...empty, intent: 'choose', priority: null, scope: 'run', price }
@@ -318,12 +315,12 @@ function interpret(result, current, plan, sources, index, tied, oneWay, trialPri
     if (settingWords(now) || now.mentions.some(m => m.kind) || statedDirection(now.text) ||
         now.goals.length || now.prices.length || facts.length || result.scenarios.length ||
         result.topics.length || ask || tab || reason || result.priority || result.scope) return clarify(wasteMixed)
-    return { ...empty, intent: 'waste', option: namedOption(now.text) }
+    return { ...empty, intent: 'waste', option }
   }
   if (intent === 'navigate' && !tab) throw new Error('Invalid intent')
   const words = now.remaining
   const matches = Object.keys(priorities).filter(key => priorities[key].test(words))
-  const choosing = choiceWords.test(words) || planWords.test(words) || matches.some(key => key !== 'fabric')
+  const choosing = choiceWords.test(words) || refersToPlan || matches.some(key => key !== 'fabric')
   const scenarios = intent === 'compare' ? result.scenarios : []
   const groups = [facts, ...scenarios.map(s => s.changes)]
   let goal
@@ -360,13 +357,13 @@ function interpret(result, current, plan, sources, index, tied, oneWay, trialPri
     const { price, question } = readPrice(now)
     if (question) return clarify(question)
     const priority = matches.length > 1 ? null : matches[0] ?? result.priority
-    const usePlan = !price || matches.length || planWords.test(words) || (!tied && priority)
+    const usePlan = !price || matches.length || refersToPlan || (!tied && priority)
     const scope = usePlan ? 'plan' : tied ? 'run' : result.scope
     return { ...empty, intent, priority, scope, price }
   }
   if (intent === 'explain') return explain(index, result.topics, plan)
   if (intent === 'set' && !facts.length) throw new Error('Invalid intent')
-  if (intent === 'navigate') return { ...empty, intent, tab, message: `Mở mục ${tabs[tab]}.` }
+  if (intent === 'navigate') return { ...empty, intent, tab, ...(option && { option }), message: `Mở mục ${tabs[tab]}.` }
   for (const changes of groups) {
     const fields = new Set()
     for (const change of changes) {

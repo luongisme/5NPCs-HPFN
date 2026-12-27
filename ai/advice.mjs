@@ -5,9 +5,10 @@ const states = { done: 'đã xong', stopped: 'đã dừng', failed: 'thất bạ
 const complete = p => ['done', 'stopped'].includes(p?.state) && ['A', 'B', 'C'].includes(p.best)
   && Number.isFinite(p.total_m) && p.total_m > 0
 
-export function advise(reply, plan, plans, { approved, text }, detail) {
+export function advise(reply, plan, plans, { approved, option, text }, detail) {
   if (plan?.state === 'stopped') {
     const valid = validOptions(detail)
+    if (!valid.some(o => o.key === option)) option = undefined
     const best = valid.find(o => o.key === detail.best) ?? valid.find(o => o.key === plan.best) ?? valid[0]
     const summary = plan
     const same = best && best.key === summary.best
@@ -47,33 +48,32 @@ export function advise(reply, plan, plans, { approved, text }, detail) {
     const efficiency = Number.isFinite(plan.efficiency) && plan.efficiency >= 0 && plan.efficiency <= 100
     values.phuong_an = [plan.best, 'chữ cái phương án ít vải nhất của lần này']
     options.push(plan.best)
-    values.so_met = [vi(plan.total_m, 2) + ' m', 'lượng vải lần này']
-    if (efficiency) values.hieu_suat = [vi(plan.efficiency, 2) + '%', 'hiệu suất']
-    facts.push(`Phương án ${plan.best} · ${values.so_met[0]}` + (efficiency ? ' · Hiệu suất ' + values.hieu_suat[0] : ''))
+    facts.push(`Phương án ${plan.best} · ${vi(plan.total_m, 2)} m` + (efficiency ? ' · Hiệu suất ' + vi(plan.efficiency, 2) + '%' : ''))
     lead = `Phương án ${plan.best} dùng ít vải nhất trong lần này.`
   }
-  const saved = plan?.order_name ? plans.filter(p => p?.order_name === plan.order_name && complete(p)) : []
+  const saved = plans.filter(p => complete(p) && (plan?.order_key && p.order_key
+    ? p.order_key === plan.order_key : plan?.order_name && p.order_name === plan.order_name))
   if (saved.length && !run) {
     const best = saved.reduce((a, b) => b.total_m < a.total_m ? b : a)
     const top = done && plan.total_m === best.total_m
-    values.so_lan_chay = [vi(saved.length), 'số lần chạy đã lưu']
-    values.it_nhat = [vi(best.total_m, 2) + ' m', 'mức ít vải nhất đã lưu', !done ? '' : top ? 'bằng lần này' : 'thấp hơn lần này']
+    const minimum = vi(best.total_m, 2) + ' m'
     values.ban_tot = [best.best, 'chữ cái phương án tốt nhất đã lưu']
     options.push(best.best)
     if (Object.hasOwn(modeNames, best.mode)) values.huong = [modeNames[best.mode], 'hướng của lần ít vải nhất']
     const direction = values.huong ? ' · ' + values.huong[0] : ''
-    facts.push(`${saved.length} lần chạy · Ít vải nhất ${values.it_nhat[0]} (phương án ${best.best})${direction}`)
+    facts.push(`${saved.length} lần chạy · Ít vải nhất ${minimum} (phương án ${best.best})${direction}`)
     if (done) {
       facts.push(top ? 'Lần này đạt mức ít vải nhất.' : 'Lần này chưa phải lần ít vải nhất.')
       if (/\b(?:tot|on|danh gia)\b/.test(words)) {
-        required.push('so_met')
-        lead = top ? `Bạn đã đạt mức ít vải nhất trong các lần chạy đã lưu, ${values.so_met[0]}.`
-          : `Lần này dùng ${values.so_met[0]}, còn lần tốt nhất chỉ cần ${values.it_nhat[0]}.`
+        const metres = vi(plan.total_m, 2) + ' m'
+        lead = top ? `Bạn đã đạt mức ít vải nhất trong các lần chạy đã lưu, ${metres}.`
+          : `Lần này dùng ${metres}, còn lần tốt nhất chỉ cần ${minimum}.`
       }
     }
   }
-  const wording = { values, required, options, leaders: { fabric: options } }
-  return { ...reply, ...(done && !run && { option: plan.best }), message: [lead, next].filter(Boolean).join(' '), tab, facts, wording }
+  const wording = { values, required, options, leaders: { fabric: options }, prefix: done && !run ? lead : '' }
+  const target = tab === 'compare' ? plan.best : option ?? plan?.best
+  return { ...reply, ...(done && !run && { option: target }), message: [lead, next].filter(Boolean).join(' '), tab, facts, wording }
 }
 
 export function greet(reply, text) {

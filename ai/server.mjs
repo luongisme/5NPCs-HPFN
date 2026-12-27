@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { createGzip } from 'node:zlib'
 import { pricedModel, provider } from './openai.mjs'
 import { understand, understanding, validSettings } from './understand.mjs'
+import { validFabricPrice } from './numbers.mjs'
 import { cost } from './cost.mjs'
 import { advise, greet } from './advice.mjs'
 import { compose } from './compose.mjs'
@@ -11,7 +12,7 @@ import { choose } from './choose.mjs'
 import { waste } from './waste.mjs'
 import { readOrderChange, validOrder } from './order.mjs'
 import { createRuns, validId } from './runs.mjs'
-import { explain, loadKnowledge } from './knowledge.mjs'
+import { explain, loadKnowledge, validOptions } from './knowledge.mjs'
 
 const prefix = '/api/ai/'
 const defaults = {
@@ -105,9 +106,10 @@ async function ask(body, ai, engine, index, runs, composeTimeoutMs) {
   const { text, previous = [], draft, plan_id, order_id, tied = false, one_way = false } = body
   const short = value => typeof value === 'string' && [...value].length <= 500
   if (typeof tied !== 'boolean' || typeof one_way !== 'boolean') fail(400)
+  if (body.turn_count !== undefined && (!Number.isSafeInteger(body.turn_count) || body.turn_count < 0)) fail(400)
   if (body.option != null && !['A', 'B', 'C'].includes(body.option)) fail(400)
   if (body.approved != null && typeof body.approved !== 'boolean') fail(400)
-  if (body.fabric_price != null && (!Number.isFinite(body.fabric_price) || body.fabric_price <= 0)) fail(400)
+  if (body.fabric_price != null && !validFabricPrice(body.fabric_price)) fail(400)
   if (body.order !== undefined && !validOrder(body.order)) fail(400)
   if (Object.hasOwn(body, 'run_id') && (typeof body.run_id !== 'string' ||
       !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(body.run_id))) fail(400)
@@ -163,6 +165,9 @@ async function ask(body, ai, engine, index, runs, composeTimeoutMs) {
     }
   } else if (result.intent === 'cost') {
     result = await cost(result, body, loadPlan, index.get('profit')?.answer)
+  } else if (result.intent === 'navigate' && result.option) {
+    const valid = validOptions(await loadPlan())
+    if (!valid.some(o => o.key === result.option)) delete result.option
   } else if (result.intent === 'advise') {
     if (planError && planError.status !== 404) throw planError
     result = advise(result, plan, plans, body, plan?.state === 'stopped' ? await loadPlan() : undefined)

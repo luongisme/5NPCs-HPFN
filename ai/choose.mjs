@@ -69,9 +69,6 @@ function planChoice(plan, priority, price) {
   const leaders = {}
   const values = {
     phuong_an: [pick.key, 'chữ cái phương án nên chọn', priority ? 'ít ' + units[priority] + ' nhất' : 'ít vải nhất'],
-    so_met: [vi(pick.total_m, 2) + ' m', 'lượng vải của phương án đề xuất'],
-    so_ban: [vi(pick.spreads) + ' bàn trải', 'số bàn trải của phương án đề xuất'],
-    so_so_do: [vi(pick.markers) + ' sơ đồ', 'số sơ đồ của phương án đề xuất'],
   }
   for (const [kind, field] of Object.entries(measures)) {
     const min = lowest(rows, field)[field]
@@ -83,9 +80,6 @@ function planChoice(plan, priority, price) {
   let message = recommendation(rows, priority, fabric, winner)
   if (price !== null) {
     const option = pick
-    values.tien_vai = [moneyText(option.amount), 'tiền vải của phương án đề xuất']
-    values.gia_vai = [moneyText(price) + '/m', 'đơn giá vải']
-    required.push('tien_vai')
     message += ` Với giá ${moneyText(price)}/m, ${option.key} cần ${moneyText(option.amount)} tiền vải.`
     if (option.amount > fabric.amount) {
       message += ` ${option.key} tốn thêm ${moneyText(option.amount - fabric.amount)} so với ${fabric.key}.`
@@ -102,12 +96,6 @@ function runChoice({ items: all, best, goal, reached_id }, price) {
   const winner = items.find(it => it.id === best)
   const rate = `giá ${moneyText(price)}/m`
   const warning = winner ? modeWarning(items[0].settings, winner.settings) : null
-  const values = { gia_vai: [moneyText(price) + '/m', 'đơn giá vải'] }
-  const required = []
-  if (base.amount !== null) {
-    values.tien_vai = [moneyText(base.amount), 'tiền vải khi giữ nguyên thiết lập']
-    required.push('tien_vai')
-  }
   let message
   if (base.amount === null) {
     message = 'Chưa có kết quả gốc để so sánh.'
@@ -115,17 +103,13 @@ function runChoice({ items: all, best, goal, reached_id }, price) {
     message = `Thiết lập này cần ${moneyText(base.amount)} tiền vải với ${rate}.`
   } else if (winner?.verdict === 'less' || (goal && winner && winner !== items[0])) {
     const saved = base.amount - rows.find(r => r.key === best).amount
-    values.tiet_kiem = [moneyText(saved), 'tiền tiết kiệm so với thiết lập gốc']
-    values.phuong_an = [winner.id, 'mã lượt tiết kiệm nhất']
-    required.splice(0, 1, 'tiet_kiem', 'phuong_an')
     message = `Với ${rate}, ${winner.label} tiết kiệm ${moneyText(saved)} so với khi giữ nguyên thiết lập.`
   } else {
     message = `Chưa thấy cách nào tiết kiệm rõ. Giữ nguyên thiết lập cần ${moneyText(base.amount)} tiền vải với ${rate}.`
   }
   if (warning) message += ' ' + warning
   const badge = base.amount === null ? reached_id ?? null : best
-  return { message, title: 'Lượt chạy thử', rows, price, best: items.length > 1 ? badge : null, warning, tab: null,
-    wording: { values, required, suffix: warning } }
+  return { message, title: 'Lượt chạy thử', rows, price, best: items.length > 1 ? badge : null, warning, tab: null }
 }
 
 export async function choose({ priority, scope, price, ...reply }, run, loadPlan) {

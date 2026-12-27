@@ -65,14 +65,6 @@ export async function waste({ option: named, ...reply }, plan_id, loadPlan) {
   if (detail === undefined) return clarify(noPlan)
   const { rows, total } = rank(detail)
   const winner = total < 0.005 ? null : rows[0]
-  const values = { phuong_an: [option, 'chữ cái phương án đang xem', winner ? '' : 'không có vải thừa'] }
-  if (winner) {
-    values.so_do = [vi(winner.marker_id), 'mã sơ đồ thừa nhiều vải nhất']
-    values.so_met = [vi(winner.waste_m, 2) + ' m', 'vải thừa của sơ đồ đó']
-    values.so_lop = [vi(winner.plies) + ' lớp', 'tổng số lớp']
-    values.hieu_suat = [vi(winner.efficiency, 2) + '%', 'hiệu suất sơ đồ đó']
-  }
-  const wording = { values, required: winner ? ['so_do'] : ['phuong_an'], options: [option] }
-  return { ...reply, wording, message: describe(option, rows, total, winner), title: 'Vải thừa theo sơ đồ',
+  return { ...reply, message: describe(option, rows, total, winner), title: 'Vải thừa theo sơ đồ',
     plan_id, option, marker_id: winner?.marker_id ?? null, rows }
 }

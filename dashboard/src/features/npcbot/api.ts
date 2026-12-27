@@ -319,6 +319,16 @@ export const moneyQuestion = (runId: string): Question => ({
 export const editQuestion = (current: Question, text: string): Question =>
   text.trim() ? { ...current, text } : { text }
 
+// A price clarification belongs to the selected card even if a newer run finishes.
+// Only an answer with money consumes that tie. Source changes reset both states.
+export function pendingAfterReply(question: Question, preview: OrderPreview | null, reply: Reply) {
+  const answered = (reply.intent === "choose" && reply.price != null) || reply.intent === "cost"
+  return {
+    runId: answered ? undefined : question.runId,
+    preview: reply.intent === "order" ? reply : preview,
+  }
+}
+
 // Danh sách theo thứ tự gửi mới nhất trước, dù lượt cũ có thể xong sau.
 export function runTarget(runs: { id: string, done?: boolean }[], question: Question) {
   const index = runs.findIndex(r => r.done && (!question.runId || r.id === question.runId))
@@ -356,6 +366,7 @@ export function chatTurn(user: string, reply: Reply, draft: Draft | null = null,
 export function ask(source: Source, text: string, draft: Settings | null, previous: Exchange[], run_id?: string, tied?: boolean, order?: Order, context?: Context) {
   return post<Reply>("/api/ai/ask", JSON.stringify({
     ...source, text, draft, run_id, tied, order, approved: context?.approved,
+    turn_count: previous.length > 2 ? previous.length : undefined,
     option: context?.option ?? undefined, fabric_price: context?.fabric_price ?? undefined,
     one_way: previous.findLast(p => p.one_way !== undefined)?.one_way || undefined,
     previous: previous.filter(p => p.user && !p.refused).slice(-2).map(({ user, bot, choice, waste, explanation, guidance }) => ({

@@ -6,6 +6,22 @@ export const tabs = {
   list: 'Danh sách đơn hàng', order: 'Đơn hàng', marker: 'Giác sơ đồ',
   compare: 'So sánh & duyệt', cost: 'Chi phí & lợi nhuận', report: 'Bàn giao',
 }
+// Keep accents and case until after identifying standalone option letters.
+// Lowercase alternatives still make “phương án b hay a” ambiguous.
+export function namedOption(raw) {
+  const text = raw.normalize('NFC').replace(/\s+/gu, ' ')
+  const keys = new Set()
+  for (const match of text.matchAll(/(?<![\p{L}\p{N}])[abc](?![\p{L}\p{N}])/giu)) {
+    const before = text.slice(0, match.index).toLowerCase()
+    const letter = match[0]
+    const named = /(?<!\p{L})(?:phương án|phuong an|pa|bản) $/u.test(before)
+    const alternative = /(?:\b(?:hay|hoặc|hoac|và|va|với|voi|là|la|còn|con) |[abc] *[,/] *)$/u.test(before)
+    if (letter === 'a' && /(?:cac|nhung) phuong an $/.test(before)) continue
+    if (named || letter === letter.toUpperCase() || (alternative && keys.size)) keys.add(letter.toUpperCase())
+  }
+  return keys.size === 1 ? [...keys][0] : null
+}
+
 // Detail responses carry validity flags. A stopped run can still have usable output.
 export function validOptions(plan) {
   if (!['done', 'stopped'].includes(plan?.state) || !Array.isArray(plan.options)) return []
