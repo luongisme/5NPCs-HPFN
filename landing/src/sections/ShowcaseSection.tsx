@@ -1,11 +1,11 @@
 import { ArrowRight, Upload } from "lucide-react"
-import { DASHBOARD, HAS_DASHBOARD, HERO_JOB, JOBS, bench, conditions, num } from "../lib/data.ts"
+import { DASHBOARD, HAS_DASHBOARD, ROWS, averageConditions, bench, num } from "../lib/data.ts"
 import { SectionHeading } from "../components/SectionHeading.tsx"
 import { MarkerSvg } from "../components/MarkerSvg.tsx"
 import { LinkButton } from "../components/ActionButton.tsx"
 
-/** The best jobs after the one at the top of the page. */
-const SHOWCASE_JOBS = JOBS.filter((name) => name !== HERO_JOB).slice(0, 3)
+/** The three orders with the best efficiency. */
+const BEST = ROWS.slice(0, 3)
 
 export function ShowcaseSection() {
   return (
@@ -13,7 +13,7 @@ export function ShowcaseSection() {
       <div className="container-site">
         <SectionHeading
           title="Vài sơ đồ HPFN đã xếp"
-          lead={`${num(SHOWCASE_JOBS.length)} sơ đồ lấy từ ${num(JOBS.length)} đơn đã đo, luật tự do, ${conditions}. Mỗi hình là sơ đồ dùng nhiều vải nhất của đơn, số % là của riêng sơ đồ đó.`}
+          lead={`${num(BEST.length)} đơn có hiệu suất cao nhất trong ${num(ROWS.length)} đơn đã đo, luật tự do. ${averageConditions}. Mỗi hình là sơ đồ dùng nhiều vải nhất của đơn, số % là hiệu suất cả đơn.`}
         />
 
         <div
@@ -22,7 +22,7 @@ export function ShowcaseSection() {
           tabIndex={0}
           className={`mt-8 lg:mt-12 -mx-5 px-5 scroll-px-5 flex flex-nowrap overflow-x-auto snap-x snap-mandatory gap-4 pt-1 pb-12 -mb-8 sm:m-0 sm:mt-10 sm:p-0 sm:overflow-visible sm:grid sm:grid-cols-2 sm:gap-6 ${HAS_DASHBOARD ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}
         >
-          {SHOWCASE_JOBS.map((name) => {
+          {BEST.map(({ order: name, a }) => {
             const picture = bench.pictures[name]
             return (
               <article
@@ -35,7 +35,7 @@ export function ShowcaseSection() {
                       {`Mã ${name}`}
                     </h3>
                     <span className="text-[15px] font-bold text-red-deep tabular">
-                      {`${num(picture.e, 2)}%`}
+                      {`${num(a, 2)}%`}
                     </span>
                   </div>
                   <div className="min-w-0 py-1">

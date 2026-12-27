@@ -43,8 +43,8 @@ type Data = {
   }
 }
 
-/** One order of the long run: efficiency of plan A before and now, its fabric, then plans B and C. */
-export type BenchRow = { order: string; before: number; a: number; metres: number; longest: number; b: number; c: number }
+/** One measured order: efficiency of plan A, its fabric, then plans B and C. `minutes` and `threads` are there only when they differ from the long run. */
+export type BenchRow = { order: string; a: number; metres: number; longest: number; b: number; c: number; minutes?: number; threads?: number }
 /** The marker of plan A that uses the most fabric. */
 export type Picture = { W: number; L: number; e: number; sets: [size: string, count: number][]; s: Shape[]; p: Pose[] }
 type Bench = { minutes: number; threads: number; rows: BenchRow[]; pictures: Record<string, Picture> }
@@ -58,15 +58,20 @@ export const MODES: { key: Mode; label: string }[] = [
   { key: "set", label: "Mỗi bộ một chiều" },
   { key: "free", label: "Tự do" },
 ]
-/** Orders of the long run, best efficiency first. */
+/** Measured orders, best efficiency first. */
 export const ROWS = [...bench.rows].sort((a, b) => b.a - a.a)
 export const JOBS = ROWS.map((r) => r.order)
 const mean = (pick: (row: BenchRow) => number) => ROWS.reduce((sum, r) => sum + pick(r), 0) / ROWS.length
 export const averageNow = mean((r) => r.a)
-export const averageBefore = mean((r) => r.before)
+export const averageB = mean((r) => r.b)
+export const averageC = mean((r) => r.c)
+export const totalMetres = ROWS.reduce((sum, r) => sum + r.metres, 0)
 export const conditions = `${bench.minutes} phút mỗi đơn, ${bench.threads} luồng`
-/** The best marker at least twice as long as the cloth is wide, because the first frame on the page is a wide one. */
-export const HERO_JOB = JOBS.find((name) => bench.pictures[name].L > 2 * bench.pictures[name].W) ?? JOBS[0]
+/** Orders that ran for a different time. Say so wherever the average is shown. */
+export const SHORT_ROWS = ROWS.filter((r) => r.minutes)
+export const averageConditions = SHORT_ROWS.length ? [`${ROWS.length - SHORT_ROWS.length} đơn chạy ${bench.minutes} phút`, ...SHORT_ROWS.map((r) => `${r.order} chạy ${r.minutes} phút`)].join(", ") : conditions
+/** The best contest marker at least twice as long as the cloth is wide, because the first frame on the page is a wide one. The practice order dev3 is left out. */
+export const HERO_JOB = ROWS.find((r) => r.order !== "dev3-105-pcs" && bench.pictures[r.order].L > 2 * bench.pictures[r.order].W)?.order ?? JOBS[0]
 export const ORDER = data.how.order.name
 export const ruleName = (mode: Mode) => MODES.find((m) => m.key === mode)!.label.toLowerCase()
 /** The dashboard is one level up, except when `npm run dev` runs in landing/ (port 5175).

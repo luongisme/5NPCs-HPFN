@@ -1,5 +1,5 @@
 import { expect, test } from "vitest"
-import { averageBefore, averageNow, bench, data, HERO_JOB, JOBS, MODES, orderSaved } from "./data.ts"
+import { averageNow, bench, data, HERO_JOB, JOBS, MODES, orderSaved, ROWS, SHORT_ROWS } from "./data.ts"
 import { looseStart, moveTo, overlapping, usedLength } from "./puzzle.ts"
 import { buildReplay, PIECES } from "./replay.ts"
 
@@ -26,15 +26,19 @@ test.each(MODES)("replay $key ends with every piece inside the reported length",
 })
 
 test("the page finds every job it shows", () => {
-  expect(JOBS).toContain(HERO_JOB)
-  expect(JOBS.length).toBeGreaterThan(3)
+  expect(HERO_JOB).toBe("Z80252")
+  expect(JOBS.slice(0, 3)).toEqual(["dev3-105-pcs", "Z80252", "IN51"])
   expect(Object.keys(bench.pictures).sort()).toEqual([...JOBS].sort())
   expect(orderSaved).toBeGreaterThan(0)
   expect(Math.max(...[...data.plans.A, ...data.plans.C].map(([, plies]) => plies))).toBeLessThanOrEqual(80)
 })
 
 test("the averages are the measured ones", () => {
-  expect(averageNow.toFixed(2)).toBe("89.47")
-  expect(averageBefore.toFixed(2)).toBe("88.95")
-  expect(bench.rows.every((r) => r.a > r.before && r.longest <= 8)).toBe(true)
+  expect(ROWS).toHaveLength(11)
+  expect(averageNow.toFixed(2)).toBe("89.99")
+  const long = ROWS.filter((r) => r.order !== "dev3-105-pcs")
+  expect((long.reduce((sum, r) => sum + r.a, 0) / long.length).toFixed(2)).toBe("89.47")
+  // Every order ran for 15 minutes under the same limits.
+  expect(SHORT_ROWS).toEqual([])
+  expect(ROWS.every((r) => r.longest <= 8)).toBe(true)
 })

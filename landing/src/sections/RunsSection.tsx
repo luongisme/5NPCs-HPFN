@@ -5,6 +5,7 @@ import { SectionHeading } from "../components/SectionHeading.tsx"
 import { MarkerSvg } from "../components/MarkerSvg.tsx"
 
 const orders = [...new Set(runs.map((r) => r.order))]
+const best = (order: string) => Math.max(...runs.filter((r) => r.order === order).map((r) => r.efficiency))
 const directions = { free: "Hai chiều", set: "Một chiều theo bó", one: "Một chiều cả sơ đồ" }
 
 export function RunsSection() {
@@ -18,7 +19,7 @@ export function RunsSection() {
       <div className="container-site">
         <SectionHeading
           title="Kết quả từng lần chạy"
-          lead={`Mỗi đơn chạy ba lần, mỗi lần một chiều vải, ngày ${date.split("-").reverse().join("/")}. Giới hạn 80 lớp và bàn dài 8 m. Phương án tốt nhất của mỗi lần đã được một chương trình riêng kiểm lại theo đề.`}
+          lead={`${num(runs.length)} lần chạy trên ${num(orders.length)} đơn, mỗi lần một chiều vải, ngày ${date.split("-").reverse().join("/")}. Số trên nút là hiệu suất cao nhất của đơn. Giới hạn 80 lớp và bàn dài 8 m. Phương án tốt nhất của mỗi lần đã được một chương trình riêng kiểm lại theo đề.`}
         />
 
         <div role="group" aria-label="Chọn đơn hàng" className="mt-8 flex flex-wrap gap-2">
@@ -32,7 +33,7 @@ export function RunsSection() {
                 name === order ? "bg-navy-950 border-navy-950 text-white" : "bg-white border-line text-navy-950"
               }`}
             >
-              {name}
+              {name} <span className="font-normal tabular whitespace-nowrap">{`${num(best(name), 2)}%`}</span>
             </button>
           ))}
         </div>
@@ -40,7 +41,7 @@ export function RunsSection() {
           {`Đơn ${order}: ${num(products)} sản phẩm, khổ vải ${num(width / 10)} cm. Hình là sơ đồ dùng nhiều vải nhất. Mỗi lần đặt chạy ${num(minutes)} phút, nên chiều vải thoáng hơn chưa chắc đã ra kết quả tốt hơn.`}
         </p>
 
-        <div className="mt-6 grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className={`mt-6 grid grid-cols-1 gap-6 ${shown.length > 2 ? "lg:grid-cols-3" : "lg:grid-cols-2"}`}>
           {shown.map((r) => (
             <article key={r.mode} className="min-w-0 border border-line rounded-[5px] p-4 md:p-5">
               <h3 className="font-head font-bold text-[20px] text-navy-950">{directions[r.mode]}</h3>

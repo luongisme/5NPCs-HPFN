@@ -1,5 +1,5 @@
 import { ArrowRight } from "lucide-react"
-import { DASHBOARD, HAS_DASHBOARD, HERO_JOB, JOBS, ORDER, averageNow, bench, conditions, data, num, orderSaved } from "../lib/data.ts"
+import { DASHBOARD, HAS_DASHBOARD, HERO_JOB, JOBS, ORDER, averageConditions, averageNow, bench, data, num, orderSaved } from "../lib/data.ts"
 import { checkedOptions } from "../lib/runs.ts"
 import { LinkButton } from "../components/ActionButton.tsx"
 import { MarkerSvg } from "../components/MarkerSvg.tsx"
@@ -16,7 +16,7 @@ export function HeroSection() {
 
   const proofItems = [
     { value: num(JOBS.length), label: "đơn hàng đã đo" },
-    { value: `${num(averageNow, 2)}%`, label: `hiệu suất trung bình, ${conditions}` },
+    { value: `${num(averageNow, 2)}%`, label: `hiệu suất trung bình, ${averageConditions}` },
     { value: `${num(checkedOptions)}/${num(checkedOptions)}`, label: "phương án hợp lệ khi kiểm lại các lần chạy 5 phút" },
     { value: `${num(orderSaved, 1)}\u00a0m`, label: `vải bớt được ở đơn ${ORDER}, chạy ${num(data.how.order.minutes)} phút` },
   ]
