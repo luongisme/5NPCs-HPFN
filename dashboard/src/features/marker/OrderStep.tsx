@@ -148,7 +148,7 @@ export async function importFile(file: File, code: string, whole: boolean) {
     location.hash = markerHash(orderId(imported), { whole, step: "order" })
     return
   }
-  const locked = "Đơn đang chạy, chưa thể nhập số lượng."
+  const locked = "Đơn đang chạy. Dừng hoặc chờ xong rồi đổi."
   if (getState().work[code].busy) return toast(locked)
   const table = await readTable(file).then(toOrdered).catch(() => null)
   if (ticket !== lastImport) return
@@ -156,7 +156,7 @@ export async function importFile(file: File, code: string, whole: boolean) {
   if (!table) return toast(`Không đọc được ${file.name}. File cần cột cỡ như ${ladder.join(", ")}.`)
   const undo = setOrdered(code, { ...Object.fromEntries(orderOf(code).sizes.map(size => [size, 0])), ...table.ordered })
   rememberOrder(code)
-  toast(`Đã nhập ${file.name}: ${num(setsPerPly(table.ordered))} sản phẩm${table.lines > 1 ? `, cộng từ ${table.lines} dòng` : ""}.`, undo)
+  toast(`Đã nhập ${file.name}: ${num(setsPerPly(table.ordered))} sản phẩm${table.lines > 1 ? `, cộng từ ${table.lines} dòng` : ""}.`, undo, "Hoàn tác", code)
 }
 
 /* ---------- số lượng đặt ---------- */

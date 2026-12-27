@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react"
+import { samples } from "../../demo/orders"
 
 /** Các bước của một sơ đồ. `price` là bước đơn hàng với con trỏ đặt sẵn ở ô giá vải. */
 const steps = { order: "/don", price: "/don/gia-vai", marker: "", compare: "/so-sanh", cost: "/chi-phi", report: "/ban-giao" }
@@ -9,6 +10,9 @@ export type Place = { list: boolean; id?: string; whole: boolean; step: Step }
 
 export const listHash = "#giac/danh-sach"
 export const orderId = (code: string) => "order-" + encodeURIComponent(code)
+export const savedMarker = (id?: string) => /^([a-f0-9]{16})-(\d+)$/i.exec(id ?? "")
+export const stepId = (code: string, planId?: string) =>
+  planId && !samples.some(order => order.code === code) ? planId + "-1" : orderId(code)
 export const markerHash = (id: string, { whole = false, step = "marker" as Step } = {}) =>
   `#giac/${id}${whole ? "/ca-ma" : ""}${steps[step]}`
 

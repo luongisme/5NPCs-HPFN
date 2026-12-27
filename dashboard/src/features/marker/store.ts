@@ -36,6 +36,7 @@ export type Work = {
   ticket: symbol
   busy: boolean
   planId?: string
+  serverOrderName?: string
   signature?: string
   requested?: Settings
   original?: { limits: Limits; ordered: Ratio }
@@ -48,6 +49,7 @@ export type Work = {
   error?: string
   warnings?: string[]
   stopping?: boolean
+  stoppedEmpty?: boolean
   loading?: symbol
   wanted?: number
   nesting?: boolean
@@ -69,6 +71,7 @@ export type State = {
   tab: "piece" | "plans" | "run"
   solidTab: "layers" | "plans"
   code: string
+  restoreFailure?: { id: string; reason: string }
   choices: Record<string, Key>
   settings: Record<string, Settings>
   limits: Record<string, Limits>
@@ -154,7 +157,7 @@ const byCode = <T,>(value: (order: DemoOrder) => T) => Object.fromEntries(orders
 export const firstState = (): State => ({
   markers: [], id: "", code: orders[0].code, selection: new Set(), tool: "select", solid: false, tab: "plans", solidTab: "plans",
   table: 0, layers: null, highlight: null, grain: true, nudge: 10, toast: null, prices: {},
-  choices: {}, settings: byCode(o => ({ ...defaults, width: o.width })), limits: byCode(initialLimits), work: byCode(idle),
+  restoreFailure: undefined, choices: {}, settings: byCode(o => ({ ...defaults, width: o.width })), limits: byCode(initialLimits), work: byCode(idle),
   ordered: byCode(o => o.ordered), single: byCode(() => ({ sets: {}, automatic: true })), past: loadPast(),
   list: { query: "", status: null, open: new Set() },
 })
@@ -212,10 +215,11 @@ export function patch(change: (marker: Marker) => Marker, id = state.id, rest: P
 }
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined
-export function toast(text: string, undo?: () => void, action = "Hoàn tác") {
+export function toast(text: string, undo?: () => void, action = "Hoàn tác", target = state.code) {
   clearTimeout(toastTimer)
   toastTimer = setTimeout(() => setState({ toast: null }), undo ? 9000 : 4200)
-  setState({ toast: { text, undo, action } })
+  const guarded = undo && action === "Hoàn tác" ? () => { if (!blockRunningOrder(target)) undo() } : undo
+  setState({ toast: { text, undo: guarded, action } })
 }
 export function undoToast() {
   const undo = state.toast?.undo
@@ -587,6 +591,11 @@ function invalidate(code: string): Partial<Work> {
   return { ...idle(), planId: undefined, status: undefined, detail: undefined, loading: undefined, submitting: false,
     nesting: false, warnings: undefined, stopping: false, paused: undefined, wanted: undefined, restored: false, error: undefined, retry: undefined }
 }
+function blockRunningOrder(code: string) {
+  if (!state.work[code]?.busy) return false
+  toast("Đơn đang chạy. Dừng hoặc chờ xong rồi đổi.")
+  return true
+}
 export function setOrdered(code: string, ordered: Ratio) {
   if (state.work[code].saving || state.work[code].nesting) return () => {}
   const before = state.ordered[code]
@@ -594,7 +603,7 @@ export function setOrdered(code: string, ordered: Ratio) {
   setSizes(code, sortedSizes(Object.keys(ordered)))
   updateWork(code, invalidate(code), { ordered: { ...state.ordered, [code]: ordered } })
   recheck(code)
-  return () => { setOrdered(code, before) }
+  return () => { if (!blockRunningOrder(code)) setOrdered(code, before) }
 }
 
 /** Khổ hoặc số lượng đang khác file gốc. File thiếu khổ thì khổ nhập tay không tính là đổi. */
@@ -603,6 +612,7 @@ export function isChanged(code: string, s = state) {
   return (!!width && s.settings[code].width !== width) || [...new Set([...Object.keys(ordered), ...Object.keys(now)])].some(k => (ordered[k] || 0) !== (now[k] || 0))
 }
 export function backToFile(code: string) {
+  if (blockRunningOrder(code)) return
   const { ordered, width } = orderOf(code)
   setOrdered(code, { ...ordered })
   if (width) changeFabric(code, { width })
@@ -654,7 +664,8 @@ export function openPast(entry: PastOrder) {
   if (!base) return
   const current = orderOf(code)
   const target = current?.base === base || current && JSON.stringify(current.base) === JSON.stringify(base)
-    ? code : importOrder(code, base)
+    ? code : matchingOrder(code, base)?.code ?? importOrder(code, base)
+  if (blockRunningOrder(target)) return
   openOrder(target)
   const before = orderNow(target)
   const apply = (p: PastOrder) => {

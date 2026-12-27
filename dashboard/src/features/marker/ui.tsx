@@ -53,9 +53,10 @@ export function NumberField({ label, unit, value, min = 0, max = Infinity, step 
   const [draft, setDraft] = useState<string | null>(null)
   const upper = Number.isFinite(max) ? max : undefined
   const commit = () => {
-    const next = draft?.trim() ? Number(draft.replace(",", ".")) : NaN
-    if (draft !== null && onClear && (!Number.isFinite(next) || next <= 0)) onClear()
-    else if (Number.isFinite(next)) onChange(Math.min(max, Math.max(min, next)))
+    if (draft === null) return
+    const text = draft.trim(), next = liveNumber(text, 0, max)
+    if (onClear && (!text || next === 0)) onClear()
+    else if (next !== null) onChange(Math.max(min, next))
     setDraft(null)
   }
   function type(text: string) {
@@ -74,13 +75,13 @@ export function NumberField({ label, unit, value, min = 0, max = Infinity, step 
     onChange(next)
   }
   const field = <Field label={label} unit={unit} large={large}>
-    <input type={live ? "text" : "number"} inputMode={step < 1 ? "decimal" : "numeric"}
-      role={live ? "spinbutton" : undefined} aria-valuemin={min} aria-valuemax={upper} aria-valuenow={value ?? undefined}
+    <input type="text" inputMode={step < 1 ? "decimal" : "numeric"}
+      role="spinbutton" aria-valuemin={min} aria-valuemax={upper} aria-valuenow={value ?? undefined}
       className="w-full min-w-0 font-semibold outline-none" min={min} max={upper} step={step} placeholder={placeholder}
       aria-invalid={value == null && !onClear || undefined} value={draft ?? value ?? ""} onChange={e => type(e.target.value)} onBlur={commit}
       onKeyDown={e => {
         if (e.key === "Enter") commit()
-        if (live && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+        if (e.key === "ArrowUp" || e.key === "ArrowDown") {
           e.preventDefault()
           move(e.key === "ArrowUp" ? 1 : -1)
         }

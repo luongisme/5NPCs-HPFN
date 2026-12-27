@@ -5,7 +5,8 @@ import { MarkerPage, ToolbarSlot } from "./features/marker/MarkerPage.tsx";
 import { OrderPicker } from "./features/marker/OrderPicker"
 import { OrderHistory } from "./features/marker/OrderHistory.tsx";
 import { getState, undoToast, useEditor } from "./features/marker/store";
-import { currentStep, listHash, markerHash, orderId, readPlace, useHash } from "./features/marker/place";
+import { useChosenPlan } from "./features/marker/chosen"
+import { currentStep, listHash, markerHash, orderId, readPlace, savedMarker, stepId, useHash } from "./features/marker/place";
 import { useLogWarning } from "./features/marker/runLog";
 import { History } from "./features/history/History.tsx";
 import { Measured } from "./features/measured/Measured.tsx";
@@ -148,8 +149,19 @@ const steps = [["order", "Đơn hàng"], ["marker", "Giác sơ đồ"], ["compar
   ["cost", "Chi phí & lợi nhuận"], ["report", "Bàn giao"]] as const
 
 export function Steps() {
-  const hash = useHash(), current = currentStep(hash), { whole, list } = readPlace(hash)
+  const hash = useHash(), current = currentStep(hash), { whole, list, id: requested } = readPlace(hash)
   const id = useEditor(s => s.id || orderId(s.code))
+  const code = useEditor(s => s.code), picked = useChosenPlan(code)
+  const open = useEditor(s => s.work[code]?.planId)
+  const result = stepId(code, picked?.planId ?? open)
+  const saved = savedMarker(requested)
+  function destination(step: typeof steps[number][0]) {
+    if (saved && saved[1] !== open) return saved[0]
+    if (requested?.startsWith("order-") && requested !== orderId(code)) return requested
+    if (step === "order") return id
+    if (step === "marker") return picked ? picked.planId + "-1" : id
+    return result
+  }
   const nav = useRef<HTMLElement>(null)
   useLayoutEffect(() => {
     const row = nav.current!, link = row.querySelector<HTMLElement>("[aria-current]")
@@ -165,7 +177,7 @@ export function Steps() {
   return <>
     <a className="list-link" href={listHash} aria-current={list ? "page" : undefined}>Danh sách</a>
     <nav ref={nav} aria-label="Các bước" className="steps">
-      {steps.map(([step, label], i) => <a key={step} href={markerHash(id, { whole, step })}
+      {steps.map(([step, label], i) => <a key={step} href={markerHash(destination(step), { whole, step })}
         aria-current={current === step ? "step" : undefined}><span>{i + 1}</span> {label}</a>)}
     </nav>
   </>

@@ -5,9 +5,9 @@ import { MarkerList } from "./MarkerList"
 import { Compare } from "./Compare"
 import { OrderStep } from "./OrderStep"
 import { num, percent, ratioText } from "./format"
-import { markerHash, orderId, readPlace, useHash, type Step } from "./place"
+import { listHash, markerHash, orderId, readPlace, savedMarker, useHash, type Step } from "./place"
 import { ConnectionError, Progress } from "./CutPlans"
-import { restorePlan } from "./server"
+import { restorePlan, resumePlan, startPlan } from "./server"
 import {
   activeMarker, modes, getState, openMarker, openOrder, setState, useEditor,
 } from "./store"
@@ -24,30 +24,53 @@ const Summary = lazy(() => import("./Summary"))
 
 export function MarkerPage() {
   const hash = useHash(), place = readPlace(hash), id = useEditor(s => s.id)
+  const named = place.id?.startsWith("order-")
+  const order = useEditor(s => named ? Object.keys(s.settings).find(code => orderId(code) === place.id) : undefined)
+  const saved = savedMarker(place.id)
+  const work = useEditor(s => s.work[s.code]), failure = useEditor(s => s.restoreFailure)
+  const resultStep = place.step === "compare" || place.step === "cost" || place.step === "report"
+  const running = work.status?.state === "queued" || work.status?.state === "running"
+  const opening = saved && (work.planId !== saved[1] || resultStep && running
+    || work.restored && !work.detail && !work.stoppedEmpty && !running)
   useEffect(() => () => { if (getState().tool === "ruler") setState({ tool: "select" }) }, [])
   useLayoutEffect(() => {
     const { id: next, list, step } = readPlace(hash), state = getState()
     if (state.tool === "ruler" && (list || step !== "marker" || next !== state.id)) setState({ tool: "select" })
-    if (!next || next === state.id) return
+    if (!next) return
+    if (saved) {
+      void restorePlan(saved[1], Number(saved[2]))
+      return
+    }
+    if (next === state.id) return
     if (next.startsWith("order-")) {
-      const order = Object.keys(state.settings).find(code => orderId(code) === next)
       if (order && order !== state.code) openOrder(order)
       return
     }
     if (state.markers.some(m => m.id === next)) openMarker(next)
-    else {
-      const saved = /^([a-f0-9]{16})-(\d+)$/i.exec(next)
-      if (saved) void restorePlan(saved[1], Number(saved[2]))
-    }
   }, [hash])
   useEffect(() => {
     const { id: shown, ...rest } = readPlace(location.hash)
-    if (id && shown && shown !== id && id === getState().id && rest.step === "marker") {
+    if ((!named || order) && !opening && id && shown && shown !== id && id === getState().id && rest.step === "marker") {
       history.replaceState(null, "", markerHash(id, rest))
     }
-  }, [id])
+  }, [id, opening])
   if (place.list) return <MarkerList />
-  return <Editor whole={place.whole} step={place.id ? place.step : "order"} named={place.id?.startsWith("order-")} />
+  if (named && !order) return <main className="workbench wrap grid gap-4 py-6">
+    <p role="alert">Trình duyệt này không có đơn đó.</p>
+    <a className="font-semibold text-accent" href={listHash}>Về danh sách đơn hàng</a>
+  </main>
+  if (saved && opening) {
+    const reason = failure?.id === saved[1] ? failure.reason : work.planId === saved[1] && !work.busy
+      && (work.error || "Không có phương án hợp lệ.")
+    return <main className="workbench wrap grid grid-cols-1 gap-4 py-6 [overflow-wrap:anywhere]">
+      {reason ? <>
+        <p role="alert">Không mở được kế hoạch này. {reason}</p>
+        <Button onClick={() => work.planId === saved[1] && work.paused ? resumePlan() : restorePlan(saved[1], Number(saved[2]), undefined, true)}>Thử lại</Button>
+        <a className="font-semibold text-accent" href={listHash}>Về danh sách đơn hàng</a>
+      </> : <p role="status">Đang mở kế hoạch…</p>}
+    </main>
+  }
+  return <Editor whole={place.whole} step={place.id ? place.step : "order"} named={named} />
 }
 
 type StepProps = { whole: boolean; step: Step; named?: boolean }
@@ -58,6 +81,16 @@ function Editor({ whole, step, named }: StepProps) {
   const inPlan = useEditor(s => !!activeMarker(s)?.option && s.tool !== "ruler")
   if (step === "order" || step === "price") return <main className="workbench flex min-h-[calc(100dvh-var(--bar-height))] flex-col">
     <OrderStep key={code} whole={whole} askPrice={step === "price"} header={buttons => <Header>{buttons}</Header>} />
+  </main>
+  if (work.stoppedEmpty) return <main className="workbench wrap grid grid-cols-1 gap-4 py-6">
+    <p role="status">Lần chạy này đã dừng khi chưa có phương án.</p>
+    <div className="flex flex-wrap items-center gap-3">
+      <Button kind="primary" onClick={() => {
+        location.hash = markerHash(orderId(code), { whole })
+        void startPlan(code)
+      }}>Chạy lại</Button>
+      <a className="font-semibold text-accent" href={markerHash(orderId(code), { step: "order" })}>Về đơn hàng</a>
+    </div>
   </main>
   if (step === "cost") return <main className="workbench">
     <Suspense fallback={<p className="p-5" role="status">Đang tải chi phí…</p>}>

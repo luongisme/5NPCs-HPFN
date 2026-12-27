@@ -8,7 +8,7 @@ import { compactMoney, useCosts } from "./costInputs"
 import { amountsText, cm, meters, num, percent, ratioText } from "./format"
 import { insights } from "./insights"
 import { NextStep } from "./NextStep"
-import { markerHash, orderId } from "./place"
+import { markerHash, orderId, stepId } from "./place"
 import { MarkerDrawing, PlanNotice } from "./PlanOptions"
 import { directions } from "./presets"
 import { orderName, useChangeOrders, useCostPlan, validOption } from "./savedPlans"
@@ -97,7 +97,8 @@ export default function Summary() {
   </div>
   const { metrics, proposed } = detail
   const ordered = Object.fromEntries(order.order.map(r => [r.size, r.quantity]))
-  const manual = validOption(status, "C") ? plan.details?.C?.metrics.total_m : undefined
+  const manual = validOption(status, "C") && status.options.some(o => o.key === "C" && o.reference === true)
+    ? plan.details?.C?.metrics.total_m : undefined
   const lines = insights({ row, rows, detail, threshold, price: unitPrice * inputs.rate, manual })
   const saved = manual != null && metrics.total_m != null ? manual - metrics.total_m : 0
   const name = orderName(row.order_name || code)
@@ -108,7 +109,7 @@ export default function Summary() {
     marker, total: marker.length_m * marker.spreads.reduce((sum, n) => sum + n, 0),
   })).sort((a, b) => b.total - a.total)[0]
   const limit = (n: number | null, unit: string) => n == null ? "Tự động" : num(n) + " " + unit
-  const compare = markerHash(orderId(code), { step: "compare" })
+  const compare = markerHash(stepId(code, row.plan_id), { step: "compare" })
   return <div className="wrap grid min-w-0 grid-cols-1 gap-4 py-6 [overflow-wrap:anywhere]">
     <PlanNotice code={code} plan={plan} />
     <header>
@@ -153,7 +154,7 @@ export default function Summary() {
     <section className="page-card">
       <h2 className="text-lg">4. Điều rút ra</h2>
       <p className="my-2 text-muted">Ước tính theo giả định ở bước <a className="font-semibold underline"
-        href={markerHash(orderId(code), { step: "cost" })}>Chi phí</a>.</p>
+        href={markerHash(stepId(code, row.plan_id), { step: "cost" })}>Chi phí</a>.</p>
       <ul>{lines.map(line => <li key={line.kind}
         className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] items-center gap-x-4 gap-y-1 border-t border-line py-3 md:grid-cols-[minmax(0,1fr)_minmax(0,3fr)_minmax(0,2fr)]">
         <strong className={"row-span-2 text-xl md:row-span-1 md:text-2xl " +

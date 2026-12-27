@@ -43,5 +43,5 @@ export function approvePlan(code: string, plan: Chosen | undefined) {
     return false
   }
 }
-export const useChosenPlan = (code: string) => useSyncExternalStore(subscribe, () => chosen[code])
-export const useApprovedPlan = (code: string) => useSyncExternalStore(subscribe, () => approved[code])
+export const useChosenPlan = (code: string) => useSyncExternalStore(subscribe, () => chosen[code], () => chosen[code])
+export const useApprovedPlan = (code: string) => useSyncExternalStore(subscribe, () => approved[code], () => approved[code])

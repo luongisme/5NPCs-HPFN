@@ -13,7 +13,7 @@ import { FabricPiece } from "./FabricPiece"
 import { meters, num, percent, ratioText } from "./format"
 import { approvePlan } from "./chosen"
 import { NextStep } from "./NextStep"
-import { markerHash, orderId } from "./place"
+import { markerHash, stepId } from "./place"
 import { MarkerDrawing, PlanNotice, PlanOptions, RunSelect, selectRun } from "./PlanOptions"
 import { useCostPlan, useOtherRun, validOption, type CostPlan } from "./savedPlans"
 import { runName, toast, useEditor } from "./store"
@@ -36,7 +36,7 @@ export function Compare() {
       </section>
       {detail && <OtherRuns key={row.plan_id} code={code} plan={plan} />}
       {detail && <NextStep text={(approved ? "Đã duyệt" : "Đang chọn") + " · Phương án " + detail.key + " · " + num(detail.metrics.total_m, 3) + " m vải"}
-        href={markerHash(orderId(code), { step: "cost" })} label="Xem chi phí" />}
+        href={markerHash(stepId(code, row.plan_id), { step: "cost" })} label="Xem chi phí" />}
     </> : !plan.loading && !plan.error && <LocalRuns key={code} code={code} />}
   </div>
 }

@@ -6,9 +6,10 @@ import { toServerOrder } from "../../lib/order"
 import { sortedSizes, type Order, type Ratio } from "../../lib/plan"
 import { includeEstimates, keyOf, orderOf } from "../../demo/orders"
 import {
-  activeMarker, blockedReason, cancelOpening, modes, getState, importOrder, isChanged, openMarker, openOrder, serverMarker, setLimits, showOption, signature, toast, updateWork, type Curve, type Work,
+  activeMarker, blockedReason, cancelOpening, modes, getState, importOrder, isChanged, openMarker, openOrder, serverMarker, setLimits, setState, showOption, signature, toast, updateWork, type Curve, type Work,
 } from "./store"
 import { capLimit, lengthLimit, nextId, pliesLimit } from "./layout"
+import { chosenPlan, choosePlan as pickPlan } from "./chosen"
 import { announceResult } from "./motion"
 
 const message = (error: unknown) => error instanceof Error ? error.message : "Không đọc được kết quả."
@@ -84,12 +85,16 @@ async function loadOption(code: string, refresh = false) {
   const work = getState().work[code], { planId, ticket } = work
   const row = target(work, refresh)
   if (!planId || !row) return
-  const loading = Symbol()
+  const loading = Symbol(), before = chosenPlan(code)
   updateWork(code, { loading })
   const valid = () => current(code, ticket) && getState().work[code].loading === loading && target(getState().work[code], refresh)?.key === row.key
   try {
     const detail = await getOption(planId, row.key)
-    if (valid()) showOption(code, detail, refresh)
+    if (valid()) {
+      showOption(code, detail, refresh)
+      // Một lựa chọn mới ở bước So sánh có thể đến trước khi sơ đồ tải xong.
+      if (!refresh && chosenPlan(code) === before) pickPlan(code, { planId, option: detail.key })
+    }
   } catch (error) {
     if (valid()) updateWork(code, { error: message(error), loading: undefined, retry: () => void choosePlan(row.key) }, shownChoice(code))
   }
@@ -116,7 +121,8 @@ async function poll(code: string, ticket: symbol, previous?: Work, failures = 0)
     // Chỉ gửi lượt mới khi máy đã báo thất bại. Lỗi đọc thì mở lại đúng kế hoạch.
     const retry = !error ? undefined : work.status?.state === "failed" ? () => void startPlan(code, work.requested?.minutes)
       : !keep && work.retry ? work.retry : () => void restorePlan(id, work.wanted ?? 1, undefined, true)
-    updateWork(code, { ...(keep && previous), ticket, busy: false, stopping: false, error, retry, loading: work.loading, paused: undefined })
+    const stoppedEmpty = work.status?.state === "stopped" && !work.status.options.length
+    updateWork(code, { ...(keep && previous), stoppedEmpty, ticket, busy: false, stopping: false, error, retry, loading: work.loading, paused: undefined })
   }
   const started = Date.now()
   const id = getState().work[code].planId!
@@ -173,7 +179,7 @@ export function dismissPlan() {
 
 function begin(code: string, nesting = false) {
   const ticket = Symbol(), state = getState()
-  updateWork(code, { ticket, busy: true, nesting, submitting: !nesting, error: undefined, retry: undefined, warnings: undefined, stopping: false, loading: undefined, elapsed: undefined, waited: undefined, paused: undefined }, {
+  updateWork(code, { ticket, busy: true, stoppedEmpty: false, nesting, submitting: !nesting, error: undefined, retry: undefined, warnings: undefined, stopping: false, loading: undefined, elapsed: undefined, waited: undefined, paused: undefined }, {
     ...(state.work[code].loading && shownChoice(code)),
     ...(state.code === code && { selection: new Set<number>(), tab: "plans", solidTab: "plans" }),
   })
@@ -214,12 +220,14 @@ export async function startPlan(code: string, minutes?: number) {
   const changed = isChanged(code)
   const requested = { ...settings[code], minutes: planMinutes(minutes ?? settings[code].minutes) }
   const ticket = begin(code)
+  pickPlan(code, undefined)
   try {
     const { plan_id } = await withOrder(code, async order => {
       if (!current(code, ticket)) throw Error("Đã có yêu cầu mới.")
       updateWork(code, { warnings: order.warnings })
-      const suffix = changed && !code.endsWith(", đã đổi") ? ", đã đổi" : ""
-      const order_name = Array.from(code.trim()).slice(0, 120 - suffix.length).join("") + suffix || null
+      const name = work[code].serverOrderName ?? code
+      const suffix = changed && !name.endsWith(", đã đổi") ? ", đã đổi" : ""
+      const order_name = Array.from(name.trim()).slice(0, 120 - suffix.length).join("") + suffix || null
       return createPlan({ order_id: order.order_id, order_name, ...planSettings(code, order.pieces, requested.minutes) })
     })
     if (!current(code, ticket)) return
@@ -282,6 +290,14 @@ export async function nest(code = getState().code, ratio?: Ratio | null, seconds
 let restoring: { id: string; wanted: number; ticket: symbol; request: Promise<void> } | undefined
 type Original = Pick<PlanRow, "limits" | "max_minutes" | "mode"> & { order_name?: string | null; angles?: PlanRequest["angles"] }
 export function restorePlan(id: string, n: number, original?: Original, refresh = false) {
+  const source = getState().code
+  const picked = chosenPlan(source)
+  const sourceName = getState().work[source].serverOrderName ?? source
+  if (refresh && original) {
+    if (original.order_name?.replace(/, đã đổi$/, "") === sourceName.replace(/, đã đổi$/, "")) pickPlan(source, undefined)
+    const { [id]: _, ...choices } = getState().choices
+    setState({ choices })
+  }
   const known = Object.entries(getState().work).find(([, w]) => w.planId === id)
   if (known) {
     const [code, work] = known, target = id + "-" + n
@@ -290,9 +306,16 @@ export function restorePlan(id: string, n: number, original?: Original, refresh 
     if (getState().markers.some(m => m.id === target)) openMarker(target)
     if (work.busy || work.loading || work.paused) updateWork(code, { wanted: n })
     if (refresh && !work.busy && !work.loading && !work.paused) {
+      if (original) pickPlan(code, undefined)
       const ticket = begin(code)
       updateWork(code, { submitting: false, wanted: n })
       return poll(code, ticket)
+    }
+    if (!refresh && picked?.planId === id && source !== code) pickPlan(code, picked)
+    const choice = chosenPlan(code)
+    if (!refresh && choice && choice.planId !== id) pickPlan(code, undefined)
+    if (!work.busy && !work.loading && !work.paused && choice?.planId === id && choice.option !== work.detail?.key) {
+      return choosePlan(choice.option)
     }
     return Promise.resolve()
   }
@@ -300,15 +323,19 @@ export function restorePlan(id: string, n: number, original?: Original, refresh 
     restoring.wanted = n
     return restoring.request
   }
+  setState({ restoreFailure: undefined })
   const ticket = Symbol(), request = restore(id, ticket, original)
   restoring = { id, request, wanted: n, ticket }
   return request
 }
 
 async function restore(id: string, restoreTicket: symbol, original?: Original) {
-  const initial = getState()
-  const valid = () => restoring?.ticket === restoreTicket && getState().code === initial.code && getState().id === initial.id
+  const initial = getState(), hash = globalThis.location?.hash
+  // Lượt nền có thể vừa tạo sơ đồ đầu tiên trong lúc địa chỉ vẫn trỏ đến kế hoạch cần mở.
+  const valid = () => restoring?.ticket === restoreTicket && getState().code === initial.code
     && current(initial.code, initial.work[initial.code].ticket)
+    && (globalThis.location?.hash.startsWith("#giac/" + id + "-")
+      || globalThis.location?.hash === hash && getState().id === initial.id)
   try {
     const order = await getPlanOrder(id)
     // Liên kết mở thẳng không đi qua bảng lịch sử. Giữ null cho giới hạn tự động.
@@ -318,6 +345,12 @@ async function restore(id: string, restoreTicket: symbol, original?: Original) {
     const file = { W: order.width, pieces: order.pieces, estimated,
       order: Object.fromEntries(order.order.map(r => [r.size, r.quantity])) }
     const code = importOrder(original?.order_name || id, file, true), ticket = begin(code)
+    const from = chosenPlan(initial.code)
+    const choice = from?.planId === id ? from : chosenPlan(code)
+    if (choice?.planId === id) {
+      if (chosenPlan(code) !== choice) pickPlan(code, choice)
+      updateWork(code, {}, { choices: { ...getState().choices, [id]: choice.option } })
+    } else if (choice) pickPlan(code, undefined)
     const signature = JSON.stringify(input(code)), answer = Promise.resolve(order)
     const base = orderOf(code).base
     uploads.set(base, estimated.length ? { last: { signature, answer } } : { upload: answer, last: { signature, answer } })
@@ -326,13 +359,13 @@ async function restore(id: string, restoreTicket: symbol, original?: Original) {
     const requested = original ? { ...settings[code], forced, minutes: original.max_minutes,
       direction: modes.indexOf(original.mode) as 0 | 1 | 2,
       maxPlies: original.limits.max_plies ?? Infinity, maxLength: original.limits.table_len ?? Infinity } : settings[code]
-    updateWork(code, { planId: id, requested, original: { limits: original?.limits ?? limits[code], ordered: getState().ordered[code] }, submitting: false, restored: true, wanted: restoring!.wanted, warnings: order.warnings }, original ? {
+    updateWork(code, { planId: id, serverOrderName: original?.order_name ?? undefined, requested, original: { limits: original?.limits ?? limits[code], ordered: getState().ordered[code] }, submitting: false, restored: true, wanted: restoring!.wanted, warnings: order.warnings }, original ? {
       limits: { ...limits, [code]: original.limits },
       settings: { ...settings, [code]: requested },
     } : {})
     await poll(code, ticket)
   } catch (error) {
-    if (valid()) updateWork(initial.code, { error: message(error), retry: () => void restorePlan(id, 1, original) })
+    if (valid()) setState({ restoreFailure: { id, reason: message(error) } })
   } finally {
     if (restoring?.ticket === restoreTicket) restoring = undefined
   }

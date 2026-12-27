@@ -6,7 +6,7 @@ import { useCostPlan } from "./savedPlans"
 import { CostOptions, PlanNotice } from "./PlanOptions"
 import { NextStep } from "./NextStep"
 import { num, ratioText } from "./format"
-import { markerHash, orderId } from "./place"
+import { markerHash, stepId } from "./place"
 import { useEditor } from "./store"
 import { Button, Choices, Dialog, NumberField, Row } from "./ui"
 import "./economics.css"
@@ -23,7 +23,11 @@ export default function Economics({ header }: { header: (actions: ReactNode) => 
   const { settings, inputs, fob, update, qty, plan, unitPrice, chosen, share, threshold } = useCosts(code, order, detail)
   const [usd, setUsd] = useState(false)
   const [modal, show] = useState("")
-  const [actual, setActual] = useState<{ meters: number; price: number; good: number }>()
+  type Actual = { meters: number; price: number; good: number }
+  const [actuals, setActuals] = useState<Record<string, Actual | undefined>>({})
+  const key = row?.plan_id + "/" + detail?.key
+  const actual = actuals[key]
+  const setActual = (value?: Actual) => setActuals(previous => ({ ...previous, [key]: value }))
   const money = (v: number) => usd ? num(v / inputs.rate, 2) + " USD" : num(v) + " đ"
   const compact = (v: number) => usd ? money(v) : compactMoney(v)
   const signed = (v: number) => Math.abs(v) < (usd ? inputs.rate / 200 : 0.5) ? money(0) : (v > 0 ? "+" : "") + compact(v)
@@ -154,7 +158,7 @@ export default function Economics({ header }: { header: (actions: ReactNode) => 
       </div>
       <p className="text-xs text-muted">Ước tính chi phí và lãi từ lượng vải đã lưu, cộng hao đầu bàn và dự phòng.</p>
       <NextStep text={"Phương án " + detail?.key + " · " + num(qty) + " sản phẩm"}
-        href={markerHash(orderId(code), { step: "report" })} label="Bàn giao" />
+        href={markerHash(stepId(code, row?.plan_id), { step: "report" })} label="Bàn giao" />
     </div>
     {modal === "Chi tiết" && <Dialog wide title={modal} onClose={close}>
       <h3>{code} · {c.name} · Khổ {widthText(order!.width)} · {num(qty)} sản phẩm</h3>
@@ -177,7 +181,7 @@ export default function Economics({ header }: { header: (actions: ReactNode) => 
       <p>Lãi tăng thêm là phần tiết kiệm vải so với báo giá {fob ? "" : "(nhân tỷ lệ được hưởng) "}cộng phần tiết kiệm công. Lãi FOB bằng doanh thu trừ chi phí khác, tiền vải và công trải cắt.</p>
       <p>Thời gian gồm chuẩn bị từng bàn, trải từng lớp và cắt theo tổng chu vi chi tiết mỗi bàn. Các rủi ro tính độc lập. Cắt bù tính theo chi phí bình quân.</p>
     </Dialog>}
-    {modal === "Nhập thực tế" && <Dialog title={modal} onClose={close} actions={<>
+    {modal === "Nhập thực tế" && <Dialog key={key} title={modal} onClose={close} actions={<>
       <Button onClick={() => setActual(undefined)}>Xóa số thực tế</Button><Button kind="primary" onClick={close}>Xong</Button></>}>
       <NumberField label="Vải tiêu thụ" unit="m" step={0.01} value={+sample.meters.toFixed(2)} onChange={meters => setActual({ ...sample, meters })}/>
       <NumberField label="Giá thực tế" unit="USD/m" step={0.01} value={+sample.price.toFixed(4)} onChange={price => setActual({ ...sample, price })}/>

@@ -120,6 +120,7 @@ export function PlanOptions({ code, plan }: Props) {
   const { details, status, order, option } = plan
   if (!details || !status || !order) return null
   const best = validOption(status, status.best) && details[status.best]
+  const c = status.options.find(o => o.key === "C")
   const valid = status.options.filter(o => o.valid)
   const others = valid.filter(o => o.key !== status.best).map(o => details[o.key])
   const reason = best && others.length && others.every(d => d && best.metrics.total_m != null && d.metrics.total_m > best.metrics.total_m)
@@ -130,6 +131,7 @@ export function PlanOptions({ code, plan }: Props) {
     <table className="data-table plan-options">
       <thead><tr><th scope="col">Chỉ số</th>{keys.map(id => <th scope="col" key={id} className={highlight(id)}>
         <div className="mb-2 text-base font-semibold text-ink">Phương án {id}</div>
+        {id === "C" && c && <p>{c.valid && c.reference === true ? "Ghép tay" : c.name}</p>}
         {optionLabel(plan, id) ? <p className="mb-2 text-warn">{optionLabel(plan, id)}</p>
           : id === status.best && <p className="mb-2 font-semibold text-good">Nên chọn{reason && " · " + reason}</p>}
         <Pick code={code} plan={plan} id={id} />

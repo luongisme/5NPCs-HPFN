@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
+import { Children, isValidElement, useState, type ReactNode } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import type { Key, OptionDetail, PlanRow, PlanStatus, ServerOrder } from "../../lib/api"
 import { samples } from "../../demo/orders"
@@ -10,6 +11,7 @@ import { compactMoney, setCostInputs } from "./costInputs"
 import { assumptions, calculate, scenarios } from "./costModel"
 import { defaults } from "./layout"
 import { Compare, toggleApproval } from "./Compare"
+import { NumberField } from "./ui"
 import Economics from "./Economics"
 import Summary from "./Summary"
 
@@ -91,6 +93,7 @@ const resolve = (over: Partial<saved.Selection> = {}) => saved.resolveCostPlan({
 }, saved.planReader())
 
 async function reportFor(manual?: number) {
+  current = { ...status, options: status.options.map(o => o.key === "C" ? { ...o, reference: true } : o) }
   const result = await resolve({ rows: [open] })
   const a = detail("A"), c = detail("C")
   a.markers.push({ ...a.markers[0], marker_id: 2, length_m: 2, spreads: [1, 1] })
@@ -273,4 +276,82 @@ test("chọn B khi A tốt nhất, số liệu và đường dẫn của B, chi 
     "710,000 m"]) expect(report).toContain(text)
   expect(report).toContain("/options/B/export")
   expect(report).not.toContain("ghép tay trừ lùi")
+})
+
+test("C hợp lệ không phải ghép tay khi không có reference", async () => {
+  current = { ...status, options: status.options.map(o => o.key === "C" ? { ...o, name: "Phương án khác" } : o) }
+  const result = await resolve({ rows: [open] })
+  vi.spyOn(saved, "useCostPlan").mockReturnValue({ read: saved.planReader(), ...result, loading: false, error: "" })
+  expect(renderToStaticMarkup(<Summary />)).not.toMatch(/ghép tay/i)
+  expect(renderToStaticMarkup(<Compare />)).toContain("Phương án khác")
+})
+
+// Chạy các thao tác liên tiếp trên cùng trạng thái React trong bộ kiểm thử không có DOM.
+function fields(node: ReactNode): { children?: ReactNode; label?: string; onClick?: () => void; onChange?: (n: number) => void }[] {
+  return Children.toArray(node).flatMap(child => {
+    if (!isValidElement<{ children?: ReactNode }>(child)) return []
+    return [child.props, ...fields(child.props.children)]
+  })
+}
+
+test("số thực tế tách theo lượt 810 và 245 sản phẩm và từng phương án", async () => {
+  const result = await resolve({ rows: [open, next] })
+  const mock = vi.spyOn(saved, "useCostPlan")
+  const seen: ReactNode[] = []
+  function SwitchRuns() {
+    const [step, advance] = useState(0)
+    const row = step === 3 ? next : open, key = step === 4 ? "B" : "A"
+    const source = row === next ? { ...order, order: [{ size: "S", quantity: 245 }] } : order
+    mock.mockReturnValue({ ...result, row, order: source, detail: detail(key), option: key, read: saved.planReader(), loading: false, error: "" })
+    const page = Economics({ header: x => x })
+    const controls = fields(page)
+    if (!step) controls.find(c => c.children === "Nhập thực tế")!.onClick!()
+    if (step === 1) controls.find(c => c.label === "Sản phẩm đạt")!.onChange!(800)
+    if (step >= 2) seen.push(controls.find(c => c.children === "Đã nhập" || c.children === "Chưa nhập")?.children)
+    if (step < 5) advance(step + 1)
+    return page
+  }
+  renderToStaticMarkup(<SwitchRuns />)
+  expect(seen).toEqual(["Đã nhập", "Chưa nhập", "Chưa nhập", "Đã nhập"])
+})
+
+test.each(["40x", "1,2,3", "-5", "", "0"])("ô số khi rời ô hoặc Enter với '%s'", text => {
+  for (const enter of [false, true]) {
+    const onClear = vi.fn(), onChange = vi.fn()
+    function Edit() {
+      const [step, advance] = useState(0)
+      const field = NumberField({ label: "Lớp", unit: "lớp", value: 35, max: 80, onClear, onChange })
+      const input = field.props.children.props
+      if (!step) input.onChange({ target: { value: text } })
+      if (step === 1) {
+        if (enter) input.onKeyDown({ key: "Enter" })
+        else input.onBlur()
+      }
+      if (step < 2) advance(step + 1)
+      return field
+    }
+    expect(renderToStaticMarkup(<Edit />)).toContain('value="35"')
+    expect(onClear).toHaveBeenCalledTimes(text === "" || text === "0" ? 1 : 0)
+    expect(onChange).not.toHaveBeenCalled()
+  }
+})
+
+test("liên kết của bản khôi phục giữ lần chạy qua các bước 3 tới 5", async () => {
+  const result = await resolve({ rows: [open] })
+  const copy = "228 (2)", state = getState()
+  setState({ code: copy, settings: { ...state.settings, [copy]: state.settings[code] } })
+  vi.spyOn(saved, "useCostPlan").mockReturnValue({ ...result, read: saved.planReader(), loading: false, error: "" })
+  const prefix = "#giac/" + open.plan_id + "-1/"
+  expect(renderToStaticMarkup(<Compare />)).toContain(prefix + "chi-phi")
+  expect(renderToStaticMarkup(<Economics header={x => x} />)).toContain(prefix + "ban-giao")
+  const summary = renderToStaticMarkup(<Summary />)
+  expect(summary).toContain(prefix + "so-sanh")
+  expect(summary).toContain(prefix + "chi-phi")
+})
+
+test.each([false, true])("bản duyệt còn trong danh sách máy chủ khi đang chạy, có bản khác %s", async other => {
+  const rows = other ? [next] : []
+  const running = { ...open, state: "running" as const }
+  const result = await resolve({ rows, all: [...rows, running], approved: pick(open) })
+  expect(result.missingApproval).toBe(false)
 })

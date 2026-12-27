@@ -10,9 +10,9 @@ export const orderName = (name: string) => name.replace(/, đã đổi$/, "")
 export const byEfficiency = (a: PlanRow, b: PlanRow) =>
   (b.efficiency ?? -1) - (a.efficiency ?? -1) || Date.parse(b.created) - Date.parse(a.created)
 
-export function savedRows(all: PlanRow[], code: string, open?: string) {
+export function savedRows(all: PlanRow[], code: string, open?: string, serverOrderName?: string) {
   const source = all.find(row => row.plan_id === open)
-  const name = orderName(source?.order_name ?? code)
+  const name = orderName(source?.order_name ?? serverOrderName ?? code)
   return all.filter(row => row.best && row.state !== "queued" && row.state !== "running"
     && (row.order_name ? orderName(row.order_name) === name : row === source)).sort(byEfficiency)
 }
@@ -39,12 +39,16 @@ function useRequest<T>(load: Load<T> | undefined) {
 }
 
 /** Các kế hoạch đã xong của một mã hàng trên máy chủ, hiệu suất cao đứng đầu. */
-export function useSavedPlans(code: string): { rows: PlanRow[]; loading: boolean; error: string } {
+export function useSavedPlans(code: string): { rows: PlanRow[]; all?: PlanRow[]; loading: boolean; error: string } {
   const open = useEditor(s => s.work[code]?.planId)
+  const name = useEditor(s => s.work[code]?.serverOrderName)
   const busy = useEditor(s => s.work[code]?.busy)
-  const load = useCallback(async (signal: AbortSignal) => savedRows(await listPlans(signal), code, open), [code, open, busy])
+  const load = useCallback(async (signal: AbortSignal) => {
+    const all = await listPlans(signal)
+    return { all, rows: savedRows(all, code, open, name) }
+  }, [code, open, name, busy])
   const { value, loading, error } = useRequest(load)
-  return { rows: value ?? [], loading, error }
+  return { rows: value?.rows ?? [], all: value?.all, loading, error }
 }
 
 export function matchesOrder(order: ServerOrder, width: number, ordered: Ratio) {
@@ -122,9 +126,11 @@ export function planReader() {
 
 export type Selection = {
   rows: PlanRow[]
+  all?: PlanRow[]
   picked?: Chosen
   approved?: Chosen
   open?: string
+  preferOpen?: boolean
   width: number
   ordered: Ratio
 }
@@ -145,9 +151,10 @@ type SelectionResult = Partial<RunData> & {
 export async function resolveCostPlan(input: Selection, read: ReturnType<typeof planReader>, signal?: AbortSignal): Promise<SelectionResult> {
   const { picked, approved, open, width, ordered } = input
   let rows = input.rows
+  let missingApproval = !!approved && !(input.all ?? rows).some(r => r.plan_id === approved.planId)
   while (rows.length) {
     signal?.throwIfAborted()
-    let row = [picked?.planId, approved?.planId, open].map(id => rows.find(r => r.plan_id === id)).find(Boolean)
+    let row = [picked?.planId, input.preferOpen && open, approved?.planId, open].map(id => rows.find(r => r.plan_id === id)).find(Boolean)
     try {
       if (!row) {
         const seen = new Set<string>()
@@ -169,24 +176,25 @@ export async function resolveCostPlan(input: Selection, read: ReturnType<typeof 
         status.best, status.options.find(o => o.valid)?.key].find((k): k is Key => !!k && validOption(status, k))
       return { rows, ...data, option, detail: option && details[option], differs: !matchesOrder(data.order, width, ordered),
         approved: approved?.planId === row.plan_id && approved.option === option,
-        missingApproval: !!approved && !rows.some(r => r.plan_id === approved.planId) }
+        missingApproval }
     } catch (e) {
       if (!(e instanceof ApiError && e.status === 404) || !row) throw e
+      if (row.plan_id === approved?.planId) missingApproval = true
       rows = rows.filter(r => r !== row)
     }
   }
-  return { rows, differs: false, approved: false, missingApproval: !!approved }
+  return { rows, differs: false, approved: false, missingApproval }
 }
 
 export function useCostPlan(code: string) {
-  const list = useSavedPlans(code), { rows } = list
+  const list = useSavedPlans(code), { rows, all } = list
   const picked = useChosenPlan(code), approved = useApprovedPlan(code)
   const open = useEditor(s => s.work[code]?.planId)
   const width = useEditor(s => s.settings[code].width), ordered = useEditor(s => s.ordered[code])
   const read = useMemo(planReader, [rows])
   const load = useCallback((signal: AbortSignal) =>
-    resolveCostPlan({ rows, picked, approved, open, width, ordered }, read, signal),
-  [rows, picked, approved, open, width, ordered, read])
+    resolveCostPlan({ rows, all, picked, approved, open, preferOpen: true, width, ordered }, read, signal),
+  [rows, all, picked, approved, open, width, ordered, read])
   const result = useRequest(list.loading || list.error ? undefined : load)
   const value = result.value
   const error = list.error || result.error || (value?.row && !value.option ? "Không có phương án hợp lệ."
