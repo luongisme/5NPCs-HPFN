@@ -3509,10 +3509,15 @@ test('relative fabric prices use saved or quoted base and never become absolute'
 
 test('only a named fabric price changes, option names and savings words do not', async t => {
   const f = await economicsFixture(t)
-  for (const text of ['Nếu chi phí cắt tăng 10% thì lãi bao nhiêu?', 'Lương tăng 10% thì lãi bao nhiêu?', 'Nếu tăng 10% công cắt thì lãi bao nhiêu?']) {
+  for (const text of ['Nếu chi phí cắt tăng 10% thì lãi bao nhiêu?', 'Lương tăng 10% thì lãi bao nhiêu?', 'Nếu tăng 10% công cắt thì lãi bao nhiêu?',
+    'Nếu chi phí cắt vải tăng 10% thì phương án C đạt lãi bao nhiêu?', 'Công cắt vải tăng 10% thì lãi bao nhiêu?', 'Nếu tăng 10% cho công cắt vải thì lãi bao nhiêu?',
+    'Nếu giá vải bớt đi 5k/m thì có lãi không ạ?', 'Giá vải trừ đi 5k/m thì lãi bao nhiêu?', 'Giá vải thêm khoảng 5k/m thì lãi bao nhiêu?',
+    'Khổ vải tăng 10% thì lãi bao nhiêu?', 'Số lượng tăng 10% thì lãi bao nhiêu?', 'Lượng vải tăng 10% thì lãi bao nhiêu?',
+    'Tỷ giá tăng 10% thì lãi bao nhiêu?', 'Công cắt tăng lên 85 nghìn thì lãi bao nhiêu?']) {
     assert.equal((await f.ask(text, { fabric_price: 68198 })).intent, 'clarify', text)
   }
-  for (const text of ['Chi phí vải tăng 10% thì lãi bao nhiêu?', 'Giá tăng 10% thì lãi bao nhiêu?']) {
+  for (const text of ['Chi phí vải tăng 10% thì lãi bao nhiêu?', 'Giá tăng 10% thì lãi bao nhiêu?',
+    'Nếu tăng 10% giá vải thì lãi bao nhiêu?', 'Giá vải mỗi mét tăng 10% thì phương án A đạt lãi bao nhiêu?']) {
     assert.match((await f.ask(text, { fabric_price: 68198 })).message, /75\.018 đồng\/m/, text)
   }
   for (const text of ['Phương án C (Trừ lùi) lãi bao nhiêu?', 'Phương án C đạt lãi bao nhiêu?']) {

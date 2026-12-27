@@ -196,17 +196,18 @@ const numberWords = [...digits, 'mốt', 'tư', 'lăm', 'bẩy', 'mười', 'mư
 export const numberWord = new RegExp('(?<!\\p{L})(?:' + numberWords.flatMap(w => [w, plain(w)]).join('|') + ')(?!\\p{L})', 'u')
 
 const priceChange = /\b(?<direction>tang(?: them)?|len them|dat them|giam(?: di)?|re hon) $/
-// The wide gap after a word is where a price was masked. “Trừ lùi”, “đạt” and
-// “tiết kiệm thêm” name an option or a result, not a change of the price.
-const unclearChange = /\b(?:tang|giam|len|xuong|nhich|dat (?:hon|them|len)|re (?:hon|di)|cao hon|thap hon|mac hon|(?:vai|gia|cong) them|phan tram)\b|\b(?:bot|tru|(?<!loi |lai |kiem |duoc )them) {2,}|[%+−]/
-// A change belongs to the last cost named before it.
-const costName = /\b(?:vai|chi phi|cong|luong|gia ban|ty gia|hieu suat|doanh thu)\b/g
-const otherCost = /^ *(?:(?:tien |chi phi )?(?:cong|cat|nhan cong|khac)|chi phi(?! vai)|luong|gia ban|ty gia)\b/
+// Any change word that no price rule used makes the question unclear. Only the
+// option name “Trừ lùi” and savings words are exempt, “đạt” is removed below.
+const unclearChange = /\b(?:tang|giam|len|xuong|dat|re|(?<!npc-)bot|tru(?! lui\b)|nhich|(?<!loi |lai |kiem |duoc )them|cao hon|thap hon|mac hon|cong them|phan tram)\b|[%+−]/
+// A relative change counts only when the words beside it name the fabric price.
+const fabricBefore = /(?<!\b(?:kho|luong|met|so|cay|cuon|cat|trai|may|ty|bao|danh) )\b(?:gia(?: mua)?(?: vai)?|vai)(?: (?:nay|do|hien tai|mot met|moi met|se|bi|ma))* $/
+const fabricAfter = /^ *(?:cho |ve )?(?:(?:tien|chi phi) vai|gia(?: mua)?(?: vai)?|vai)(?= *(?:[,?.!]|$|thi\b))/
+const otherCost = /\b(?:cat|trai|cong|luong|gia ban|ty gia|chi phi(?! vai))\b/
 
 function unconsumedPrice(rest) {
   const currency = /(?<!\p{L})(?:đô|đ|d|vnd|tệ|bảng|xu|yên nhật|đồng|dong|k|tr)(?!\p{L})/u
   const denominator = /\b(?:kg|ky|yard|yd|cuon|cay|met vuong|per|pound)\b/
-  const folded = plain(rest)
+  const folded = plain(rest.replace(/(?<!\p{L})đạt(?!\p{L})/gu, '   '))
   return unclearChange.test(folded) || numberWord.test(rest) || foreignCurrency.test(folded) ||
     /[\p{N}₫]|(?<!\p{L})(?:cộng|cong)(?!\p{L}| (?:cắt|cat|trải|trai))/u.test(rest) ||
     currency.test(rest) || denominator.test(folded)
@@ -225,9 +226,9 @@ export function readCostPrice(text, saved, rate, quotePrice) {
   const before = plain(now.text.slice(0, start))
   const change = start == null ? null : before.match(priceChange)
   const target = !percent && start != null && before.match(/\b(?:(?:tang )?len|giam (?:xuong|con)|xuong) $/)
-  const named = [...before.matchAll(costName)].at(-1)?.[0]
-  if (change && ((named && named !== 'vai') ||
-      otherCost.test(plain(now.text.slice(percent ? start + percent[0].length : now.prices[0].end))))) return null
+  const after = start == null ? '' : plain(now.text.slice(percent ? start + percent[0].length : now.prices[0].end))
+  if (change && !fabricBefore.test(before.slice(0, change.index)) && !fabricAfter.test(after)) return null
+  if (target && otherCost.test(before)) return null
   if (percent && (!change || now.prices.length || /^ *\//.test(now.text.slice(start + percent[0].length)))) return null
   const consumed = [...now.prices]
   if (change || target) consumed.push({ start: (change || target).index, end: start + (percent?.[0].length ?? 0) })
