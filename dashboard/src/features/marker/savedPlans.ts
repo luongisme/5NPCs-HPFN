@@ -1,18 +1,23 @@
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react"
 import {
   ApiError, getOption, getPlan, getPlanOrder, listPlans, type Key, type OptionDetail, type PlanRow, type PlanStatus, type ServerOrder,
 } from "../../lib/api"
 import type { Ratio } from "../../lib/plan"
-import { useApprovedPlan, useChosenPlan, type Chosen } from "./chosen"
-import { useEditor } from "./store"
+import { showPlan, useApprovedPlan, useChosenPlan, type Chosen } from "./chosen"
+import { orderOf } from "../../demo/orders"
+import { getState, orderName, serverName, useEditor } from "./store"
 
-export const orderName = (name: string) => name.replace(/, đã đổi$/, "")
+export { orderName }
 export const byEfficiency = (a: PlanRow, b: PlanRow) =>
   (b.efficiency ?? -1) - (a.efficiency ?? -1) || Date.parse(b.created) - Date.parse(a.created)
 
 export function savedRows(all: PlanRow[], code: string, open?: string, serverOrderName?: string) {
   const source = all.find(row => row.plan_id === open)
-  const name = orderName(source?.order_name ?? serverOrderName ?? code)
+  const local = orderOf(code)
+  const known = serverOrderName ?? getState().work[code]?.serverOrderName ?? source?.order_name
+  // Tên được thêm số để phân biệt tệp cục bộ không phải bằng chứng về đơn trên máy chủ.
+  if (!known && local && local.stem !== code) return []
+  const name = orderName(serverName(code, known ?? undefined))
   return all.filter(row => row.best && row.state !== "queued" && row.state !== "running"
     && (row.order_name ? orderName(row.order_name) === name : row === source)).sort(byEfficiency)
 }
@@ -197,6 +202,8 @@ export function useCostPlan(code: string) {
   [rows, all, picked, approved, open, width, ordered, read])
   const result = useRequest(list.loading || list.error ? undefined : load)
   const value = result.value
+  const shown = value?.row?.plan_id
+  useLayoutEffect(() => showPlan(code, shown), [code, shown])
   const error = list.error || result.error || (value?.row && !value.option ? "Không có phương án hợp lệ."
     : value?.option && value.errors?.[value.option]) || ""
   return { ...value, rows: value?.rows ?? rows, read, loading: list.loading || result.loading, error }

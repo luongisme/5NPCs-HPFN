@@ -14,6 +14,7 @@ export type Run = {
   kind: "auto" | "plan" | "hand" | "draft"
   code: string
   orderName: string
+  serverOrderName?: string
   approved?: boolean
   name: string
   number: number

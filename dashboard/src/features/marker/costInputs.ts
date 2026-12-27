@@ -3,7 +3,7 @@ import { makePiece, type DemoOrder } from "../../demo/orders"
 import type { OptionDetail, ServerOrder } from "../../lib/api"
 import { assumptions, calculate, scenarios, type Inputs } from "./costModel"
 import { num } from "./format"
-import { useEditor } from "./store"
+import { orderName, serverName, useEditor } from "./store"
 
 type CostInputs = { inputs: Inputs; trialPrice?: number; fob: boolean }
 const values = new Map<string, CostInputs>()
@@ -13,9 +13,26 @@ function subscribe(listener: () => void) {
   return () => { listeners.delete(listener) }
 }
 
+const costKey = (code: string) => orderName(serverName(code))
 export function setCostInputs(code: string, value: CostInputs) {
-  values.set(code, value)
+  values.set(costKey(code), value)
   listeners.forEach(fn => fn())
+}
+
+type Actual = { meters: number; price: number; good: number }
+const actuals = new Map<string, Actual>()
+
+export function useActual(planId?: string, option?: string) {
+  const key = planId + "/" + option
+  const read = () => actuals.get(key)
+  const actual = useSyncExternalStore(subscribe, read, read)
+  function setActual(value?: Actual) {
+    if (!planId || !option) return
+    if (value) actuals.set(key, value)
+    else actuals.delete(key)
+    listeners.forEach(fn => fn())
+  }
+  return { key, actual, setActual }
 }
 
 function planOrder(code: string, order: ServerOrder): DemoOrder {
@@ -30,7 +47,8 @@ export const compactMoney = (v: number) => Math.abs(v) < 1000 ? num(v) + " đ" :
   ? num(v / 1000, 1) + " nghìn đ" : num(v / 1e6, 1) + " triệu đ"
 
 export function useCosts(code: string, order?: ServerOrder, detail?: OptionDetail) {
-  const read = () => values.get(code)
+  const name = useEditor(() => costKey(code))
+  const read = () => values.get(name)
   const settings = useEditor(s => s.settings[code]), price = useEditor(s => s.prices[code])
   const current = useSyncExternalStore(subscribe, read, read) ?? { inputs: assumptions(settings), fob: true }
   const { inputs, trialPrice, fob } = current

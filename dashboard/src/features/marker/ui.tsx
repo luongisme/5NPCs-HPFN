@@ -51,24 +51,35 @@ export function liveNumber(text: string, min: number, max: number) {
 export function NumberField({ label, unit, value, min = 0, max = Infinity, step = 1, large, live = unit === "giây",
   placeholder, onClear, onCap, onChange }: NumberFieldProps) {
   const [draft, setDraft] = useState<string | null>(null)
+  const before = useRef(value)
+  const capped = useRef(false)
   const upper = Number.isFinite(max) ? max : undefined
   const commit = () => {
     if (draft === null) return
     const text = draft.trim(), next = liveNumber(text, 0, max)
     if (onClear && (!text || next === 0)) onClear()
     else if (next !== null) onChange(Math.max(min, next))
+    else if (live && capped.current) {
+      if (before.current == null) onClear?.()
+      else onChange(before.current)
+    }
+    capped.current = false
     setDraft(null)
   }
   function type(text: string) {
     setDraft(text)
     if (!live) return
-    const next = liveNumber(text, min, max)
+    // Khi thay cả số, giữ giá trị trước đó. Mức trần chỉ tạm áp dụng trong khi gõ.
+    if (draft == null || !capped.current && !text.startsWith(draft)) before.current = value
+    const next = liveNumber(text, min, Infinity)
     if (next == null) return
-    if (Number(text.replace(",", ".")) > max) onCap?.()
-    onChange(next)
+    capped.current = next > max
+    if (capped.current) onCap?.()
+    onChange(Math.min(next, max))
   }
   function move(delta: number) {
-    const current = value ?? 0
+    const current = liveNumber(draft?.trim() ?? "", 0, Infinity) ?? value ?? 0
+    capped.current = false
     if (current >= max && delta > 0) onCap?.()
     const next = Math.min(max, Math.max(min, +(current + delta * step).toFixed(6)))
     setDraft(null)

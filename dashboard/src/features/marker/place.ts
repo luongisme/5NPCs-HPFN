@@ -23,6 +23,22 @@ export function readPlace(hash: string): Place {
   return { list: false, id: id || undefined, whole: rest.includes("ca-ma"), step }
 }
 
+export function replaceMarker(hash: string) {
+  if (hash === location.hash || !globalThis.history) return
+  history.replaceState(null, "", hash)
+  dispatchEvent(new Event("hashchange"))
+}
+
+// Dùng địa chỉ lúc máy nhận, kể cả khi vừa đổi bước.
+export function acceptedAddress(code: string, planId: string, previous?: string, marker?: string) {
+  const hash = globalThis.location?.hash
+  if (hash == null || !currentStep(hash)) return
+  const place = readPlace(hash)
+  if (place.id && place.id !== orderId(code) && place.id !== marker
+    && (!previous || savedMarker(place.id)?.[1] !== previous)) return
+  return markerHash(planId + "-1", { whole: place.whole, step: place.id ? place.step : "order" })
+}
+
 function subscribe(onChange: () => void) {
   addEventListener("hashchange", onChange)
   return () => removeEventListener("hashchange", onChange)

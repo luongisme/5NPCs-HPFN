@@ -233,6 +233,68 @@ test("giá nhập ở đơn thắng báo giá, dùng số lượng và rập c�
   }
 })
 
+test("B2 bàn giao bản khác cùng đơn dùng giá thử 3 USD/m", async () => {
+  const copy = "228 (3)", state = getState()
+  const inputs = assumptions(defaults)
+  setCostInputs(code, { inputs, fob: true, trialPrice: 3 })
+  setState({ code: copy, settings: { ...state.settings, [copy]: state.settings[code] },
+    work: { ...state.work, [copy]: { ...state.work[code], serverOrderName: code, planId: next.plan_id } } })
+  const result = await resolve({ rows: [next] })
+  vi.spyOn(saved, "useCostPlan").mockReturnValue({ ...result, read: saved.planReader(), loading: false, error: "" })
+  const expected = calculate(scenarios(samples[0], detail("A")), 810, inputs, 3, true)!
+  for (const html of [renderToStaticMarkup(<Economics header={x => x} />), renderToStaticMarkup(<Summary />)]) {
+    expect(html).toContain(compactMoney(expected.profit))
+    expect(html).toContain(compactMoney(expected.gain))
+  }
+})
+
+test("B2 số thực tế còn khi mở lại bước 4, riêng từng lượt và phương án", async () => {
+  const result = await resolve({ rows: [newest] })
+  const mock = vi.spyOn(saved, "useCostPlan")
+  const show = (row: PlanRow, option: Key) => mock.mockReturnValue({
+    ...result, row, option, detail: detail(option), read: saved.planReader(), loading: false, error: "",
+  })
+  show(newest, "A")
+  function Enter() {
+    const [step, advance] = useState(0)
+    const page = Economics({ header: x => x })
+    const controls = fields(page)
+    if (!step) controls.find(c => c.children === "Nhập thực tế")!.onClick!()
+    if (step === 1) controls.find(c => c.label === "Sản phẩm đạt")!.onChange!(800)
+    if (step < 2) advance(step + 1)
+    return page
+  }
+  expect(renderToStaticMarkup(<Enter />)).toContain("Đã nhập")
+  show(next, "A")
+  expect(renderToStaticMarkup(<Economics header={x => x} />)).toContain("Chưa nhập")
+  show(newest, "B")
+  expect(renderToStaticMarkup(<Economics header={x => x} />)).toContain("Chưa nhập")
+  show(newest, "A")
+  expect(renderToStaticMarkup(<Economics header={x => x} />)).toContain("Đã nhập")
+})
+
+test.each([false, true])("A2 thanh bước dùng lượt đang hiển thị, lựa chọn hết hạn %s", async stale => {
+  const { Steps } = await import("../../App")
+  const chosen = await import("./chosen")
+  const copy = "Lot", state = getState()
+  setState({ code: copy, settings: { ...state.settings, [copy]: state.settings[code] },
+    work: { ...state.work, [copy]: { ...state.work[code], serverOrderName: code } } })
+  vi.stubGlobal("location", { hash: "#giac/order-Lot/ca-ma/so-sanh" })
+  const picked = stale ? pick(best) : undefined
+  choosePlan(copy, picked)
+  const result = await resolve({ rows: [next], picked })
+  const clear = chosen.showPlan(copy, result.row?.plan_id)
+  try {
+    const nav = renderToStaticMarkup(<Steps />)
+    for (const step of ["so-sanh", "chi-phi", "ban-giao"]) expect(nav).toContain("#giac/" + next.plan_id + "-1/ca-ma/" + step)
+    expect(chosenPlan(copy)).toEqual(picked)
+  } finally {
+    clear()
+    choosePlan(copy, undefined)
+  }
+  expect(renderToStaticMarkup(<Steps />)).not.toContain(next.plan_id)
+})
+
 test("duyệt còn sau tải lại, bị bỏ qua khi bản đã mất", async () => {
   let value = ""
   vi.stubGlobal("localStorage", { getItem: () => value, setItem: (_: string, data: string) => { value = data } })
@@ -354,4 +416,40 @@ test.each([false, true])("bản duyệt còn trong danh sách máy chủ khi đa
   const running = { ...open, state: "running" as const }
   const result = await resolve({ rows, all: [...rows, running], approved: pick(open) })
   expect(result.missingApproval).toBe(false)
+})
+
+test.each([
+  ["3", "ArrowUp", 3.01], ["3,25", "ArrowDown", 3.24], ["8", "ArrowUp", 8], ["0", "ArrowDown", 0.01],
+] as const)("E mũi tên từ số đang nhập %s %s", (text, key, expected) => {
+  const change = vi.fn()
+  function Edit() {
+    const [step, advance] = useState(0)
+    const field = NumberField({ label: "Giá", unit: "USD/m", value: 2.6, min: 0.01, max: 8, step: 0.01, onChange: change })
+    const input = field.props.children.props
+    if (!step) input.onChange({ target: { value: text } })
+    if (step === 1) input.onKeyDown({ key, preventDefault: vi.fn() })
+    if (step < 2) advance(step + 1)
+    return field
+  }
+  renderToStaticMarkup(<Edit />)
+  expect(change).toHaveBeenCalledExactlyOnceWith(expected)
+})
+
+test.each([["6", "4", "40", "40x"], ["6", "40", "40x"]])("E ô trực tiếp giữ 6 sau khi gõ sai vượt trần %s %s", (...keys) => {
+  const changes: number[] = []
+  function Edit() {
+    const [step, advance] = useState(0)
+    const [value, setValue] = useState(5)
+    const field = NumberField({ label: "Bàn", unit: "m", live: true, value, min: 0.001, max: 8,
+      onChange: n => { changes.push(n); setValue(n) } })
+    const input = field.props.children[0].props.children.props
+    if (step < keys.length) input.onChange({ target: { value: keys[step] } })
+    if (step === keys.length) input.onBlur()
+    if (step <= keys.length) advance(step + 1)
+    return field
+  }
+  const html = renderToStaticMarkup(<Edit />)
+  expect(changes).toContain(8)
+  expect(changes.at(-1)).toBe(6)
+  expect(html).toContain('value="6"')
 })

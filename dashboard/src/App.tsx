@@ -5,7 +5,7 @@ import { MarkerPage, ToolbarSlot } from "./features/marker/MarkerPage.tsx";
 import { OrderPicker } from "./features/marker/OrderPicker"
 import { OrderHistory } from "./features/marker/OrderHistory.tsx";
 import { getState, undoToast, useEditor } from "./features/marker/store";
-import { useChosenPlan } from "./features/marker/chosen"
+import { useChosenPlan, useShownPlan } from "./features/marker/chosen"
 import { currentStep, listHash, markerHash, orderId, readPlace, savedMarker, stepId, useHash } from "./features/marker/place";
 import { useLogWarning } from "./features/marker/runLog";
 import { History } from "./features/history/History.tsx";
@@ -153,11 +153,13 @@ export function Steps() {
   const id = useEditor(s => s.id || orderId(s.code))
   const code = useEditor(s => s.code), picked = useChosenPlan(code)
   const open = useEditor(s => s.work[code]?.planId)
-  const result = stepId(code, picked?.planId ?? open)
+  const shown = useShownPlan(code)
+  const result = stepId(code, shown ?? picked?.planId ?? open)
   const saved = savedMarker(requested)
   function destination(step: typeof steps[number][0]) {
     if (saved && saved[1] !== open) return saved[0]
     if (requested?.startsWith("order-") && requested !== orderId(code)) return requested
+    if (shown && savedMarker(result)) return result
     if (step === "order") return id
     if (step === "marker") return picked ? picked.planId + "-1" : id
     return result

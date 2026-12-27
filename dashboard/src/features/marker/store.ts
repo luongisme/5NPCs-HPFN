@@ -49,14 +49,14 @@ export type Work = {
   error?: string
   warnings?: string[]
   stopping?: boolean
-  stoppedEmpty?: boolean
+  stoppedEmpty?: string
   loading?: symbol
   wanted?: number
   nesting?: boolean
   submitting?: boolean
   restored?: boolean
   elapsed?: number
-  /** Giây đã chờ tới lượt. Máy chủ tính cả phần này vào elapsed_s. */
+  /** Mốc elapsed_s khi bắt đầu tìm, gồm lượt trước và thời gian chờ. */
   waited?: number
 }
 export type Status = "running" | "done"
@@ -119,7 +119,7 @@ function record(marker: Marker, kind: Run["kind"], data?: ServerMarker, seconds?
     efficiency: data?.efficiency ?? efficiencyOf(pieces, items, length, width),
     limits: kind === "plan" && work.original ? work.original.limits : state.limits[code],
     ordered: kind === "plan" && work.original ? work.original.ordered : state.ordered[code],
-    base: order.base, estimates, orderIdentity: identityOf(order),
+    base: order.base, estimates, orderIdentity: identityOf(order), serverOrderName: work.serverOrderName,
   }
 }
 
@@ -166,7 +166,14 @@ const listeners = new Set<() => void>()
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }
 
 export const getState = () => state
+export const serverName = (code: string, name = state.work[code]?.serverOrderName) => name ?? code
+export const orderName = (name: string) => name.replace(/, đã đổi$/, "")
+export const sameOrder = (code: string, name?: string | null) =>
+  !!name && orderName(name) === orderName(serverName(code))
+let visit = 0
+export const orderVisit = () => visit
 export function setState(patch: Partial<State>) {
+  if (patch.code !== undefined && patch.code !== state.code) visit++
   state = { ...state, ...patch }
   listeners.forEach(listener => listener())
 }
@@ -709,7 +716,8 @@ export async function openLogged(run: Run) {
   includeEstimates(code, run.estimates)
   setSizes(code, sortedSizes(Object.keys(ordered)))
   const attached = detail && status && run.planId && run.option
-  const next = { ...idle(), ...(attached && { planId: run.planId, detail, status, requested: settings, original: { ordered, limits } }) }
+  const next = { ...idle(), serverOrderName: run.serverOrderName ?? state.work[code].serverOrderName,
+    ...(attached && { planId: run.planId, detail, status, requested: settings, original: { ordered, limits } }) }
   setState({ ...focus(code, ""), solid: false,
     ordered: { ...state.ordered, [code]: ordered }, settings: { ...state.settings, [code]: settings },
     limits: { ...state.limits, [code]: limits }, work: { ...state.work, [code]: next },

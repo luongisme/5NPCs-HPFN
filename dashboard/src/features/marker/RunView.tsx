@@ -21,7 +21,7 @@ export function RunView() {
   const queued = status?.state === "queued"
   const elapsed = work.nesting ? work.elapsed ?? 0 : Math.max(0, (status?.elapsed_s ?? 0) - (work.waited ?? 0))
   // Mở lại giữa chừng thì không biết đã chờ bao lâu. Khi đó chỉ báo đang chạy, không báo phần trăm sai.
-  const timed = !queued && (work.nesting || work.waited != null || total != null && elapsed <= total)
+  const timed = work.nesting || status?.state === "running" && work.waited != null
   const progress = total && timed ? Math.min(100, Math.max(0, elapsed * 100 / total)) : undefined
   const best = status?.options.find(o => o.key === status.best)
   const detail = best && work.detail?.key === best.key ? work.detail : undefined
@@ -47,6 +47,7 @@ export function RunView() {
         <div>
           {queued && <p className="py-2 font-semibold">Vị trí chờ {status.queue_place}</p>}
           {total != null && timed && <Row label="Còn lại">{num(Math.max(0, Math.ceil(total - elapsed)))} giây</Row>}
+          {status?.state === "running" && progress == null && <Row label="Đã qua">{num(status.elapsed_s)} giây</Row>}
           {accepted && <>
             <Row label="Tốt nhất">{best ? percent(best.efficiency) : "Chưa có"}</Row>
             <Row label="Tổng vải">{best ? num(best.total_m, 3) + " m" : "Chưa có"}</Row>

@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react"
 import { Info, SlidersHorizontal } from "lucide-react"
 import { assumptions, type Inputs } from "./costModel"
-import { compactMoney, useCosts } from "./costInputs"
+import { compactMoney, useActual, useCosts } from "./costInputs"
 import { useCostPlan } from "./savedPlans"
 import { CostOptions, PlanNotice } from "./PlanOptions"
 import { NextStep } from "./NextStep"
@@ -23,11 +23,7 @@ export default function Economics({ header }: { header: (actions: ReactNode) => 
   const { settings, inputs, fob, update, qty, plan, unitPrice, chosen, share, threshold } = useCosts(code, order, detail)
   const [usd, setUsd] = useState(false)
   const [modal, show] = useState("")
-  type Actual = { meters: number; price: number; good: number }
-  const [actuals, setActuals] = useState<Record<string, Actual | undefined>>({})
-  const key = row?.plan_id + "/" + detail?.key
-  const actual = actuals[key]
-  const setActual = (value?: Actual) => setActuals(previous => ({ ...previous, [key]: value }))
+  const { key, actual, setActual } = useActual(row?.plan_id, detail?.key)
   const money = (v: number) => usd ? num(v / inputs.rate, 2) + " USD" : num(v) + " đ"
   const compact = (v: number) => usd ? money(v) : compactMoney(v)
   const signed = (v: number) => Math.abs(v) < (usd ? inputs.rate / 200 : 0.5) ? money(0) : (v > 0 ? "+" : "") + compact(v)

@@ -5,6 +5,7 @@ import { Fabric } from "./Fabric"
 import { normsCsv, usage } from "./usage"
 import { Inspector } from "./Inspector"
 import { SolidInspector } from "./SolidInspector"
+import { RunView } from "./RunView"
 import { Progress } from "./CutPlans"
 import { appliedEfficiency, watchResults } from "./motion"
 import { findProblems } from "./layout"
@@ -15,7 +16,7 @@ import { saveEdit, renest } from "./editing"
 import { runLog } from "./runLog"
 import { Compare, Handover, ServerLinks } from "./Compare"
 import * as savedPlans from "./savedPlans"
-import { historyAction, pinnedFirst, canContinue } from "./planHistory"
+import { historyAction, pinnedFirst, canContinue, runHistory } from "./planHistory"
 import { lookAt } from "./scene"
 import { listPlans, pinPlan, type PlanRow, type Key, type PlanStatus, type OptionDetail } from "../../lib/api"
 import {
@@ -2335,4 +2336,323 @@ test("lượt nền vừa xong không làm treo liên kết kế hoạch khác",
   await opening
   expect(getState().work[getState().code].planId).toBe(target)
   expect(work().planId).toBe(plan)
+})
+
+test.each([false, true])("C2 quay lại P khi lượt cũ chưa xong, lỗi %s", async failed => {
+  const hash = "#giac/" + plan + "-1"
+  address(hash)
+  const old = Promise.withResolvers<Response>(), next = Promise.withResolvers<Response>()
+  replies.push(old.promise, next.promise)
+  const first = restorePlan(plan, 1)
+  location.hash = "#giac/order-9968"
+  openOrder("9968")
+  location.hash = hash
+  const second = restorePlan(plan, 1)
+  old.resolve(fail(404))
+  await first
+  expect(requests.filter(r => r.path.endsWith("/order"))).toHaveLength(2)
+  expect(getState().restoreFailure).toBeUndefined()
+  replies.push([row], status(), detail())
+  next.resolve(failed ? fail(503) : Response.json(order()))
+  await second
+  const html = await pageAt(hash)
+  expect(html).not.toContain("Đang mở kế hoạch…")
+  if (failed) expect(html).toContain("Thử lại")
+  else expect(getState().work[getState().code].detail?.key).toBe("A")
+})
+
+test("C2 lượt mới cùng đơn sau khi rời P", async () => {
+  address("#giac/" + plan + "-1")
+  const old = Promise.withResolvers<Response>()
+  replies.push(old.promise, order(), [row], queued)
+  const first = restorePlan(plan, 1)
+  openOrder("9968")
+  openOrder(code)
+  const second = restorePlan(plan, 1)
+  old.resolve(fail(404))
+  await Promise.all([first, second])
+  expect(getState().work[getState().code].planId).toBe(plan)
+})
+
+test("C3 chạy tiếp bỏ tải B và đọc trạng thái ngay", async () => {
+  address("#giac/order-228")
+  const late = Promise.withResolvers<OptionDetail>()
+  replies.push(order(), created, status(), detail(), late.promise, created, queued)
+  await startPlan(code)
+  const option = choosePlan("B")
+  await runHistory({ ...row, order_name: code }, "continue", vi.fn())
+  expect(requests.at(-1)?.path).toBe("/plans/" + plan)
+  late.resolve(detail("B"))
+  await option
+  expect(work()).toMatchObject({ busy: true, status: { state: "queued" }, loading: undefined })
+  expect(work().detail?.key).not.toBe("B")
+  expect(chosenPlan(code)).toBeUndefined()
+})
+
+test("C4 trạng thái dừng chỉ thuộc lượt chưa có phương án", async () => {
+  const prior = "abcdef1234567890"
+  address("#giac/order-228/ca-ma")
+  replies.push(order(), { plan_id: prior }, status(), detail(), created, { ...status("stopped", null), options: [] })
+  await startPlan(code)
+  await startPlan(code)
+  expect(await pageAt("#giac/" + plan + "-1")).toContain("Lần chạy này đã dừng")
+  await restorePlan(prior, 1)
+  vi.stubGlobal("innerHeight", 900)
+  expect(await pageAt("#giac/" + prior + "-1")).not.toContain("Lần chạy này đã dừng")
+})
+
+test("B1 bản sao không có nguồn không ghép tên trùng", () => {
+  const copy = importOrder(code, { ...samples[0].base, W: 1420 })
+  expect(copy).toBe("228 (2)")
+  expect(savedPlans.savedRows([{ ...row, order_name: copy }], copy)).toEqual([])
+})
+
+test("B1 nháp giữ tên máy chủ qua idle và lượt mới", async () => {
+  const { openLogged } = await import("./store")
+  replies.push(order(), status(), detail())
+  await restorePlan(plan, 1, { ...row, order_name: code })
+  const copy = getState().code
+  lock()
+  const draft = drafts()[0]
+  setState(firstState())
+  replies.push(fail(404))
+  await openLogged(draft)
+  expect(getState().work[copy].serverOrderName).toBe(code)
+  replies.push({ plan_id: "next" }, queued)
+  await startPlan(copy)
+  expect(requests.find(r => r.path === "/plans")?.body?.order_name).toBe(code)
+  expect(getState().work[copy].serverOrderName).toBe(code)
+  setOrdered(copy, { S: 20 })
+  expect(getState().work[copy].serverOrderName).toBe(code)
+})
+
+test("B1 tên nguồn thắng dòng trùng mã kế hoạch", async () => {
+  replies.push(order(), status(), detail())
+  await restorePlan(plan, 1, { ...row, order_name: code })
+  const copy = getState().code
+  const same = { ...row, plan_id: "next", order_name: code }
+  expect(savedPlans.savedRows([{ ...row, order_name: copy }, same], copy, plan, code)).toEqual([same])
+})
+
+test.each([false, true])("C1 Mở giữ C của P, bản sao đã biết %s", async known => {
+  address("#giac/order-228")
+  const original = { ...row, order_name: code }
+  if (known) {
+    replies.push(order(), status(), detail())
+    await restorePlan(plan, 1, original)
+    pickPlan(getState().code, { planId: plan, option: "A" })
+    openOrder(code)
+  } else replies.push(order())
+  const picked = { planId: plan, option: "C" } as const
+  pickPlan(code, picked)
+  replies.push(status(), detail("C"))
+  await runHistory(original, "open", vi.fn())
+  await vi.advanceTimersByTimeAsync(0)
+  expect(requests.at(-1)?.path).toBe("/plans/" + plan + "/options/C")
+  expect(chosenPlan(getState().code)).toEqual(picked)
+  expect(chosenPlan(code)).toEqual(picked)
+})
+
+test("C1 từ chối lượt mới giữ lựa chọn", async () => {
+  const picked = { planId: plan, option: "C" } as const
+  pickPlan(code, picked)
+  replies.push(order(), fail(409))
+  await startPlan(code)
+  expect(chosenPlan(code)).toEqual(picked)
+})
+
+test("A1 C3 tiếp tục ở nền không giành địa chỉ và không chờ tải B", async () => {
+  address("#giac/order-228")
+  const late = Promise.withResolvers<OptionDetail>()
+  const accepted = Promise.withResolvers<typeof created>()
+  replies.push(order(), created, status(), detail(), late.promise, accepted.promise, queued)
+  await startPlan(code)
+  const option = choosePlan("B")
+  const pending = runHistory({ ...row, elapsed_s: 42, order_name: code }, "continue", vi.fn())
+  location.hash = "#giac/order-9968"
+  openOrder("9968")
+  accepted.resolve(created)
+  await pending
+  late.resolve(detail("B"))
+  await option
+  expect(getState().code).toBe("9968")
+  expect(location.hash).toBe("#giac/order-9968")
+  expect(work()).toMatchObject({ planId: plan, busy: true, status: { state: "queued" } })
+  expect(work().detail?.key).not.toBe("B")
+})
+
+test("A1 chạy lại đơn khác trong lịch sử giữ nguyên địa chỉ", async () => {
+  address("#giac/order-228")
+  replies.push(order(), created)
+  await runHistory({ ...row, order_name: "9968" }, "rerun", vi.fn())
+  expect(location.hash).toBe("#giac/order-228")
+  expect(getState().toast?.action).toBe("Mở")
+})
+
+test("C1 chọn Q rồi mở lại P trong lịch sử vẫn dùng C của P", async () => {
+  address("#giac/order-228")
+  const picked = { planId: plan, option: "C" } as const
+  replies.push(order(), created, status(), detail(), status(), detail("C"))
+  await startPlan(code)
+  pickPlan(code, picked)
+  pickPlan(code, { planId: "abcdef1234567890", option: "B" })
+  await runHistory({ ...row, order_name: code }, "open", vi.fn())
+  await vi.advanceTimersByTimeAsync(0)
+  expect(requests.at(-1)?.path).toBe("/plans/" + plan + "/options/C")
+  expect(chosenPlan(code)).toEqual(picked)
+})
+
+test("C1 giữ lựa chọn của P cho đến khi máy nhận lượt mới", async () => {
+  const picked = { planId: plan, option: "C" } as const
+  pickPlan(code, picked)
+  const accepted = Promise.withResolvers<typeof created>()
+  replies.push(order(), accepted.promise, queued)
+  const pending = startPlan(code)
+  await vi.advanceTimersByTimeAsync(0)
+  const choice = chosenPlan(code, plan)
+  accepted.resolve({ plan_id: "abcdef1234567890" })
+  await pending
+  expect(choice).toEqual(picked)
+  expect(chosenPlan(code, plan)).toBeUndefined()
+})
+
+test("B1 B2 giữ giá thử khi khôi phục lượt khác của đơn đã đổi", async () => {
+  const { setCostInputs, useCosts } = await import("./costInputs")
+  const { assumptions } = await import("./costModel")
+  replies.push(order(), status(), detail(), order(), status(), detail())
+  await restorePlan(plan, 1, { ...row, order_name: code })
+  const first = getState().code
+  setCostInputs(first, { inputs: assumptions(getState().settings[first]), trialPrice: 3, fob: true })
+  await restorePlan("abcdef1234567890", 1, { ...row, order_name: code + ", đã đổi" })
+  const second = getState().code
+  expect(second).not.toBe(first)
+  function Price() {
+    return String(useCosts(second, order(), detail()).unitPrice)
+  }
+  const price = renderToStaticMarkup(createElement(Price))
+  setCostInputs(first, { inputs: assumptions(getState().settings[first]), fob: true })
+  expect(price).toBe("3")
+})
+
+test("C2 không treo địa chỉ lượt vừa nhận khi lỗi đọc và còn bản trước", async () => {
+  address("#giac/order-228/ca-ma")
+  replies.push(order(), { plan_id: "abcdef1234567890" }, status(), detail(), created, fail(404))
+  await startPlan(code)
+  await startPlan(code)
+  const html = await pageAt(location.hash)
+  expect(html).toContain("Thử lại")
+  expect(html).not.toContain("Đang mở kế hoạch…")
+})
+
+const runningAt = (elapsed_s: number) => ({ ...queued, state: "running", elapsed_s })
+
+test("D1 không biết lúc bắt đầu chỉ hiện Đã qua", async () => {
+  replies.push(order(), created, runningAt(42))
+  await startPlan(code, 2)
+  const html = await markerHtml()
+  expect(html).toContain("Đã qua")
+  expect(html).toContain("42 giây")
+  expect(html).not.toMatch(/aria-valuenow|Còn lại/)
+})
+
+test.each([0, 42])("D2 chạy tiếp một phút sau năm phút, thêm %i giây chờ", async extra => {
+  address("#giac/order-228")
+  replies.push(order(), created, { ...status(), elapsed_s: 300 }, detail(), created)
+  await startPlan(code, 5)
+  setMinutes(code, 1)
+  if (extra) replies.push({ ...queued, elapsed_s: 300 + extra })
+  replies.push(runningAt(330 + extra))
+  await runHistory({ ...row, order_name: code, max_minutes: 5, elapsed_s: 300 }, "continue", vi.fn())
+  await vi.advanceTimersByTimeAsync(extra ? 1000 : 0)
+  const html = await markerHtml()
+  expect(html).toContain('aria-valuenow="50"')
+  expect(html).toContain("30 giây")
+})
+
+test.each([[false, true], [true, true], [false, false]])("D1 tải lại sau 42 giây chờ, bộ nhớ bị chặn %s, có dòng %s", async (blocked, listed) => {
+  const storage = new Map<string, string>()
+  vi.stubGlobal("sessionStorage", {
+    getItem(key: string) {
+      if (blocked) throw Error("blocked")
+      return storage.get(key) ?? null
+    },
+    setItem(key: string, value: string) {
+      if (blocked) throw Error("blocked")
+      storage.set(key, value)
+    },
+  })
+  address("#giac/order-228/ca-ma")
+  replies.push(order(), created, queued, runningAt(102))
+  await startPlan(code, 2)
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(renderToStaticMarkup(createElement(RunView))).toContain('aria-valuenow="50"')
+  vi.resetModules()
+  const { restorePlan: reload } = await import("./server")
+  const { MarkerPage } = await import("./MarkerPage")
+  replies.push(order(), listed ? [{ ...row, max_minutes: 2 }] : [], runningAt(102))
+  await reload(plan, 1)
+  const html = renderToStaticMarkup(createElement(MarkerPage))
+  if (blocked) {
+    expect(html).not.toMatch(/aria-valuenow|Còn lại/)
+    expect(html).toContain("102 giây")
+  } else {
+    expect(html).toContain('aria-valuenow="50"')
+    expect(html).toContain("60 giây")
+  }
+})
+
+function address(hash: string) {
+  vi.stubGlobal("innerHeight", 900)
+  vi.stubGlobal("location", { hash })
+  vi.stubGlobal("history", { replaceState: vi.fn((_, __, next) => { location.hash = next }) })
+  vi.stubGlobal("dispatchEvent", vi.fn())
+}
+
+test.each(["rerun", "continue"] as const)("A1 %s giữ bước lúc máy nhận", async action => {
+  address("#giac/order-228/ca-ma")
+  const accepted = Promise.withResolvers<typeof created>()
+  if (action === "rerun") replies.push(order())
+  replies.push(accepted.promise, order(), queued)
+  const pending = runHistory({ ...row, order_name: code }, action, vi.fn())
+  location.hash += "/chi-phi"
+  accepted.resolve(created)
+  await pending
+  expect(history.replaceState).toHaveBeenCalledWith(null, "", "#giac/" + plan + "-1/ca-ma/chi-phi")
+  await vi.advanceTimersByTimeAsync(0)
+})
+
+test.each(["#npc-bot", "#giac/order-9968", "#giac/danh-sach"])("A1 không đổi trang %s", async hash => {
+  address("#giac/order-228")
+  replies.push(order(), created, queued)
+  const pending = startPlan(code)
+  location.hash = hash
+  await pending
+  expect(location.hash).toBe(hash)
+  expect(history.replaceState).not.toHaveBeenCalled()
+})
+
+test.each(["queued", "running", "stopped", "done"] as const)("A1 tải lại từ địa chỉ sau khi nhận, %s", async state => {
+  address("#giac/order-228/ca-ma")
+  const first = Promise.withResolvers<typeof queued>()
+  replies.push(order(), created, first.promise)
+  const pending = startPlan(code)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(location.hash).toBe("#giac/" + plan + "-1/ca-ma")
+  expect(dispatchEvent).toHaveBeenCalledWith(expect.objectContaining({ type: "hashchange" }))
+  first.resolve(queued)
+  await pending
+  vi.resetModules()
+  const { savedMarker, readPlace } = await import("./place")
+  const { getState: fresh } = await import("./store")
+  const { restorePlan: reopen } = await import("./server")
+  const [, id, n] = savedMarker(readPlace(location.hash).id)!
+  expect(fresh().work[code].planId).toBeUndefined()
+  replies.push(order(), [{ ...row, order_name: code }], state === "queued" ? queued : status(state), detail())
+  await reopen(id, Number(n))
+  expect(fresh().work[fresh().code]).toMatchObject({ planId: plan, status: { state } })
+  const { MarkerPage } = await import("./MarkerPage")
+  const html = renderToStaticMarkup(createElement(MarkerPage))
+  expect(html).not.toMatch(/Đang mở kế hoạch|Lập kế hoạch cắt mới/)
+  if (state === "queued" || state === "running") expect(html).toContain("Dừng, giữ kết quả")
+  else expect(fresh().id).toBe(plan + "-1")
 })

@@ -26,12 +26,33 @@ function subscribe(listener: () => void) {
   return () => { listeners.delete(listener) }
 }
 
-export const chosenPlan = (code: string) => chosen[code]
+// Lần chọn ở so sánh không nhất thiết là sơ đồ đang mở.
+const picks = new Map<string, Map<string, Chosen>>()
+export const chosenPlan = (code: string, id?: string) => id ? picks.get(code)?.get(id) : chosen[code]
 export const approvedPlan = (code: string) => approved[code]
 export function choosePlan(code: string, plan: Chosen | undefined) {
+  if (plan) {
+    const byPlan = picks.get(code) ?? new Map<string, Chosen>()
+    byPlan.set(plan.planId, plan)
+    picks.set(code, byPlan)
+  } else picks.delete(code)
   chosen = { ...chosen, [code]: plan }
   tell()
 }
+// Ẩn lựa chọn khi gửi, chỉ bỏ hẳn sau khi máy nhận. Lựa chọn mới hơn vẫn thắng.
+export function holdChoice(code: string) {
+  const before = chosen[code]
+  if (before) {
+    chosen = { ...chosen, [code]: undefined }
+    tell()
+  }
+  return (accepted: boolean) => {
+    if (!before) return
+    if (!accepted && !chosen[code] && chosenPlan(code, before.planId) === before) choosePlan(code, before)
+    if (accepted && chosenPlan(code, before.planId) === before) picks.get(code)?.delete(before.planId)
+  }
+}
+
 /** Trả về false khi trình duyệt không cho lưu. Bản duyệt khi đó chỉ còn đến lúc tải lại trang. */
 export function approvePlan(code: string, plan: Chosen | undefined) {
   approved = { ...approved, [code]: plan && { ...plan, at: Date.now() } }
@@ -45,3 +66,20 @@ export function approvePlan(code: string, plan: Chosen | undefined) {
 }
 export const useChosenPlan = (code: string) => useSyncExternalStore(subscribe, () => chosen[code], () => chosen[code])
 export const useApprovedPlan = (code: string) => useSyncExternalStore(subscribe, () => approved[code], () => approved[code])
+
+// Hàng thực sự hiển thị có thể là lựa chọn thay thế khi kế hoạch cũ không còn.
+const shown = new Map<string, string>()
+export function showPlan(code: string, planId?: string) {
+  if (planId) {
+    shown.set(code, planId)
+    tell()
+  }
+  return () => {
+    if (shown.get(code) === planId && shown.delete(code)) tell()
+  }
+}
+
+export function useShownPlan(code: string) {
+  const read = () => shown.get(code)
+  return useSyncExternalStore(subscribe, read, read)
+}
