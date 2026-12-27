@@ -13,7 +13,7 @@ const examples = [
   "Đơn này lời hay lỗ?",
   "Nên chọn phương án nào?",
   "Giờ tôi nên làm gì tiếp?",
-  "Nới gì thì đỡ tốn vải?",
+  "Vải 85k một mét thì lãi bao nhiêu?",
 ]
 
 export type TopicActions = { busy: boolean, onTopic: (topic: Topic) => void }

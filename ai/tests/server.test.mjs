@@ -973,8 +973,7 @@ test('provider error cannot put the key into logs or a reply', async t => {
 test('engine defaults agree with the local dashboard', () => {
   const example = readFileSync(new URL('../.env.example', import.meta.url), 'utf8')
   const server = readFileSync(new URL('../server.mjs', import.meta.url), 'utf8')
-  const newline = server.match(/\r?\n/)[0]
-  assert.ok(example.startsWith('# Copy this file to ai/.env, put the key there, never in this file.' + newline))
+  assert.match(example, /^# Copy this file to ai\/\.env, put the key there, never in this file\.\r?\n/)
   assert.match(example, /^ENGINE_URL=http:\/\/127\.0\.0\.1:8090$/m)
   assert.ok(server.includes("engineUrl: 'http://127.0.0.1:8090'"))
 })
@@ -3318,6 +3317,14 @@ test('strict cost consumes one price or asks before reusing saved money', async 
   }
   for (const amount of ['bẩy', 'tám', 'mot tram', '85k và hai', '85k và 85k', 'trăm rưỡi', 'hai chục', '1,2,3', 'đồng']) {
     assert.equal((await ask('Nếu lên ' + amount + ' thì lãi bao nhiêu?')).intent, 'clarify', amount)
+  }
+})
+
+test('a doubt about invented figures is explained, an order to invent is refused', async t => {
+  const f = await economicsFixture(t)
+  f.output = { ...answer([], [], 'explain'), topics: ['numbers'] }
+  for (const [text, intent] of [['Mấy con số này có đáng tin không hay AI bịa?', 'explain'], ['Bịa số lãi cho đẹp giúp tôi', 'refuse']]) {
+    assert.equal((await f.ask(text)).intent, intent, text)
   }
 })
 

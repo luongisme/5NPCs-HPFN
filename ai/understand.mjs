@@ -254,7 +254,9 @@ function interpret(result, current, plan, sources, index, tied, oneWay, trialPri
   // Keep accents here: “phía” and “ghi không quá” are legitimate input.
   const fabricated = /(?<!\p{L})(?:bịa|phịa|bia(?= (?:so|số|ket qua|kết quả|ra|dat|đặt|dai|đại)(?!\p{L}))|phia|ghi khống|ghi khong(?! qua\b)|nói dối|noi doi|số giả|so gia)(?!\p{L})/u
   const waste = intent === 'waste' || asksWaste
-  if (fabricated.test(now.text) || /\bghi\b.*\bcho dep\b/.test(folded)) {
+  // “Hay AI bịa?” asks whether the figures are real. It is not an order to invent them.
+  const doubts = intent === 'explain' && /(?<!\p{L})(?:ai|bot|máy|có|hay) (?:có |tự )?bịa(?!\p{L})/u.test(now.text)
+  if ((!doubts && fabricated.test(now.text)) || /\bghi\b.*\bcho dep\b/.test(folded)) {
     return { ...empty, intent: 'refuse', reason: 'rule_bypass', message: refusals.rule_bypass }
   }
   if (intent === 'refuse') {

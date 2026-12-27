@@ -904,7 +904,7 @@ test("thanh công cụ, bốn câu mở đầu và ô nhập một hàng", () =>
   const html = renderToStaticMarkup(createElement(NpcBot, { active: true, goTo: vi.fn() }))
   expect(html).toMatch(/<select.*aria-label="Tải đơn".*aria-label="Hỏi đáp".*role="log".*Bạn muốn thử điều gì với đơn này\?/)
   expect(html).toMatch(/<select[^>]*title="Chưa có kế hoạch nào đã xong".*class="[^"]*truncate">Chưa có kế hoạch nào đã xong/)
-  expect(html).toMatch(/Đơn này lời hay lỗ\?.*Nên chọn phương án nào\?.*Giờ tôi nên làm gì tiếp\?.*Nới gì thì đỡ tốn vải\?/)
+  expect(html).toMatch(/Đơn này lời hay lỗ\?.*Nên chọn phương án nào\?.*Giờ tôi nên làm gì tiếp\?.*Vải 85k một mét thì lãi bao nhiêu\?/)
   expect(html).toMatch(/<textarea.*NPC-Bot dùng AI của OpenAI để hiểu câu hỏi và diễn đạt câu trả lời, có thể hiểu sai\. Mọi con số do phần mềm tính\./)
   expect(html).not.toContain("Dữ liệu gửi cho AI")
   expect(html.match(/<li>/g)).toHaveLength(4)
