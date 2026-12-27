@@ -11,14 +11,14 @@ export type Plan = {
   plan_id: string, order_name: string | null, name: string, state: State, mode: Mode, limits?: Settings["limits"]
   total_m?: number | null, best?: Chosen["option"] | null, option?: Chosen["option"]
 }
-type Context = { option?: Chosen["option"], fabric_price?: number, approved?: boolean }
-type Guidance = { intent: "cost" | "advise" | "greet", message: string, facts: string[], tab: Tab | null }
+type Context = { option?: Chosen["option"] | null, fabric_price?: number | null, approved?: boolean }
+type Guidance = { option?: Plan["option"], intent: "cost" | "advise" | "greet", message: string, facts: string[], tab: Tab | null }
 type Order = { width: number, order: { size: string, quantity: number }[] }
 export type OrderPreview = {
   intent: "order", before: Order, after: Order
   change: { order_id: string, width: number | null, order: Order["order"] | null }
 }
-export type Selection = Plan | { order_id: string, name: string, data?: Order }
+export type Selection = Plan | { order_id: string, name: string, data?: Order, uploaded?: boolean }
 export type SelectionSnapshot = { selection: Selection | undefined, revision: number }
 export type Source = { plan_id: string | null, order_id: string | null }
 export type Topic = { id: string, name: string }
@@ -41,6 +41,7 @@ export type Waste = {
   }[]
 }
 export type Exchange = {
+  option?: Plan["option"]
   one_way?: boolean
   guidance?: Guidance
   choice?: Choice
@@ -66,7 +67,7 @@ export type Proposal = ({ intent: "goal", goal: Goal } | { intent: "set" | "comp
   scenarios: { id: string, label: string, settings: Settings, warning: string | null }[]
   notes: { target: string, field: Limit, text: string }[]
 }
-type Reply = { message: string } & (Proposal | Explanation | Guidance | Choice | Waste | OrderPreview | { intent: "navigate", tab: Tab } | { intent: "clarify" | "refuse" })
+type Reply = { message: string } & (Proposal | Explanation | Guidance | Choice | Waste | OrderPreview | { intent: "navigate", tab: Tab, option?: Plan["option"] } | { intent: "clarify" | "refuse" })
 export type Trial = {
   goal?: Goal
   request_id: string
@@ -113,7 +114,14 @@ export function refreshSelection(selected: Selection | undefined, plans: Plan[])
 }
 
 // Only the current editor ticket can identify a renamed order without matching its name.
-export function orderPlan(plans: Plan[], code: string, chosen?: Chosen, approved?: Chosen, editorId?: string) {
+export function orderPlan(plans: Plan[], code: string, chosen?: Chosen, approved?: Chosen, editorId?: string,
+  selected?: Selection, inConversation = false): Selection | undefined {
+  if (selected && !("plan_id" in selected) && (selected.uploaded || inConversation)) return selected
+  if (selected && "plan_id" in selected && inConversation) {
+    const current = plans.find(row => row.plan_id === selected.plan_id)
+    if (!current) throw new Error("Không tìm thấy kế hoạch đang trao đổi.")
+    return { ...current, option: selected.option }
+  }
   const own = plans.filter(p => p.order_name === code || p.plan_id === editorId)
   for (const pick of [chosen, approved]) {
     const row = pick && own.find(p => p.plan_id === pick.planId)
@@ -319,9 +327,11 @@ export function runTarget(runs: { id: string, done?: boolean }[], question: Ques
 
 export function chatTurn(user: string, reply: Reply, draft: Draft | null = null, runNumber?: number) {
   const exchange: Exchange = { user, bot: reply.message }
+  if ("option" in reply && reply.option) exchange.option = reply.option
   if (reply.intent === "cost" || reply.intent === "advise" || reply.intent === "greet") exchange.guidance = reply
   if (reply.intent === "waste") exchange.waste = reply
   if (reply.intent === "choose") {
+    if (reply.tab && (reply.best === "A" || reply.best === "B" || reply.best === "C")) exchange.option = reply.best
     exchange.choice = !reply.tab && runNumber ? { ...reply, title: "Lượt " + num(runNumber) } : reply
   }
   if (reply.intent === "refuse") exchange.refused = true
@@ -345,7 +355,8 @@ export function chatTurn(user: string, reply: Reply, draft: Draft | null = null,
 
 export function ask(source: Source, text: string, draft: Settings | null, previous: Exchange[], run_id?: string, tied?: boolean, order?: Order, context?: Context) {
   return post<Reply>("/api/ai/ask", JSON.stringify({
-    ...source, ...context, text, draft, run_id, tied, order,
+    ...source, text, draft, run_id, tied, order, approved: context?.approved,
+    option: context?.option ?? undefined, fabric_price: context?.fabric_price ?? undefined,
     one_way: previous.findLast(p => p.one_way !== undefined)?.one_way || undefined,
     previous: previous.filter(p => p.user && !p.refused).slice(-2).map(({ user, bot, choice, waste, explanation, guidance }) => ({
       user, bot: waste ? "Đã chỉ ra sơ đồ thừa nhiều vải nhất." :

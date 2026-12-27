@@ -103,11 +103,16 @@ function dong({ value, unit, negative, half, continued }) {
   return Number.isInteger(amount) && amount >= 1000 && amount <= 100000000 ? amount : null
 }
 
-function priceSpans(raw) {
+const dollars = /(?<![\p{L}\d.,−-])(?:(?:us)?\$ ?(?<prefix>\d+(?:[.,]\d+)?)|(?<suffix>\d+(?:[.,]\d+)?) ?(?:đô(?: la)?|usd|\$))(?![\p{L}\d]|[.,]\d)/gu
+
+function priceSpans(raw, cost) {
   const spans = []
   const text = plain(raw)
   const cue = priceCue.test(text)
-  const amounts = [...text.matchAll(pricePattern)]
+  const usd = cost ? [...raw.matchAll(dollars)] : []
+  // Reserve the prefix and value together so "$5/m" is not also read as 5 đồng/m.
+  const local = mask(text, usd.map(m => ({ start: m.index, end: m.index + m[0].length })))
+  const amounts = [...local.matchAll(pricePattern), ...usd].sort((a, b) => a.index - b.index)
   if (!amounts.length) return spans
   // Keep the “1” of “1 triệu” and the slashes in A/B/C out of unit detection.
   const context = mask(text, amounts.map(m => ({ start: m.index, end: m.index + m[0].length })))
@@ -150,6 +155,15 @@ function priceSpans(raw) {
       }
     }
     const per = start < match.index || end > amountEnd
+    const dollar = match.groups.prefix ?? match.groups.suffix
+    if (dollar) {
+      const value = Number(dollar.replace(',', '.'))
+      const negative = /(?:[-−]|\bam) *$/.test(left)
+      const unclosed = !per && !priceTail.test(right.trim())
+      spans.push({ start, end, value, usd: true, unclosed,
+        unsupported: unsupported || negative || !Number.isFinite(value) || value <= 0 })
+      continue
+    }
     if (!currency && !/^ ?\//.test(right)) {
       if (unit === 'k' ? /\bban ?$/.test(before) : /\bban(?: cat)?(?: dai)?(?: la)? ?$/.test(before)) continue
       if (unit !== 'k' && unit !== 'tr') {
@@ -169,7 +183,22 @@ function priceSpans(raw) {
 
 const foreignCurrency = /(?!₫)\p{Sc}|(?:^|[^a-z])(?:usd|eur|euro|dollars?|(?<!so )do la|cny|rmb|jpy|yen|gbp|thb|baht|kip|riel|won|aud|cad)(?![a-z])/u
 
-export function readPrice({ text, prices, remaining, mentions, extraNumber }) {
+// Cost may use a saved price only when there is no unconsumed price expression.
+export function readCostPrice(text, saved, rate) {
+  const now = scan(text, 'cost')
+  const rest = mask(now.text, now.prices)
+  const currency = /(?<!\p{L})(?:đô|đ|vnd|tệ|bảng|xu|yên nhật|đồng)(?!\p{L})/u
+  const denominator = /\b(?:kg|ky|yard|yd|cuon|cay|met vuong|per|pound)\b/
+  if (foreignCurrency.test(plain(rest)) || /[\d₫]/.test(rest) ||
+      currency.test(rest.replace(/bao nhiêu đồng/gu, '')) || denominator.test(plain(rest))) return null
+  if (!now.prices.length) return saved == null ? undefined : saved / rate
+  const { price } = readPrice({ ...now, text: rest })
+  if (!price) return null
+  if (now.prices.some(p => p.usd)) return now.prices.length === 1 ? price : null
+  return price / rate
+}
+
+export function readPrice({ text, prices, remaining, mentions, extraNumber }, saved) {
   if (prices.some(p => p.unsupported) ||
       foreignCurrency.test(remaining) || /(?<!\p{L})đô(?!\p{L})/u.test(text)) {
     return { question: 'Mình chỉ tính được giá theo đồng cho một mét vải.' }
@@ -185,6 +214,7 @@ export function readPrice({ text, prices, remaining, mentions, extraNumber }) {
       prices.some((p, i) => i && /^ *(?:[-−–—~]|den|toi) *$/.test(remaining.slice(prices[i - 1].end, p.start)))) {
     return { question: 'Bạn viết giá kèm đơn vị giúp mình, ví dụ 85 nghìn một mét.' }
   }
+  if (!price && Number.isSafeInteger(saved) && saved > 0) return { price: saved }
   if (!price && /\b(?:(?<!uu )tien|gia vai|chi phi|bao nhieu dong)\b/.test(remaining)) {
     return { question: 'Bạn cho mình giá vải một mét nhé, ví dụ 85 nghìn một mét.' }
   }
@@ -268,7 +298,7 @@ function mask(text, spans) {
 
 export function scan(raw, context) {
   const text = normalize(raw)
-  const prices = priceSpans(text)
+  const prices = priceSpans(text, context === 'cost')
   const unpriced = mask(text, prices)
   const goals = goalSpans(unpriced, context === 'setting')
   // Keep intervening words visible to the closed-number and mixed-task checks.

@@ -1,5 +1,6 @@
 import { noPlan } from './choose.mjs'
 import { centimetres } from './goal.mjs'
+import { validOptions } from './knowledge.mjs'
 import { vi } from './numbers.mjs'
 
 const positive = n => Number.isSafeInteger(n) && n > 0
@@ -54,8 +55,7 @@ function describe(option, rows, total, winner) {
 export async function waste({ option: named, ...reply }, plan_id, loadPlan) {
   const clarify = message => ({ ...reply, intent: 'clarify', message })
   const plan = await loadPlan()
-  if (!['done', 'stopped'].includes(plan?.state) || !Array.isArray(plan.options)) return clarify(noPlan)
-  const valid = plan.options.filter(o => o?.valid === true && ['A', 'B', 'C'].includes(o.key))
+  const valid = validOptions(plan)
   if (!valid.length) return clarify(noPlan)
   const option = named ?? plan.best
   if (!valid.some(o => o.key === option)) {

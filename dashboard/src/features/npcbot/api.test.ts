@@ -1,14 +1,19 @@
 import { afterEach, expect, test, vi } from "vitest"
 import { Children, createElement, isValidElement, type ReactNode } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
+import { choosePlan } from "../marker/chosen"
 import Preview from "./Preview"
-import NpcBot, { PlanError, TopicMenu, planActions, reasons } from "./NpcBot"
+
+vi.mock("../marker/chosen", async importOriginal => ({
+  ...await importOriginal<typeof import("../marker/chosen")>(), choosePlan: vi.fn(),
+}))
+import NpcBot, { openBotPage, PlanError, TopicMenu, planActions, reasons } from "./NpcBot"
 import { Answer, Conversation, pauseFollowing, scrollTarget } from "./Conversation"
 import { RunningItems, Completed, runSummary } from "./Result"
 import {
   orderPlan, acceptReply, ask, buildTrial, changedFields, chatTurn, createDraft, editSettings, expectedMinutes, firstPlan, followUpSettings, metresToMm, poll,
   plans, topicAnswer, topics, selectionSource, editTarget, variant, type Explanation,
-  moneyQuestion, editQuestion, runTarget, type Choice, type Waste,
+  moneyQuestion, editQuestion, runTarget, type Choice, type Waste, type Tab,
   pollProgress, progressClock, readSettings, refreshSelection, revise, run, upload, type Draft, type Plan, type Progress, type Settings,
 } from "./api"
 
@@ -1119,4 +1124,72 @@ test("chi phí và lời khuyên hiện số nhưng lịch sử chỉ gửi tóm
   const req = JSON.parse(fetch.mock.calls[0][1].body)
   expect(req).toMatchObject({ fabric_price: 85000, option: "C" })
   expect(JSON.stringify(req.previous)).not.toContain("123")
+})
+
+test("bot links and navigation choose the reply option before opening the plan", async () => {
+  vi.mocked(choosePlan).mockClear()
+  const plan: Plan = { ...running, order_name: "228", state: "done", best: "A", option: "C" }
+  const goTo = vi.fn()
+  const open = (tab: Tab, id?: string, option?: Plan["option"]) =>
+    openBotPage(goTo, tab, plan, option, id)
+  const reply = { intent: "cost", message: "Lãi", facts: [], tab: "cost", option: "B" } as const
+  const exchange = chatTurn("Lãi?", { ...reply, facts: [] }).exchange
+  const link = Answer({ exchange, goTo: open, busy: false, onTopic: vi.fn() })
+  await link.props.children.props.children.at(-1).props.onClick()
+  expect(choosePlan).toHaveBeenCalledWith("228", { planId: plan.plan_id, option: "B" })
+  expect(vi.mocked(choosePlan).mock.invocationCallOrder[0]).toBeLessThan(goTo.mock.invocationCallOrder[0])
+  expect(goTo).toHaveBeenCalledWith("cost", plan.plan_id)
+  const turn = chatTurn("Mở", { intent: "navigate", message: "", tab: "report", option: "C" })
+  await openBotPage(goTo, turn.destination!, plan, turn.exchange.option)
+  expect(choosePlan).toHaveBeenLastCalledWith("228", { planId: plan.plan_id, option: "C" })
+  await openBotPage(goTo, "compare", plan)
+  expect(choosePlan).toHaveBeenLastCalledWith("228", { planId: plan.plan_id, option: "A" })
+  expect(chatTurn("Chọn", { ...choice, best: "B" }).exchange.option).toBe("B")
+  await openBotPage(goTo, "marker", plan)
+  expect(choosePlan).toHaveBeenCalledTimes(3)
+})
+
+test("bot links to a trial use that trial plan and best option", async () => {
+  const plan: Plan = { ...running, order_name: "228", state: "done", best: "A" }
+  const trial = { ...plan, plan_id: "0123456789abcdef", best: "C" }
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json([plan, trial])))
+  const goTo = vi.fn()
+  await openBotPage(goTo, "compare", plan, undefined, trial.plan_id)
+  expect(choosePlan).toHaveBeenLastCalledWith("228", { planId: trial.plan_id, option: "C" })
+  expect(goTo).toHaveBeenCalledWith("compare", trial.plan_id)
+})
+
+test("null price and option are omitted from ask", async () => {
+  const fetch = vi.fn().mockResolvedValue(Response.json(explanation))
+  vi.stubGlobal("fetch", fetch)
+  await ask(source, "Lãi?", null, [], undefined, undefined, undefined, { option: null, fabric_price: null })
+  const body = JSON.parse(fetch.mock.calls[0][1].body)
+  expect(body).not.toHaveProperty("option")
+  expect(body).not.toHaveProperty("fabric_price")
+})
+
+test("reopening keeps the uploaded order and the revision that owns history, proposal and cards", () => {
+  const page: Plan = { ...running, state: "done", order_name: "228", best: "A", total_m: 767.81 }
+  const uploaded = { order_id: "0123456789abcdef", name: "trial.json", uploaded: true,
+    data: { width: 1500, order: [{ size: "M", quantity: 100 }] } }
+  for (const active of [false, true]) {
+    const selected = orderPlan([page], "228", undefined, undefined, undefined, uploaded, active)
+    expect(selected).toBe(uploaded)
+    expect(acceptReply({ selection: uploaded, revision: 2 }, { selection: selected, revision: 2 })).toBe(true)
+  }
+  const ready = { ...uploaded, uploaded: false }
+  expect(orderPlan([page], "228", undefined, undefined, undefined, ready, true)).toBe(ready)
+  expect(orderPlan([page], "228", undefined, undefined, undefined, ready, false)).toBe(page)
+})
+
+test("reopening a conversation refreshes only its own plan and keeps its option", () => {
+  const page: Plan = { ...running, state: "done", order_name: "228", best: "A", total_m: 767.81 }
+  const discussed: Plan = { ...page, order_name: "other", plan_id: "0123456789abcdef", option: "B" }
+  const fresh = { ...discussed, option: undefined, total_m: 760 }
+  const chosen = { planId: page.plan_id, option: "C" } as const
+  expect(orderPlan([page, fresh], "228", chosen, undefined, undefined, discussed, true))
+    .toEqual({ ...fresh, option: "B" })
+  expect(orderPlan([page, fresh], "228", chosen, undefined, undefined, discussed, false))
+    .toEqual({ ...page, option: "C" })
+  expect(() => orderPlan([page], "228", chosen, undefined, undefined, discussed, true)).toThrow()
 })

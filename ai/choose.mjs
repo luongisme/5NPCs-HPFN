@@ -1,4 +1,5 @@
 import { moneyText, vi } from './numbers.mjs'
+import { validOptions } from './knowledge.mjs'
 import { centimetres } from './goal.mjs'
 import { modeWarning } from './understand.mjs'
 
@@ -57,8 +58,7 @@ function recommendation(rows, priority, fabric, winner) {
 }
 
 function planChoice(plan, priority, price) {
-  if (plan?.state !== 'done' || !Array.isArray(plan.options)) return { intent: 'clarify', message: noPlan }
-  const rows = plan.options.filter(o => o?.valid === true && typeof o.key === 'string' && o.key &&
+  const rows = validOptions(plan).filter(o =>
     Object.values(measures).every(field => Number.isFinite(o[field]) && o[field] >= 0))
     .map(o => row(o.key, typeof o.name === 'string' ? o.name : o.key, o, price))
   if (!rows.length) return { intent: 'clarify', message: noPlan }

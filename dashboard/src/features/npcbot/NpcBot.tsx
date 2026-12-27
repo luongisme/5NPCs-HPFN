@@ -6,7 +6,7 @@ import {
   selectionSource, topicAnswer, topics, upload, type CatalogTopic, type Topic,
   type Draft, type Exchange, type Plan, type Question, type Selection, type SelectionSnapshot, type Tab, type Trial,
 } from "./api"
-import { approvedPlan, chosenPlan } from "../marker/chosen"
+import { approvedPlan, choosePlan, chosenPlan } from "../marker/chosen"
 import { getState } from "../marker/store"
 import { readyOrder } from "../marker/server"
 import Preview from "./Preview"
@@ -128,10 +128,32 @@ function useHealth(active: boolean) {
   return reason
 }
 
+function planOwner(plan: Plan) {
+  const { code, work } = getState()
+  return work[code]?.planId === plan.plan_id ? code : plan.order_name
+}
+
+// Trial cards can point to a plan created after the last list refresh.
+export async function openBotPage(goTo: Props["goTo"], tab: Tab, plan?: Plan, option?: Plan["option"],
+  id = plan?.plan_id, signal?: AbortSignal) {
+  if (id && (tab === "compare" || tab === "cost" || tab === "report")) {
+    if (id !== plan?.plan_id) {
+      const list = await plans(AbortSignal.timeout(10000))
+      if (signal?.aborted) return
+      plan = list.find(row => row.plan_id === id)
+      if (!plan) throw new Error("Không tìm thấy kế hoạch của lượt thử.")
+    }
+    const code = planOwner(plan)
+    const key = option ?? plan.best
+    if (code && key) choosePlan(code, { planId: id, option: key })
+  }
+  goTo(tab, id)
+}
+
 function contextFor(plan?: Plan) {
   if (!plan) return
-  const { code, work, prices } = getState()
-  const owner = work[code]?.planId === plan.plan_id ? code : plan.order_name
+  const owner = planOwner(plan)
+  const { prices } = getState()
   const approved = owner && approvedPlan(owner)
   return {
     option: plan.option, fabric_price: owner && prices[owner] || undefined,
@@ -160,7 +182,8 @@ export default function NpcBot({ active, goTo }: Props) {
   const [pending, setPending] = useState("")
   const asking = !!pending
   const [askError, setAskError] = useState("")
-  const [destination, setDestination] = useState<Tab | null>(null)
+  const [destination, setDestination] = useState<{ tab: Tab, option?: Plan["option"] } | null>(null)
+  const navigation = useRef<AbortController | null>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [previewKey, setPreviewKey] = useState("")
   const [starting, setStarting] = useState(false)
@@ -169,6 +192,13 @@ export default function NpcBot({ active, goTo }: Props) {
   const [warnings, setWarnings] = useState<string[]>([])
   const input = useRef<HTMLTextAreaElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
+
+  // Read the latest conversation at refresh time without restarting the
+  // plan request on each turn, edit or completed trial.
+  const inConversation = useRef(false)
+  useLayoutEffect(() => {
+    inConversation.current = !!(history.length || pending || draft || orderPreview || runs.length || text.trim())
+  }, [history, pending, draft, orderPreview, runs, text])
 
   const plan = selected && "plan_id" in selected ? selected : undefined
   const order = selected && !("plan_id" in selected) ? selected : undefined
@@ -198,6 +228,7 @@ export default function NpcBot({ active, goTo }: Props) {
     const option = (s?: Selection) => s && "plan_id" in s ? s.option : undefined
     const keep = refresh && acceptReply(selection.current, snapshot) && option(old) === option(next)
     if (!keep) snapshot.revision++
+    if (!keep) navigation.current?.abort()
     selection.current = snapshot
     setSelected(next)
     if (keep) return
@@ -238,7 +269,8 @@ export default function NpcBot({ active, goTo }: Props) {
       if (signal.aborted) return
       setOptions(list)
       const { code, work } = getState()
-      const next = orderPlan(list, code, chosenPlan(code), approvedPlan(code), work[code]?.planId)
+      const next = orderPlan(list, code, chosenPlan(code), approvedPlan(code), work[code]?.planId,
+        selection.current.selection, inConversation.current)
       if (next) {
         selectSource(next, true)
       } else {
@@ -278,6 +310,17 @@ export default function NpcBot({ active, goTo }: Props) {
     return () => window.removeEventListener("resize", resize)
   }, [text, active])
 
+  useEffect(() => () => navigation.current?.abort(), [active])
+
+  const openPage = useCallback((tab: Tab, id?: string, option?: Plan["option"]) => {
+    navigation.current?.abort()
+    const controller = new AbortController()
+    navigation.current = controller
+    void openBotPage(goTo, tab, plan, option, id, controller.signal).catch(error => {
+      if (!controller.signal.aborted) setSourceError(error.message)
+    })
+  }, [goTo, plan])
+
   useEffect(() => {
     if (!destination) return
     if (!active) {
@@ -286,13 +329,13 @@ export default function NpcBot({ active, goTo }: Props) {
     }
     const timer = setTimeout(() => {
       setDestination(null)
-      goTo(destination, plan?.plan_id)
+      openPage(destination.tab, undefined, destination.option)
     }, 1200)
     return () => clearTimeout(timer)
-  }, [destination, active, goTo, plan?.plan_id])
+  }, [destination, active, openPage])
 
   function selectOrder({ order_id, width, order, warnings = [] }: Uploaded, name: string) {
-    selectSource({ order_id, name, data: { width, order } })
+    selectSource({ order_id, name, data: { width, order }, uploaded: true })
     setWarnings(warnings)
   }
 
@@ -361,7 +404,7 @@ export default function NpcBot({ active, goTo }: Props) {
       setOrderError("")
       const turn = chatTurn(user, reply, draft, target?.number)
       setHistory([...history, turn.exchange])
-      if (turn.destination) setDestination(turn.destination)
+      if (turn.destination) setDestination({ tab: turn.destination, option: turn.exchange.option })
       if (turn.proposal && turn.draft) {
         setPreviewKey(turn.draft.request_id)
         changeDraft(turn.draft)
@@ -431,7 +474,7 @@ export default function NpcBot({ active, goTo }: Props) {
       <OrderWarnings list={warnings} />
     </div>
     <Conversation active={active} history={history} pending={pending} runs={runs} busy={busy}
-      onDone={finishRun} onMoney={priceRun} goTo={(tab, id) => goTo(tab, id ?? plan?.plan_id)} onTopic={openTopic} canSend={canSend} off={!!reason} onExample={send}>
+      onDone={finishRun} onMoney={priceRun} goTo={openPage} onTopic={openTopic} canSend={canSend} off={!!reason} onExample={send}>
       {orderPreview ? <OrderChange preview={orderPreview} busy={!canRun} error={orderError}
         onDismiss={() => setOrderPreview(null)} onCreate={createOrder} /> :
         draft && <Preview key={previewKey} draft={draft} sourceMode={sourceMode} busy={!canRun} error={runError}

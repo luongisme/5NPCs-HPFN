@@ -128,7 +128,9 @@ async function ask(body, ai, engine, index, runs, composeTimeoutMs) {
   const current = draft ?? (plan && { mode: plan.mode, limits: plan.limits })
   const fallback = { mode: 'set', limits: { max_sets: null, max_plies: null, table_len: null } }
   const question = ai.question()
-  const request = { text, tied, one_way, previous: previous.map(({ user, bot }) => ({
+  const request = { text, tied, one_way,
+    trialPrice: tied && body.run_id ? body.fabric_price ?? null : undefined,
+    previous: previous.map(({ user, bot }) => ({
     user, bot: /\p{N}/u.test(bot) || (plan?.order_name && bot.includes(plan.order_name)) ? 'Đã trả lời về đơn hàng.' : bot,
   })) }
   const valid = validSettings(current)
@@ -163,7 +165,7 @@ async function ask(body, ai, engine, index, runs, composeTimeoutMs) {
     result = await cost(result, body, loadPlan, index.get('profit')?.answer)
   } else if (result.intent === 'advise') {
     if (planError && planError.status !== 404) throw planError
-    result = advise(result, plan, plans, body)
+    result = advise(result, plan, plans, body, plan?.state === 'stopped' ? await loadPlan() : undefined)
   } else if (result.intent === 'greet') {
     result = greet(result, text)
   } else if (result.intent === 'waste') {

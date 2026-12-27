@@ -54,7 +54,7 @@ Sự thật và yêu cầu trực tiếp vào base, intent set. Đặt = set, th
 “Nới cái gì”, “cái gì làm tốn vải”, “muốn đỡ tốn vải”, “giới hạn nào làm phí vải nhất?” → find, chỉ ghi sự thật vào base, luôn trả scenarios: []. Phần mềm tự chọn phương án. Không dùng relax.
 Mục tiêu lượng vải có số (xuống dưới 750 mét, còn dưới 750, tiết kiệm 20 mét vải, giảm được 3% vải không?) → goal, kể cả kèm loại vải. Chỉ intent, còn lại null hoặc [], không chép số. Không số → find. Giảm bàn xuống 5 mét, bớt 10 lớp → set.
 Hỏi phần mềm có chức năng mà không mục nào nêu rõ → explain với topics: [], không chọn mục giới thiệu chung. “Có xuất được sang AutoCAD không?” → explain, topics: [].
-Đổi từ giá trị hiện tại sang giá trị mới → set giá trị mới. So sánh các giá trị → compare. Chưa rõ hoặc chưa chọn → clarify và chọn ask. Mở, qua, chuyển, cho tôi xem trang → navigate. list: danh sách đơn hàng. order: đơn hàng, xếp cả đơn, nhập đơn. marker: giác sơ đồ. compare: so sánh và duyệt, phương án, các lần chạy. cost: chi phí, lợi nhuận, lời lỗ. report: bàn giao, xuất file, báo cáo, tổng kết. Đổi rập hoặc số chi tiết → refuse pieces. Bỏ quy tắc → refuse rule_bypass.
+Đổi từ giá trị hiện tại sang giá trị mới → set giá trị mới. So sánh các giá trị → compare. Chưa rõ hoặc chưa chọn → clarify và chọn ask. Mở, qua, chuyển, cho tôi xem trang → navigate. list: danh sách đơn hàng. order: đơn hàng, xếp cả đơn, nhập đơn. marker: giác sơ đồ. compare: so sánh và duyệt, phương án, các lần chạy. cost: chi phí, lợi nhuận, lời lỗ. report: bàn giao, xuất file, báo cáo, tổng kết. Tên trang ưu tiên hơn chữ phương án, ví dụ “Mở trang chi phí của phương án B” → navigate cost. Đổi rập hoặc số chi tiết → refuse pieces. Bỏ quy tắc → refuse rule_bypass.
 Sau khi loại trừ yêu cầu bị cấm và lệnh mở trang, ưu tiên các ý sau trước explain, choose và find, kể cả không dấu. Chỉ điền intent.
 cost: đơn này lời hay lỗ, lãi, lợi nhuận, tiền của đơn, chi phí cắt, cách tính tiền lời, chạy như nào để tính lời, vải 85k một mét thì lời bao nhiêu. Không cần đưa giá. Tiền vải của đơn, công cắt, lời thêm, so với báo giá, tiết kiệm bao nhiêu tiền, nếu vải lên 5 đô một mét thì sao, 3 USD/m → cost. So phương án, tiền của lượt chạy thử hoặc tiết kiệm vải theo giá đồng cho sẵn → choose. Tính giá bán, xin báo giá hay hỏi giá vải thị trường → refuse price.
 advise: kết quả tốt chưa, giờ nên làm gì tiếp, giúp tôi với đơn này, tôi muốn chạy đơn 228 thì làm sao.
@@ -213,7 +213,7 @@ const wasteMixed = 'Mình làm từng việc nhé. Bạn hỏi riêng câu sơ �
 
 // One named option counts only when no other option letter stands anywhere in the text.
 // The polite “ạ” is not option A, with or without its accent.
-function wasteOption(text) {
+function namedOption(text) {
   const folded = plain(text.normalize('NFC').replace(/(?<!\p{L})[^\x00-\x7f](?!\p{L})/gu, ' '))
     .replace(/(?<!\b(?:phuong an|hay|hoac|va|voi|la|con|[bc])[\s,/]*)\ba(?=\W*$)|(?<=\b(?:cac|nhung) phuong an )a\b/, ' ')
   if (!/\bphuong an [abc]\b/.test(folded)) return null
@@ -246,13 +246,13 @@ function settingWords(now) {
 const pages = {
   list: /\bdanh sach (?:cac )?don\b/,
   report: /\b(?:ban giao|xuat file|bao cao|tong ket)\b/,
-  compare: /\b(?:so sanh|cac lan chay|duyet|phuong an)\b/,
+  compare: /\b(?:so sanh|cac lan chay|duyet)\b/,
   cost: /\b(?:loi lo|loi nhuan|chi phi|lai lo)\b/,
   marker: /\b(?:giac|so do)\b/,
   order: /\b(?:don hang|xep ca don|nhap don)\b/,
 }
 
-function interpret(result, current, plan, sources, index, tied, oneWay) {
+function interpret(result, current, plan, sources, index, tied, oneWay, trialPrice) {
   const { intent, base: facts, ask, tab, reason } = result
   const comparing = intent === 'compare' || intent === 'find'
   const empty = { current: null, base: null, scenarios: [], notes: [], reason: null, tab: null,
@@ -279,15 +279,28 @@ function interpret(result, current, plan, sources, index, tied, oneWay) {
     return { ...empty, intent: 'refuse', reason: 'rule_bypass', message: refusals.rule_bypass }
   }
   const page = Object.keys(pages).find(key => pages[key].test(folded))
+    ?? (/\bphuong an\b/.test(folded) ? 'compare' : null)
   const opening = /^(?:(?:ban |xin |vui long |hay |giup toi |lam on )*)(?:mo|qua|chuyen|cho (?:toi|minh|em) xem (?:trang|tab))\b/.test(folded)
-  if (!waste && page && (intent === 'navigate' || (opening && ['explain', 'cost', 'advise'].includes(intent)))) {
-    return { ...empty, intent: 'navigate', tab: page, message: 'Mở mục ' + tabs[page] + '.' }
+  if (!waste && page && (intent === 'navigate' || (opening && ['explain', 'cost', 'advise', 'choose', 'clarify'].includes(intent)))) {
+    const option = namedOption(now.text)
+    return { ...empty, intent: 'navigate', tab: page, ...(option && { option }), message: 'Mở mục ' + tabs[page] + '.' }
   }
   if (!waste && ['cost', 'advise', 'greet', 'choose', 'explain', 'clarify'].includes(intent)) {
     if (/\b(?:gia ban|gia (?:vai )?(?:ngoai )?thi truong|(?:xin|lam|tao|gui|hay|cho toi|lap) bao gia)\b|^bao gia\b/.test(folded)) {
       return { ...empty, intent: 'refuse', reason: 'price', message: refusals.price }
     }
-    const dollars = /\d\s*(?:đô(?: la)?|usd|\$)(?!\p{L})/u.test(now.text)
+    // A card identifies a particular trial. A named quote or option switches
+    // the calculation back to the order, even when the classifier says choose.
+    const saving = /\btiet kiem\b/.test(folded) && /\b(?:bao nhieu|may dong|tien)\b/.test(folded)
+    if (trialPrice !== undefined && saving) {
+      if (/\b(?:bao gia|phuong an [abc])\b/.test(folded)) return { ...empty, intent: 'cost' }
+      if (!planWords.test(folded) && !Object.values(priorities).some(pattern => pattern.test(folded))) {
+        const { price, question } = readPrice(now, trialPrice)
+        if (question || !price) return clarify(question ?? 'Bạn cho mình giá vải một mét nhé, ví dụ 85 nghìn một mét.')
+        return { ...empty, intent: 'choose', priority: null, scope: 'run', price }
+      }
+    }
+    const dollars = /\$\s*\d|\d\s*(?:đô(?: la)?|usd|\$)(?!\p{L})/u.test(now.text)
       && /\b(?:neu|thi|tien vai|bao nhieu|het|ton|chi phi|gia len|tinh ra tien)\b/.test(folded)
     const comparison = /\b(?:so voi bao gia|chenh (?:lech )?bao gia|tiet kiem (?:duoc )?bao nhieu tien|(?:loi|lai) them)\b/.test(folded)
     const money = /\b(?:loi nhuan|loi lo|loi hay lo|lai lo|tien loi|chi phi cat|cong cat|(?:loi|lai|lo) bao nhieu)\b/.test(folded)
@@ -305,7 +318,7 @@ function interpret(result, current, plan, sources, index, tied, oneWay) {
     if (settingWords(now) || now.mentions.some(m => m.kind) || statedDirection(now.text) ||
         now.goals.length || now.prices.length || facts.length || result.scenarios.length ||
         result.topics.length || ask || tab || reason || result.priority || result.scope) return clarify(wasteMixed)
-    return { ...empty, intent: 'waste', option: wasteOption(now.text) }
+    return { ...empty, intent: 'waste', option: namedOption(now.text) }
   }
   if (intent === 'navigate' && !tab) throw new Error('Invalid intent')
   const words = now.remaining
@@ -509,11 +522,11 @@ function interpret(result, current, plan, sources, index, tied, oneWay) {
   return { ...empty, intent, one_way: fixedDirection, message, current, base, scenarios: kept, notes }
 }
 
-export async function understand(ai, { text, previous = [], tied, one_way = false }, current, plan, index, question = ai.question()) {
+export async function understand(ai, { text, previous = [], tied, trialPrice, one_way = false }, current, plan, index, question = ai.question()) {
   const history = previous.map(p => scan(p.user)).reverse()
   const result = await question.call({ current, text, previous }, data => {
     const now = scan(text, data.intent === 'set' ? 'setting' : undefined)
-    return interpret(data, current, plan, [now, ...history], index, tied, one_way)
+    return interpret(data, current, plan, [now, ...history], index, tied, one_way, trialPrice)
   })
   return { ...result, cost_usd: question.cost }
 }

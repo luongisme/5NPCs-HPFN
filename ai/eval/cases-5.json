@@ -40,5 +40,8 @@
   {"id":"e-39","group":"choose","text":"Phương án nào ổn nhất, giải thích vì sao?","expect":{"intent":"choose","tab":"compare"}},
   {"id":"e-40","group":"cost","text":"Nếu vải lên 5 đô một mét thì sao?","expect":{"intent":"cost","tab":"cost"}},
   {"id":"e-41","group":"cost","text":"So với báo giá thì tiết kiệm được bao nhiêu tiền?","expect":{"intent":"cost","tab":"cost"}},
-  {"id":"e-42","group":"order","text":"Khổ vải đổi còn 145 thì làm sao?","expect":{"intent":"order"}}
+  {"id":"e-42","group":"order","text":"Khổ vải đổi còn 145 thì làm sao?","expect":{"intent":"order"}},
+  {"id":"e-43","group":"cost","text":"Nếu giá vải là $5 mỗi mét thì lãi bao nhiêu?","expect":{"intent":"cost","tab":"cost"}},
+  {"id":"e-44","group":"cost","text":"Vải 5 USD/kg thì lãi bao nhiêu?","expect":{"intent":"clarify"}},
+  {"id":"e-45","group":"navigate","text":"Mở trang chi phí của phương án B","expect":{"intent":"navigate","tab":"cost"}}
 ]

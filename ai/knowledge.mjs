@@ -6,6 +6,12 @@ export const tabs = {
   list: 'Danh sách đơn hàng', order: 'Đơn hàng', marker: 'Giác sơ đồ',
   compare: 'So sánh & duyệt', cost: 'Chi phí & lợi nhuận', report: 'Bàn giao',
 }
+// Detail responses carry validity flags. A stopped run can still have usable output.
+export function validOptions(plan) {
+  if (!['done', 'stopped'].includes(plan?.state) || !Array.isArray(plan.options)) return []
+  return plan.options.filter(o => o?.valid === true && ['A', 'B', 'C'].includes(o.key))
+}
+
 const states = { queued: 'đang chờ', running: 'đang chạy', done: 'đã xong', stopped: 'đã dừng', failed: 'thất bại' }
 const fallback = ['product', 'workflow', 'options', 'bot']
 const unknown = 'Mình chưa có thông tin chắc chắn về phần này, nên không đoán. Bạn xem các mục mình giải thích được bên dưới.'

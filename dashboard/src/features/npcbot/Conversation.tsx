@@ -17,7 +17,7 @@ const examples = [
 ]
 
 export type TopicActions = { busy: boolean, onTopic: (topic: Topic) => void }
-type Actions = TopicActions & { goTo: (tab: Tab, id?: string) => void }
+type Actions = TopicActions & { goTo: (tab: Tab, id?: string, option?: Exchange["option"]) => void }
 
 export function TopicButtons({ items, busy, onTopic, followUp }: TopicActions & { items: Topic[], followUp?: boolean }) {
   return <div className={followUp ? "mt-2 flex flex-wrap items-center gap-2" : "mt-1 grid sm:grid-cols-2 sm:gap-x-4"}>
@@ -63,7 +63,7 @@ export function Answer({ exchange, busy, onTopic, goTo, latest = true }: Actions
     {latest && related.length > 0 &&
       <TopicButtons followUp items={related.slice(0, 3)} busy={busy} onTopic={onTopic} />}
     {tab && <button className="mt-1 flex! max-w-full text-left whitespace-normal! border-0! bg-transparent! px-0! text-(--primary)! hover:underline"
-      disabled={busy} onClick={() => goTo(tab)}>Mở {tabNames[tab]}<ArrowRight aria-hidden="true" /></button>}
+      disabled={busy} onClick={() => goTo(tab, undefined, exchange.option)}>Mở {tabNames[tab]}<ArrowRight aria-hidden="true" /></button>}
   </Speaker></div>
 }
 

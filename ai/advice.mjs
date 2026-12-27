@@ -1,11 +1,20 @@
 import { plain, vi } from './numbers.mjs'
-import { modeNames, tabs } from './knowledge.mjs'
+import { modeNames, tabs, validOptions } from './knowledge.mjs'
 
 const states = { done: 'đã xong', stopped: 'đã dừng', failed: 'thất bại', running: 'đang chạy', queued: 'đang chờ' }
 const complete = p => ['done', 'stopped'].includes(p?.state) && ['A', 'B', 'C'].includes(p.best)
   && Number.isFinite(p.total_m) && p.total_m > 0
 
-export function advise(reply, plan, plans, { approved, text }) {
+export function advise(reply, plan, plans, { approved, text }, detail) {
+  if (plan?.state === 'stopped') {
+    const valid = validOptions(detail)
+    const best = valid.find(o => o.key === detail.best) ?? valid.find(o => o.key === plan.best) ?? valid[0]
+    const summary = plan
+    const same = best && best.key === summary.best
+    plan = { ...summary, best: best?.key, total_m: best?.total_m ?? (same ? summary.total_m : null),
+      efficiency: best?.efficiency ?? (same ? summary.efficiency : null) }
+    plans = plans.map(row => row === summary ? plan : row)
+  }
   const words = plain(text.toLowerCase())
   const waiting = ['running', 'queued'].includes(plan?.state)
   const done = complete(plan)
@@ -64,7 +73,7 @@ export function advise(reply, plan, plans, { approved, text }) {
     }
   }
   const wording = { values, required, options, leaders: { fabric: options } }
-  return { ...reply, message: [lead, next].filter(Boolean).join(' '), tab, facts, wording }
+  return { ...reply, ...(done && !run && { option: plan.best }), message: [lead, next].filter(Boolean).join(' '), tab, facts, wording }
 }
 
 export function greet(reply, text) {
