@@ -4,7 +4,7 @@ Ngày 2026-12-27. Dành cho người vừa clone repo. Các lệnh dùng PowerSh
 
 ## TL;DR
 
-- Cài Git, Node 24.2 trở lên, Rust và Visual Studio Build Tools, clone nhánh `release`, rồi bấm đúp `run.bat`.
+- Cài Git, Node 24.2 trở lên, Rust và Visual Studio Build Tools, clone nhánh `main`, rồi bấm đúp `run.bat`.
 - Lần đầu máy tự cài gói và dựng phần mềm, mất vài phút. Các lần sau mở gần như ngay.
 - Bấm đúp `stop.bat` để tắt. Kế hoạch đã chạy vẫn còn.
 
@@ -38,7 +38,7 @@ cargo --version
 ## 2. Clone và chạy
 
 ```powershell
-git clone -b release https://github.com/luongisme/5NPCs-HPFN.git
+git clone -b main https://github.com/luongisme/5NPCs-HPFN.git
 cd 5NPCs-HPFN
 .\run.bat
 ```

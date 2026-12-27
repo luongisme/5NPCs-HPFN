@@ -4,13 +4,20 @@ Sản phẩm của đội 5NPCs cho bài chung kết IT Hackathon 2026. Người
 
 10 đơn chung kết đạt hiệu suất trung bình 89,47 % (15 phút mỗi đơn, 16 luồng).
 
+## Dùng thử ngay
+
+- **Nền tảng:** https://hpfn.tail0e75a9.ts.net
+- **Trang giới thiệu:** https://hpfn.tail0e75a9.ts.net/gioi-thieu/
+
+Mở bằng trình duyệt, không cần cài đặt hay đăng nhập.
+
 ## Chạy nhanh trên Windows
 
 1. Cài [Git](https://git-scm.com), [Node.js 24.2 trở lên](https://nodejs.org), [Rust](https://rustup.rs) và Visual Studio Build Tools với mục **Desktop development with C++**.
-2. Clone nhánh `release`:
+2. Clone nhánh `main`:
 
    ```powershell
-   git clone -b release https://github.com/luongisme/5NPCs-HPFN.git
+   git clone -b main https://github.com/luongisme/5NPCs-HPFN.git
    ```
 
 3. Bấm đúp `run.bat`. Lần đầu mất vài phút để dựng. Trang mở ở http://127.0.0.1:8096.
