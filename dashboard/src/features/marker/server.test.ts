@@ -14,6 +14,7 @@ import { fromPlacements, toPlacements } from "./placements"
 import { saveEdit, renest } from "./editing"
 import { runLog } from "./runLog"
 import { Compare, Handover, ServerLinks } from "./Compare"
+import * as savedPlans from "./savedPlans"
 import { historyAction, pinnedFirst, canContinue } from "./planHistory"
 import { lookAt } from "./scene"
 import { listPlans, pinPlan, type PlanRow, type Key, type PlanStatus, type OptionDetail } from "../../lib/api"
@@ -592,23 +593,37 @@ test.each([0, 1, 2] as const)("chạy lại theo rập đơn gốc và thiết l
   } })
 })
 
+// Kết xuất tĩnh không chạy effect tải danh sách. Cấp kết quả sau khi tải như trên trình duyệt.
+function savedForRender(rows: PlanRow[] = [], result: Partial<savedPlans.CostPlan> = {}) {
+  return vi.spyOn(savedPlans, "useCostPlan").mockReturnValue({
+    rows, read: savedPlans.planReader(), loading: false, error: "", ...result,
+  })
+}
+
 test("chi phí trống giải thích thiếu phương án hoặc số lượng và mở đúng đơn", async () => {
+  const mock = savedForRender()
   const { default: Economics } = await import("./Economics")
   const { markerHash, orderId } = await import("./place")
   const render = () => renderToStaticMarkup(createElement(Economics, { header: x => x }))
   const html = render()
-  expect(html).toContain("Chưa tính được chi phí")
+  expect(html).toContain("Đơn này chưa có kế hoạch đã lưu.")
   expect(html).toContain("Hãy lập kế hoạch cắt trước.")
   expect(html).toContain('href="' + markerHash(orderId(code), { step: "order" }) + '">Mở đơn hàng</a>')
   setOrdered(code, { S: 0 })
-  expect(render()).toContain("Đơn chưa có số lượng.")
+  expect(render()).toContain("Đơn này chưa có kế hoạch đã lưu.")
+  mock.mockRestore()
 })
 
 test("chi phí lấy tổng vải đã lưu, không tạo khổ thử", async () => {
   const { default: Economics } = await import("./Economics")
   replies.push(order(), created, status(), detail())
   await startPlan(code)
+  const rows = [{ ...row, order_name: code, order_key: "original", created: "2026-12-26T10:00:00Z" }]
+  replies.push(status(), order(), detail(), detail("B"), detail("C"))
+  const resolved = await savedPlans.resolveCostPlan({ rows, open: plan, width: 1500, ordered: { S: 245 } }, savedPlans.planReader())
+  const mock = savedForRender(rows, resolved)
   const html = renderToStaticMarkup(createElement(Economics, { header: x => x }))
+  mock.mockRestore()
   expect(html).toContain("255,790 m")
   expect(html).toContain("Ước tính")
   expect(html).not.toMatch(/145 cm|160 cm|minh họa|Số ví dụ/)
@@ -750,7 +765,9 @@ test.each([{ spreads: [] }, { spreads: [10] }])("R3.1 mỗi lần giác giữ s�
   expect(runs).toHaveLength(2)
   expect(usage(other).total).toBe(6)
   expect(usage(chosen).total).toBe(spreads.length ? 0.6 : undefined)
+  const mock = savedForRender()
   const html = renderToStaticMarkup(createElement(Compare))
+  mock.mockRestore()
   expect(html).toContain("Tổng vải trải</th><td>–</td><td>–</td><td>–</td>")
   expect(normsCsv(other)).toContain('"Vải cần (m)";"6,0"')
   expect(normsCsv(chosen)).toContain('"Vải cần (m)";"' + (spreads.length ? "0,6" : "–") + '"')
@@ -1244,7 +1261,9 @@ test("R4.9 XS, XXL, XXXL từ JSON đến kế hoạch và so sánh", async () =
   replies.push({ ...order(), pieces }, created, status(), { ...detail(), markers: [data] })
   await startPlan("size")
   expect(requests[0].body?.order).toEqual({ XS: 2, XXL: 3, XXXL: 4 })
+  const mock = savedForRender()
   const html = renderToStaticMarkup(createElement(Compare))
+  mock.mockRestore()
   for (const size of sizes) expect(html).toContain(size + "×1")
 })
 
@@ -1359,7 +1378,9 @@ test("R4.3 so sánh sau khi đổi chiều lần thứ ba, không có sơ đồ 
   await nest()
   changeFabric(code, { direction: 1, width: 1630 })
   setState({ id: "", markers: [] })
+  const mock = savedForRender()
   const html = renderToStaticMarkup(createElement(Compare))
+  mock.mockRestore()
   expect(html).toContain("Lần 1 · Hai chiều · khổ 150 cm")
   expect(html).toContain("Lần 2 · Một chiều cả sơ đồ · khổ 150 cm")
   expect(html).not.toContain("163 cm")
@@ -1915,4 +1936,176 @@ test("R7 trong lúc kéo, hiệu suất và chiều dài cùng theo hình", asyn
     expect(html).toContain("2,00 %")
   }
   expect(drafts()).toEqual([])
+})
+
+test("đơn tỉ lệ gửi số nguyên qua variant và giữ nguyên file gốc", async () => {
+  const { allocate } = await import("./sizeRatio")
+  const counts = allocate(["1", "2", "1,5", "3"], "100")!
+  setOrdered(code, Object.fromEntries(orderOf(code).sizes.map((size, i) => [size, counts[i]])))
+  replies.push(order(), { ...order(), order_id: "v" }, created, status(), detail())
+  await startPlan(code)
+  expect(requests[0].body?.order).toEqual({ S: 245, M: 245, L: 190, XL: 130 })
+  expect(requests[1]).toEqual({ path: "/orders/base/variant", body: { width: 1500, order: [
+    { size: "S", quantity: 13 }, { size: "M", quantity: 27 }, { size: "L", quantity: 20 }, { size: "XL", quantity: 40 },
+  ] } })
+  expect(requests[2].body).toEqual({ order_id: "v", order_name: "228, đã đổi", mode: "free",
+    limits: { ...proposed, max_sets: null }, max_minutes: 5, angles: [] })
+})
+
+test.each([true, false])("không ghi đè đơn khi đọc CSV, chạy trước %s", async before => {
+  const file = new File(["S,M\n10,20"], "so.csv")
+  const deferred = Promise.withResolvers<string>()
+  const read = vi.spyOn(file, "text").mockReturnValue(deferred.promise)
+  const initial = getState().ordered[code]
+  replies.push(order(), created, queued)
+  const reading = before ? undefined : importFile(file, code, false)
+  await startPlan(code)
+  const ticket = work().ticket
+  deferred.resolve("S,M\n10,20")
+  await (reading ?? importFile(file, code, true))
+  expect(read).toHaveBeenCalledTimes(before ? 0 : 1)
+  expect(work()).toMatchObject({ planId: plan, ticket, busy: true })
+  expect(getState().ordered[code]).toBe(initial)
+  expect(getState().toast?.text).toContain("Đơn đang chạy")
+})
+
+test("mười đơn mẫu theo thứ tự và khổ 9968", () => {
+  expect(samples.map(o => o.code)).toEqual(["228", "V3207-BLUE", "232161", "282626", "44720", "54304", "9968", "IN51", "PPJ-QJM-002-100CT", "Z80252"])
+  openOrder("9968")
+  expect(field(orderHtml(), "Khổ vải")).toBe(139)
+})
+
+test("đề xuất lấy dòng đầu, ưu tiên kế hoạch mở", async () => {
+  const saved = await import("./savedPlans")
+  const mock = vi.spyOn(saved, "useSavedPlans").mockReturnValue({ loading: false, error: "", rows: [7, 9].map(max_sets =>
+    ({ ...row, proposed: { ...proposed, max_sets } })) })
+  try {
+    expect(orderHtml()).toContain("Máy đề xuất 7 bộ")
+    replies.push(order(), created, status(), detail())
+    await startPlan(code)
+    expect(orderHtml()).toContain("Máy đề xuất 4 bộ")
+    expect(orderHtml()).not.toContain("Máy đề xuất 7 bộ")
+  } finally { mock.mockRestore() }
+})
+
+async function markerHtml() {
+  const { MarkerPage } = await import("./MarkerPage")
+  vi.stubGlobal("location", { hash: "#giac/order-" + getState().code })
+  return renderToStaticMarkup(createElement(MarkerPage))
+}
+
+test("chờ, chạy, có hình, chuyển đơn không mang theo tiến độ", async () => {
+  replies.push(order(), created, queued, { ...queued, state: "running" }, status("running", "B"), two("B"))
+  await startPlan(code, 2)
+  expect(orderHtml()).toContain("Đơn đang chạy nên phần này tạm khóa.")
+  const waiting = await markerHtml()
+  for (const text of ["Vị trí chờ 2", 'aria-valuenow="35"', "78 giây", "Dừng, giữ kết quả", 'class="sweep"']) expect(waiting).toContain(text)
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(await markerHtml()).toMatch(/class="paper[^]*?<path/)
+  await vi.advanceTimersByTimeAsync(1000)
+  const live = await markerHtml()
+  for (const text of ["71,00 %", "999,000 m", "marker-drop", "Sơ đồ 2", "Hiệu suất tốt nhất theo thời gian"]) expect(live).toContain(text)
+  openOrder("9968")
+  const other = await markerHtml()
+  expect(other).not.toMatch(/progressbar|Dừng, giữ kết quả|999,000 m/)
+  expect(other).toContain("Lập kế hoạch cắt mới")
+  expect(work().busy).toBe(true)
+})
+
+test("mất kết nối trước phương án đầu vẫn có nút thử lại và bỏ theo dõi", async () => {
+  replies.push(order(), created, ...Array.from({ length: 5 }, () => fail(503)))
+  await startPlan(code)
+  await vi.advanceTimersByTimeAsync(5000)
+  const html = await markerHtml()
+  for (const text of ["Mất kết nối", "Thử lại", "Bỏ theo dõi"]) expect(html).toContain(text)
+  expect(html).not.toContain("Lập kế hoạch cắt mới")
+})
+
+test("gửi lại ẩn kết quả cũ, giác riêng chỉ dùng giây của sơ đồ", async () => {
+  const { updateWork } = await import("./store")
+  replies.push(order(), created, status(), detail())
+  await startPlan(code)
+  updateWork(code, { busy: true, submitting: true })
+  const sending = await markerHtml()
+  expect(sending).toContain("progressbar")
+  expect(sending).not.toMatch(/aria-valuenow|marker-drop|999,000 m|Dừng, giữ kết quả/)
+  setState({ id: "" })
+  updateWork(code, { submitting: false, nesting: true, elapsed: 13 })
+  const single = await markerHtml()
+  expect(single).toContain("87 giây")
+  expect(single).not.toMatch(/Tốt nhất|Tổng vải|Dừng, giữ kết quả|marker-drop/)
+})
+
+test("màn giác chưa mở kế hoạch hiển thị các lần chạy đã lưu", async () => {
+  const saved = await import("./savedPlans")
+  const mock = vi.spyOn(saved, "useSavedPlans").mockReturnValue({ loading: false, error: "", rows: [
+    { ...row, efficiency: 77, total_m: 241.25, created: "2026-12-27T01:00:00Z" },
+  ] })
+  try {
+    const html = await markerHtml()
+    for (const text of ["Đơn này đã chạy 1 lần", "Hai chiều", "77,00 %", "241,250 m", ">Mở<"]) expect(html).toContain(text)
+  } finally { mock.mockRestore() }
+})
+
+test("ô số áp dụng ngay khi đủ, chờ khi đang gõ và chặn ở trần", async () => {
+  const { liveNumber } = await import("./ui")
+  expect(["", "1,", "0", "1,25", "6.2", "9"].map(v => liveNumber(v, 0.001, 8))).toEqual([null, null, null, 1.25, 6.2, 8])
+  expect(liveNumber("49", 50, 500)).toBeNull()
+})
+
+test("kế hoạch thất bại trước sơ đồ vẫn cho thử lại hoặc bỏ qua", async () => {
+  replies.push(order(), created, { ...status("failed", null), options: [] })
+  await startPlan(code)
+  const html = await markerHtml()
+  for (const text of ["Không thể giác.", "Thử lại", "Bỏ qua"]) expect(html).toContain(text)
+  expect(html).not.toContain("Lập kế hoạch cắt mới")
+  replies.push({ plan_id: "second" }, queued)
+  work().retry!()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(work()).toMatchObject({ planId: "second", busy: true, error: undefined })
+})
+
+test("thanh bước và bộ chọn dùng chung trên mọi trang", async () => {
+  const { Steps } = await import("../../App")
+  const { OrderPicker } = await import("./OrderPicker")
+  const { markerHash } = await import("./place")
+  for (const hash of ["", "#giac", markerHash("m1", { step: "price" }), "#giac/order-228", "#giac/order-228/ban-giao",
+    "#giac/danh-sach", "#npc-bot", "#xep", "#lich-su", "#ket-qua", "#don-hang"]) {
+    vi.stubGlobal("location", { hash })
+    const nav = renderToStaticMarkup(createElement(Steps))
+    expect(nav.split("<nav")[1].match(/<a /g)).toHaveLength(5)
+    const current = nav.match(/aria-current="step"><span>(\d)/)?.[1]
+    expect(current).toBe(hash === "#giac/order-228" ? "2" : hash.endsWith("/ban-giao") ? "5"
+      : !hash || hash === "#giac" || hash.endsWith("/gia-vai") ? "1" : undefined)
+  }
+  const picker = () => renderToStaticMarkup(createElement(OrderPicker))
+  expect(picker()).toContain("228 · Quần jean, vải chính")
+  expect(picker()).not.toContain("9968 · 9968")
+  expect(picker()).toMatch(/Đơn mẫu.*Đơn của bạn.*Tải đơn lên…/)
+  replies.push(order(), created, queued)
+  await startPlan(code)
+  expect(picker()).not.toContain("disabled")
+  setState({ tool: "ruler" })
+  expect(picker()).toContain("disabled")
+})
+
+test("đơn V3207 giữ đúng thứ tự chi tiết tải lên", async () => {
+  const name = "V3207-BLUE"
+  replies.push({ ...order(), pieces: orderOf(name).source })
+  await readyOrder(name)
+  const ids = ["FRL", "FRR", "BKTR", "BKR", "LN", "BKYK", "FRPT2", "FRPT2-DX", "FRPK1", "FRPK1-DX",
+    "TUITR", "TUING", "FLYD", "FLYC", "NEP", "NEP-DX", "DAP", "COI"]
+  expect(requests[0].body).toMatchObject({ W: 1500, order: { S: 200, M: 280, L: 320, XL: 280 },
+    pieces: ["S", "M", "L", "XL"].flatMap(size => ids.map(id => ({ size, id }))) })
+})
+
+test("khi chạy xem best mới, khi xong vẫn mở phương án đã chọn", async () => {
+  setState({ choices: { [plan]: "C" } })
+  replies.push(order(), created, status("running", "B"), detail("B"), status("done", "B"), detail("C"))
+  await startPlan(code)
+  expect(requests.at(-1)?.path).toBe("/plans/" + plan + "/options/B")
+  expect(await markerHtml()).toContain("marker-drop")
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(requests.at(-1)?.path).toBe("/plans/" + plan + "/options/C")
+  expect(work().detail?.key).toBe("C")
 })

@@ -1,12 +1,14 @@
-import { useMemo, useState, type ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import { Info, SlidersHorizontal } from "lucide-react"
-import { orderOf } from "../../demo/orders"
-import { assumptions, calculate, scenarios, type Inputs } from "./costModel"
+import { assumptions, type Inputs } from "./costModel"
+import { compactMoney, useCosts } from "./costInputs"
+import { useCostPlan } from "./savedPlans"
+import { CostOptions, PlanNotice } from "./PlanOptions"
+import { NextStep } from "./NextStep"
 import { num, ratioText } from "./format"
-import { setsPerPly } from "./layout"
 import { markerHash, orderId } from "./place"
-import { signature, useEditor } from "./store"
-import { Button, Choices, Dialog, NumberField, primaryLink, Row } from "./ui"
+import { useEditor } from "./store"
+import { Button, Choices, Dialog, NumberField, Row } from "./ui"
 import "./economics.css"
 
 const widthText = (w: number) => num(w / 10, w % 10 ? 1 : 0) + " cm"
@@ -16,21 +18,14 @@ const pct = (v: number) => num(v * 100, 1) + "%"
 const allocationNames = ["Trong sản phẩm", "Khoảng trống", "Dự phòng", "Đầu bàn"]
 
 export default function Economics({ header }: { header: (actions: ReactNode) => ReactNode }) {
-  const code = useEditor(s => s.code), settings = useEditor(s => s.settings[code]), order = orderOf(code)
-  const ordered = useEditor(s => s.ordered[code]), qty = setsPerPly(ordered)
-  const price = useEditor(s => s.prices[code])
-  const [inputs, setInputs] = useState(() => assumptions(settings))
-  const detail = useEditor(s => s.work[code].signature === signature(code, s) ? s.work[code].detail : undefined)
-  const [trialPrice, setPrice] = useState<number>()
-  const [fob, setFob] = useState(true), [usd, setUsd] = useState(false)
+  const code = useEditor(s => s.code), saved = useCostPlan(code)
+  const { row, detail, order } = saved
+  const { settings, inputs, fob, update, qty, plan, unitPrice, chosen, share, threshold } = useCosts(code, order, detail)
+  const [usd, setUsd] = useState(false)
   const [modal, show] = useState("")
   const [actual, setActual] = useState<{ meters: number; price: number; good: number }>()
-  const plan = useMemo(() => scenarios(order, detail), [order, detail])
-  const unitPrice = trialPrice ?? (price ? price / inputs.rate : inputs.quotePrice)
-  const chosen = calculate(plan, qty, inputs, unitPrice, fob)
   const money = (v: number) => usd ? num(v / inputs.rate, 2) + " USD" : num(v) + " đ"
-  const compact = (v: number) => usd || Math.abs(v) < 1000 ? money(v) : Math.abs(v) < 1e6
-    ? num(v / 1000, 1) + " nghìn đ" : num(v / 1e6, 1) + " triệu đ"
+  const compact = (v: number) => usd ? money(v) : compactMoney(v)
   const signed = (v: number) => Math.abs(v) < (usd ? inputs.rate / 200 : 0.5) ? money(0) : (v > 0 ? "+" : "") + compact(v)
   const close = () => show("")
   const controls = header(<>
@@ -42,15 +37,15 @@ export default function Economics({ header }: { header: (actions: ReactNode) => 
   </>)
   const field = (key: keyof Inputs, label: string, unit: string, min = 0, max = Infinity, step = 1) =>
     <NumberField label={label} unit={unit} value={inputs[key]} min={min} max={max} step={step}
-      onChange={n => { setInputs(a => ({ ...a, [key]: step === 1 ? Math.round(n) : n })) }} />
+      onChange={n => { update({ inputs: { ...inputs, [key]: step === 1 ? Math.round(n) : n } }) }} />
   const config = modal === "Giả định" && <Dialog title={modal} wide onClose={close} actions={<>
-    <Button onClick={() => { setInputs(assumptions(settings)); setPrice(undefined); setFob(true) }}>Đặt lại</Button>
+    <Button onClick={() => { update({ inputs: assumptions(settings), trialPrice: undefined, fob: true }) }}>Đặt lại</Button>
     <Button kind="primary" onClick={close}>Xong</Button></>}>
     <Choices label="Hình thức đơn hàng" value={fob ? 1 : 0} options={[[1, "FOB"], [0, "Gia công"]]}
-      onChange={v => { setFob(!!v) }} />
+      onChange={v => { update({ fob: !!v }) }} />
     <p className="text-muted">Ước tính theo giá của đơn. Khi chưa nhập giá, dùng giá báo giá. Các giả định chỉ giữ trong lần xem này.</p>
     <div className="grid gap-2 sm:grid-cols-3">
-      <NumberField label="Giá vải ước tính" unit="USD/m" value={+unitPrice.toFixed(4)} step={0.01} onChange={setPrice} />
+      <NumberField label="Giá vải ước tính" unit="USD/m" value={+unitPrice.toFixed(4)} step={0.01} onChange={trialPrice => update({ trialPrice })} />
       {field("rate", "Tỷ giá", "đ/USD", 1)}
       {field("quoteMeters", "Định mức báo giá", "m/sp", 0.001, Infinity, 0.01)}
       {field("quotePrice", "Giá vải báo giá", "USD/m", 0, Infinity, 0.01)}
@@ -66,23 +61,23 @@ export default function Economics({ header }: { header: (actions: ReactNode) => 
       {field("reserve", "Dự phòng (Ước tính)", "%", 0, 100, 0.1)}
     </div>
   </Dialog>
-  const title = <h1 className="text-[22px]">Chi phí &amp; lợi nhuận</h1>
+  const title = <>
+    <h1 className="text-[22px]">Chi phí &amp; lợi nhuận</h1>
+    {row && <CostOptions code={code} plan={saved} />}
+    <PlanNotice code={code} plan={saved} />
+  </>
   if (!chosen) return <>{controls}{config}
     <div className="wrap cost-page py-6">
       {title}
-      <section className="page-card max-w-[560px]" role="status">
+      {detail && <section className="page-card max-w-[560px]" role="status">
         <h2>Chưa tính được chi phí</h2>
         <p className="my-3 text-muted">{!qty ? "Đơn chưa có số lượng."
-          : !detail ? "Trang này tính từ phương án cắt đã lưu của đơn. Hãy lập kế hoạch cắt trước."
           : !plan ? "Phương án đã lưu thiếu số liệu để tính. Hãy lập lại kế hoạch cắt."
           : "Giá vải đang là 0. Hãy nhập giá vải trong mục Giả định."}</p>
-        <a className={primaryLink} href={markerHash(orderId(code), { step: "order" })}>Mở đơn hàng</a>
-      </section>
+      </section>}
     </div>
   </>
   const c = chosen, reference = inputs.quoteMeters * qty, delta = c.quote - c.cost
-  const share = fob ? 1 : inputs.share / 100
-  const threshold = c.gain > 0 && share ? c.gain / (c.fabric * share) : null
   const sample = actual ?? { meters: c.buy, price: c.price, good: qty }
   const meters = (sample.meters - c.buy) * c.price * inputs.rate
   const rate = (sample.price - c.price) * sample.meters * inputs.rate
@@ -113,7 +108,7 @@ export default function Economics({ header }: { header: (actions: ReactNode) => 
         <div className="cost-line">
           <strong>{code} / {num(qty)} sản phẩm / {fob ? "FOB" : "Gia công"}</strong>
           <span className="rounded bg-warn-soft px-2 py-1 text-xs font-semibold text-warn">Vải đã lưu {num(c.metrics.fabric, 3)} m</span>
-          <b className="ml-auto text-accent">Đang chọn · Khổ {widthText(c.width)} · {c.name} · Ước tính</b>
+          <b className="ml-auto text-accent">Đang chọn · Khổ {widthText(order!.width)} · {c.name} · Ước tính</b>
         </div>
         <div className="cost-line my-3" aria-live="polite">
           <strong className={"cost-gain " + (c.gain >= 0 ? "text-good" : "text-bad")}>{signed(c.gain)}</strong>
@@ -158,9 +153,11 @@ export default function Economics({ header }: { header: (actions: ReactNode) => 
         </section>
       </div>
       <p className="text-xs text-muted">Ước tính chi phí và lãi từ lượng vải đã lưu, cộng hao đầu bàn và dự phòng.</p>
+      <NextStep text={"Phương án " + detail?.key + " · " + num(qty) + " sản phẩm"}
+        href={markerHash(orderId(code), { step: "report" })} label="Bàn giao" />
     </div>
     {modal === "Chi tiết" && <Dialog wide title={modal} onClose={close}>
-      <h3>{code} · {c.name} · Khổ {widthText(c.width)} · {num(qty)} sản phẩm</h3>
+      <h3>{code} · {c.name} · Khổ {widthText(order!.width)} · {num(qty)} sản phẩm</h3>
       <p>{c.sheets.length} sơ đồ · {c.metrics.tables} bàn · {num(c.buy, 2)} m vải · {money(c.cost)} · Ước tính</p>
       <div className="overflow-x-auto"><table className="data-table w-full">
         <thead><tr><th>Ghép cỡ</th><th>Lớp</th><th>Dài / lớp</th><th>Bàn</th><th>Nguồn</th></tr></thead>

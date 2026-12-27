@@ -56,7 +56,8 @@ test("R4.3 mới nhất và cùng đơn khác chiều, loại kế hoạch thi�
   expect(initialPair([viewed, ...ready])).toEqual({ chosen: ready[0], other: ready[2] })
   expect(initialPair(ready, undefined, "Lot-B").chosen?.code).toBe("Lot-B")
   const older = { ...ready[0], id: "older", at: 1, plan: { ...plan, plan_id: "older", order_key: "khác" } }
-  expect(initialPair([...ready, older], "older", "Lot-B").chosen?.id).toBe("older")
+  expect(initialPair([...ready, older], "older", "Lot-B").chosen?.code).toBe("Lot-B")
+  expect(initialPair([...ready, older], "older", "228").chosen?.id).toBe("older")
   expect(initialPair(ready, "đã xóa", "Lot-B").chosen?.code).toBe("Lot-B")
   const larger = { ...ready[0], id: "larger", plan: { ...plan, order_key: "khác", total_m: 900 } }
   expect(comparison(ready[0], larger).at(-1)?.[3]).toBe("–")

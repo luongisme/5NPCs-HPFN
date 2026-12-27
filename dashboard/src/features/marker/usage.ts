@@ -1,3 +1,5 @@
+import type { OptionDetail, ServerOrder } from "../../lib/api"
+import type { Ratio } from "../../lib/plan"
 import { runName, type Run } from "./store"
 import { meters, num } from "./format"
 import { setsPerPly } from "./layout"
@@ -25,4 +27,23 @@ export function normsCsv(run: Run) {
     ["Vải cần (m)", total == null ? "–" : num(total, 1)],
   ]
   return "\ufeff" + rows.map(row => row.map(v => `"${v.replaceAll('"', '""')}"`).join(";")).join("\r\n")
+}
+
+/** Một dòng cho mỗi bàn. Đối chiếu theo từng cỡ để phát hiện cả trường hợp đủ tổng nhưng sai cỡ. */
+export function cuttingTable(detail: OptionDetail, ordered: ServerOrder["order"]) {
+  const totals: Ratio = Object.fromEntries(ordered.map(r => [r.size, 0]))
+  let total = 0
+  const rows = detail.markers.flatMap(marker => {
+    const ratio = Object.fromEntries(marker.ratio.map(r => [r.size, r.sets]))
+    return marker.spreads.map(plies => {
+      const cut = Object.fromEntries(marker.ratio.map(({ size, sets }) => [size, sets * plies]))
+      for (const [size, count] of Object.entries(cut)) {
+        totals[size] = (totals[size] ?? 0) + count
+        total += count
+      }
+      return { marker, ratio, plies, cut, total }
+    })
+  })
+  const matches = ordered.every(r => totals[r.size] === r.quantity) && ordered.reduce((n, r) => n + r.quantity, 0) === total
+  return { rows, totals, total, matches }
 }

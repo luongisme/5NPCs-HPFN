@@ -6,6 +6,7 @@ import { setsPerPly } from "./layout"
 import { directions } from "./presets"
 import { useLog, type Run } from "./runLog"
 import { modes, runName, useEditor } from "./store"
+import { byEfficiency, orderName } from "./savedPlans"
 
 export type Entry = {
   id: string
@@ -112,13 +113,21 @@ function sameOrder(a: Entry, b: Entry) {
 
 export function initialPair(rows: Entry[], id?: string, code?: string) {
   const order = code && orderOf(code)
-  const chosen = rows.find(r => r.id === id) ?? rows.find(r => isRun(r) && order && r.run?.orderIdentity
-    && sameOrderFile(order, order.base, r.run.orderIdentity, r.run.base)) ?? rows.find(isRun) ?? rows[0]
-  const alike = rows.filter(r => r !== chosen && !!r.plan === !!chosen.plan
-    && sameOrder(r, chosen))
+  const candidates = !code ? rows : rows.filter(r => r.run?.orderIdentity && order
+    ? sameOrderFile(order, order.base, r.run.orderIdentity, r.run.base)
+    : !!r.plan && orderName(r.code) === orderName(code))
+  const chosen = candidates.find(r => r.id === id) ?? candidates.find(isRun) ?? candidates[0]
+  if (!chosen) return { chosen: undefined, other: undefined }
+  const alike = candidates.filter(r => r !== chosen && sameOrder(r, chosen))
+  if (chosen.plan) {
+    const runs = candidates.filter(r => r !== chosen && r.plan && orderName(r.code) === orderName(chosen.code))
+      .sort((a, b) => byEfficiency(a.plan!, b.plan!))
+    const other = runs.find(r => r.plan?.max_minutes === chosen.plan?.max_minutes) ?? runs[0]
+      ?? candidates.find(r => r.run && isRun(r) && r.code === chosen.code)
+    return { chosen, other }
+  }
   const other = alike.find(r => r.direction !== chosen.direction) ?? alike.find(r => r.run?.name === chosen.run?.name)
-    ?? alike[0]
-    ?? rows.find(r => isRun(r) && r.direction !== chosen.direction) ?? rows.find(r => r !== chosen)
+    ?? alike[0] ?? candidates.find(r => r !== chosen && r.code === chosen.code && !r.run?.orderIdentity)
   return { chosen, other }
 }
 

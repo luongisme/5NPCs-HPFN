@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { Download } from "lucide-react"
-import { exportUrl, getPlan, getPlanOrder, reportUrl, type Key, type ServerOrder } from "../../lib/api"
-import { place, pieceIndex, pieceKey } from "../../lib/geometry"
+import { exportUrl, getPlan, reportUrl, type Key, type OptionDetail, type ServerOrder } from "../../lib/api"
+import { orderOf, sameOrderFile } from "../../demo/orders"
 import { toContest } from "../../lib/exportFile"
 import { money } from "../../lib/format"
 import { save } from "../../lib/save"
@@ -11,39 +11,106 @@ import { normsCsv, savings, usage } from "./usage"
 import { forServer, markerDxf, markerPlt, toSvg } from "./exportMarker"
 import { FabricPiece } from "./FabricPiece"
 import { meters, num, percent, ratioText } from "./format"
-import { outline } from "./geometry"
-import { sizeColors } from "./colors"
-import { runName, useEditor } from "./store"
-import { checkedOption, runLog, runPieces, type Run } from "./runLog"
-import { comparable, comparison, direction, duration, initialPair, runLabel, useEntries, width as widthLabel, type Entry } from "./comparison"
+import { approvePlan } from "./chosen"
+import { NextStep } from "./NextStep"
+import { markerHash, orderId } from "./place"
+import { MarkerDrawing, PlanNotice, PlanOptions, RunSelect, selectRun } from "./PlanOptions"
+import { useCostPlan, useOtherRun, validOption, type CostPlan } from "./savedPlans"
+import { runName, toast, useEditor } from "./store"
+import { checkedOption, runLog, runPieces, useLog, type Run } from "./runLog"
+import { comparable, comparison, direction, duration, initialPair, runLabel, entries, width as widthLabel, type Entry } from "./comparison"
 
 export function Compare() {
-  const { all, error, limit, more } = useEntries(true)
-  const rows = all.filter(comparable)
-  const [picked, pick] = useState<{ chosen?: string; other?: string }>({})
   const code = useEditor(s => s.code)
-  // Kế hoạch đang mở là bản được chọn, để không xuất nhầm file của đơn khác.
-  const open = useEditor(s => s.work[s.code].planId)
-  const pair = initialPair(rows, picked.chosen ?? open, code), chosen = pair.chosen
-  const other = rows.find(r => r.id === picked.other && r !== chosen) ?? pair.other
-  const runs = rows.filter((r, index) => index < limit || r === chosen || r === other)
-  return <div className="wrap flex flex-col gap-4 py-6">
+  const plan = useCostPlan(code)
+  const { row, detail, approved } = plan
+  return <div className="wrap flex min-w-0 flex-col gap-4 py-6 [overflow-wrap:anywhere]">
     <h1 className="text-[22px]">So sánh các lần chạy</h1>
-    {error && <p role="alert">{error}</p>}
-    {!chosen ? <p>Chưa có kết quả để so sánh.</p> : <>
-      <div className="grid gap-4 md:grid-cols-2">
-        {other ? <RunCard key={"left" + other.id} label="So với" entry={other} runs={runs.filter(r => r !== chosen)}
-          onPick={id => pick({ chosen: chosen.id, other: id })} /> : <p>Chạy thêm một lần để so sánh.</p>}
-        <RunCard key={chosen.id} label="Bản chọn" entry={chosen} runs={runs}
-          onPick={id => pick({ chosen: id, other: id === other?.id ? chosen.id : other?.id })} />
-      </div>
-      {rows.length > limit && <Button onClick={more}>Xem thêm</Button>}
-      <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
-        <Figures chosen={chosen} other={other} />
-        <Exports entry={chosen} />
-      </div>
-    </>}
+    <PlanNotice code={code} plan={plan} />
+    {row ? <>
+      <section className="page-card grid grid-cols-1 gap-4">
+        <h2 className="text-lg">Ba phương án của lần chạy này</h2>
+        <RunSelect code={code} plan={plan} label="Lần chạy" />
+        <PlanOptions code={code} plan={plan} />
+        {detail && <Approval code={code} plan={plan} />}
+      </section>
+      {detail && <OtherRuns key={row.plan_id} code={code} plan={plan} />}
+      {detail && <NextStep text={(approved ? "Đã duyệt" : "Đang chọn") + " · Phương án " + detail.key + " · " + num(detail.metrics.total_m, 3) + " m vải"}
+        href={markerHash(orderId(code), { step: "cost" })} label="Xem chi phí" />}
+    </> : !plan.loading && !plan.error && <LocalRuns key={code} code={code} />}
   </div>
+}
+
+export function toggleApproval(code: string, plan: CostPlan) {
+  const { row, option, status, detail, approved } = plan
+  if (!row || !status || !validOption(status, option) || detail?.key !== option) return
+  if (!approvePlan(code, approved ? undefined : { planId: row.plan_id, option })) {
+    toast("Trình duyệt không lưu được thay đổi này. Chỉ áp dụng trong lần xem này.")
+  }
+}
+
+function Approval({ code, plan }: { code: string; plan: CostPlan }) {
+  const { row, option, approved } = plan
+  if (!row || !option) return null
+  return <div className="flex flex-wrap items-start justify-between gap-4">
+    <div className="grid gap-2">
+      {approved && <strong className="text-good">Đã duyệt phương án {option}</strong>}
+      <Button kind={approved ? "plain" : "primary"} onClick={() => toggleApproval(code, plan)}>
+        {approved ? "Bỏ duyệt" : "Duyệt phương án " + option}
+      </Button>
+    </div>
+    <ServerLinks plan={row.plan_id} option={option} />
+  </div>
+}
+
+function withDetail(entry: Entry, detail: OptionDetail): Entry {
+  const { efficiency, markers, spreads, total_m } = detail.metrics
+  return { ...entry, efficiency, detail, width: detail.width, plan: { ...entry.plan!, efficiency, markers, spreads, total_m } }
+}
+
+function OtherRuns({ code, plan }: { code: string; plan: CostPlan }) {
+  const [id, pick] = useState("")
+  const rows = entries([], plan.rows)
+  const pair = initialPair(rows, plan.row?.plan_id)
+  const other = rows.find(r => r.id === id && r !== pair.chosen) ?? pair.other
+  const { value, error } = useOtherRun(other?.plan, plan.read)
+  const key = value?.status.best
+  const detail = value && validOption(value.status, key) ? value.details[key] : undefined
+  const chosen = withDetail(pair.chosen!, plan.detail!)
+  const left = other && detail ? withDetail(other, detail) : other
+  return <section className="page-card grid grid-cols-1 gap-4">
+    <h2 className="text-lg">So với lần chạy khác</h2>
+    {!left ? <p>Chạy thêm một lần để so sánh.</p> : <>
+      <div className="grid gap-4 md:grid-cols-2">
+        <RunCard key={left.id} label="So với" entry={left} order={value?.order} runs={rows.filter(r => r !== pair.chosen)} onPick={pick} />
+        <RunCard key={chosen.id} label="Bản chọn" entry={chosen} order={plan.order} runs={rows}
+          onPick={id => selectRun(code, rows.find(r => r.id === id)!.plan!)} />
+      </div>
+      {error || (value && !detail) ? <p role="alert">{error || "Không tải được phương án đối chiếu."}</p>
+        : detail && <Figures chosen={chosen} other={left} />}
+    </>}
+  </section>
+}
+
+// Khi chưa có kế hoạch cả đơn, vẫn đối chiếu được các sơ đồ của chính tệp đang mở.
+function LocalRuns({ code }: { code: string }) {
+  const order = orderOf(code)
+  const rows = entries(useLog().filter(r => r.orderIdentity && sameOrderFile(order, order.base, r.orderIdentity, r.base)), []).filter(comparable)
+  const [picked, pick] = useState<{ chosen?: string; other?: string }>({})
+  const pair = initialPair(rows, picked.chosen, code), chosen = pair.chosen
+  const other = rows.find(r => r.id === picked.other && r !== chosen) ?? pair.other
+  if (!chosen) return null
+  return <section className="page-card grid grid-cols-1 gap-4">
+    <h2 className="text-lg">So với lần chạy khác</h2>
+    <div className="grid gap-4 md:grid-cols-2">
+      {other ? <RunCard key={"left" + other.id} label="So với" entry={other} runs={rows.filter(r => r !== chosen)}
+        onPick={id => pick({ chosen: chosen.id, other: id })} /> : <p>Chạy thêm một lần để so sánh.</p>}
+      <RunCard key={chosen.id} label="Bản chọn" entry={chosen} runs={rows}
+        onPick={id => pick({ chosen: id, other: id === other?.id ? chosen.id : other?.id })} />
+    </div>
+    <Figures chosen={chosen} other={other} />
+    <Exports entry={chosen} />
+  </section>
 }
 
 export function Exports({ entry }: { entry: Entry }) {
@@ -51,30 +118,22 @@ export function Exports({ entry }: { entry: Entry }) {
   const plan = entry.plan
   if (!plan?.best) return null
   return <Card title="Xuất và bàn giao" note={"Kế hoạch " + entry.code}>
-    <ServerLinks plan={plan.plan_id} option={plan.best} />
+    <ServerLinks plan={plan.plan_id} option={entry.detail?.key ?? plan.best} />
   </Card>
 }
 
-function RunCard({ entry, label, runs, onPick }: { entry: Entry; label: string; runs: Entry[]; onPick: (id: string) => void }) {
-  const { run, plan, detail } = entry
-  const [order, setOrder] = useState<ServerOrder>(), [index, setIndex] = useState(0)
-  const [error, setError] = useState("")
-  useEffect(() => {
-    if (!plan) return
-    const ctrl = new AbortController()
-    getPlanOrder(plan.plan_id, ctrl.signal).then(setOrder).catch(e => { if (!ctrl.signal.aborted) setError(e.message) })
-    return () => ctrl.abort()
-  }, [plan?.plan_id])
-  const marker = detail?.markers[index] ?? detail?.markers[0]
-  const width = entry.width, length = run ? run.length : marker && marker.length_m * 1000
-  const pieces = run && runPieces(run), shapes = order && pieceIndex(order.pieces)
-  return <section aria-label={label} className="page-card run-card">
+function RunCard({ entry, label, runs, onPick, order }: {
+  entry: Entry; label: string; runs: Entry[]; onPick: (id: string) => void; order?: ServerOrder
+}) {
+  const { run, plan, detail, width } = entry
+  const length = run?.length, pieces = run && runPieces(run)
+  return <section aria-label={label} className="run-card min-w-0">
     <label className="grid gap-2 font-semibold">{label}
       <select value={entry.id} onChange={e => onPick(e.target.value)} className="min-h-9 w-full rounded border border-control bg-surface px-2">
         {[["Cả đơn", runs.filter(r => r.plan)] as const, ["Từng sơ đồ", runs.filter(r => r.run)] as const].map(([group, list]) =>
           list.length > 0 && <optgroup key={group} label={group}>
             {list.map(r => <option key={r.id} value={r.id}>{r.run ? runLabel(r) + " · " + r.code + " · " + ratioText(r.run.ratio)
-              : [r.code, direction(r), r.efficiency == null ? "–" : percent(r.efficiency)].join(" · ")} · {timeLabel(r, true)}</option>)}
+              : [r.code, direction(r), num(r.plan!.max_minutes) + " phút", r.efficiency == null ? "–" : percent(r.efficiency)].join(" · ")} · {timeLabel(r, true)}</option>)}
           </optgroup>)}
       </select>
     </label>
@@ -82,25 +141,19 @@ function RunCard({ entry, label, runs, onPick }: { entry: Entry; label: string; 
       <strong className="text-[20px] font-semibold">{entry.efficiency == null ? "–" : percent(entry.efficiency)}</strong>
       <span className="text-muted">{direction(entry)} · khổ {widthLabel(entry)} · {duration(entry.seconds)}{plan && " (gồm lúc chờ)"}</span>
     </p>
-    {detail && <label className="flex items-center gap-2">Phương án {detail.key}
-      <select className="min-h-9 rounded border border-control bg-surface px-2" value={index} onChange={e => setIndex(+e.target.value)}>
-        {detail.markers.map((m, i) => <option key={m.marker_id} value={i}>Sơ đồ {m.marker_id} · {ratioText(Object.fromEntries(m.ratio.map(r => [r.size, r.sets])))}</option>)}
-      </select>
-    </label>}
-    {error && <p role="alert">{error}</p>}
-    {width && length && (run || shapes) ? <svg role="img" aria-label={label + ", dài " + meters(length) + " m"}
+    {detail && order && <>
+      <strong>Phương án {detail.key}</strong>
+      <MarkerDrawing key={detail.key} detail={detail} order={order} />
+    </>}
+    {width && length && run ? <svg role="img" aria-label={label + ", dài " + meters(length) + " m"}
       viewBox={`-30 -100 ${length + 200} ${width + 150}`} className="block h-auto w-full">
       <Cloth cloth={length + 160} width={width} end={length} step={500} />
       <g transform={`translate(0 ${width}) scale(1 -1)`} pointerEvents="none">
         {run && pieces && run.items.filter(i => i.placed).map(item =>
           <FabricPiece key={item.id} item={item} pieces={pieces} grain selected={false} bad={false} />)}
-        {shapes && marker?.placements.map((p, i) => {
-          const piece = shapes.get(pieceKey(p.size, p.piece_id)), colors = sizeColors[p.size]
-          return piece && <path key={i} d={outline(place(piece.vertices, p))} fill={colors.fill} stroke={colors.line} />
-        })}
       </g>
       <EndLine length={length} width={width} />
-    </svg> : <p>–</p>}
+    </svg> : null}
   </section>
 }
 
@@ -129,12 +182,12 @@ export function Figures({ chosen, other }: { chosen: Entry; other?: Entry }) {
   const gain = rows.at(-1)?.[3] !== "–" && price && now != null && before != null && chosen.code === other?.code
     ? savings(before, now, price) : null
   return <Card title="So sánh" note="Chênh lệch bằng bản chọn trừ bản đối chiếu.">
-    <table className="data-table comparison">
+    <div className="overflow-x-auto"><table className="data-table comparison min-w-[460px]">
       <thead><tr>{["Chỉ số", "So với", "Bản chọn", "Chênh lệch"].map(h => <th key={h} scope="col">{h}</th>)}</tr></thead>
       <tbody>{rows.map(([label, a, b, delta]) => <tr key={label}>
         <th scope="row">{label}</th><td>{a}</td><td>{b}</td><td>{delta}</td>
       </tr>)}</tbody>
-    </table>
+    </table></div>
     {perSet != null && Number.isFinite(perSet) && <p className="mt-2">Định mức bản chọn · {meters(perSet)} m/sp · {num(perSet / 914.4, 3)} yd/sp</p>}
     {gain && <p className="mt-2">Tiền tiết kiệm được · {money(gain.money)}</p>}
   </Card>
