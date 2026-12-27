@@ -157,8 +157,8 @@ test("Chạy thử gửi đúng hai thiết lập và thời gian trên thẻ", 
   const body = JSON.parse(init.body)
   expect(body).toEqual({ ...source, request_id: draft.request_id, minutes: 1, base: current,
     scenarios: [{ id: "S1", settings: nextSettings }] })
-  expect(html).toContain("So với thiết lập hiện tại: Bàn cắt 5 m, 4 bộ, 60 lớp, Tất cả 1 chiều")
-  expect(html).toMatch(/Bàn cắt 5 m → 6 m.*Số bộ 4 → 6.*Giữ nguyên: 60 lớp, Tất cả 1 chiều/)
+  expect(html).toContain("So với thiết lập hiện tại: Bàn cắt 5 m, 4 bộ, 60 lớp, Một chiều cả sơ đồ")
+  expect(html).toMatch(/Bàn cắt 5 m → 6 m.*Số bộ 4 → 6.*Giữ nguyên: 60 lớp, Một chiều cả sơ đồ/)
   expect(html).toMatch(/selected="">1 phút.*Dự kiến <strong>2 phút/)
   expect(preview({ ...draft, minutes: 3 })).toContain("Dự kiến <strong>6 phút")
 })
@@ -181,7 +181,7 @@ test("vải một chiều khóa cả thiết lập chung và từng bước, k�
   expect(menus).toHaveLength(4)
   for (const menu of menus.slice(0, 3)) {
     expect(menu.match(/<option/g)).toHaveLength(1)
-    expect(menu).toContain("Tất cả 1 chiều")
+    expect(menu).toContain("Một chiều cả sơ đồ")
   }
 })
 
@@ -316,8 +316,8 @@ test("thiết lập chung và ba phương án thu gọn trước các nút chạ
   expect(html).toContain('aria-label="Sửa Thiết lập chung"')
   expect(html).toContain('aria-label="Sửa S1"')
   expect(html.match(/type="checkbox"/g)).toHaveLength(3)
-  expect(html).toMatch(/<strong[^>]*>Bàn cắt 5 m → 4 m<\/strong>.*Giữ nguyên: 4 bộ, 60 lớp, Tất cả 1 chiều/)
-  expect(html).toContain("Tất cả 1 chiều → Mỗi bộ 1 chiều")
+  expect(html).toMatch(/<strong[^>]*>Bàn cắt 5 m → 4 m<\/strong>.*Giữ nguyên: 4 bộ, 60 lớp, Một chiều cả sơ đồ/)
+  expect(html).toContain("Một chiều cả sơ đồ → Một chiều theo bó")
   expect(html).toContain("Kiểm tra chiều vải.")
   expect(html).toMatch(/Số bộ 4 → 6.*Thời gian mỗi lượt.*4 phút.*Bỏ qua.*Chạy thử/)
 })
@@ -325,11 +325,11 @@ test("thiết lập chung và ba phương án thu gọn trước các nút chạ
 test("tóm tắt đúng thiết lập đã sửa, giữ cả giới hạn tự động", () => {
   const draft = previewDraft()
   draft.base = { ...draft.base, table_len: "6", max_sets: "6" }
-  expect(preview(draft)).toMatch(/Bàn cắt 5 m → 6 m.*Số bộ 4 → 6.*Giữ nguyên: 60 lớp, Tất cả 1 chiều/)
+  expect(preview(draft)).toMatch(/Bàn cắt 5 m → 6 m.*Số bộ 4 → 6.*Giữ nguyên: 60 lớp, Một chiều cả sơ đồ/)
   draft.current = { ...current, limits: { ...current.limits, max_plies: null, max_sets: null } }
   draft.base.max_plies = ""
   draft.base.max_sets = ""
-  expect(preview(draft)).toContain("Giữ nguyên: Số bộ tự động, Tất cả 1 chiều")
+  expect(preview(draft)).toContain("Giữ nguyên: Số bộ tự động, Một chiều cả sơ đồ")
   expect(preview(draft)).toContain("Số lớp Tự động → 80")
 })
 
@@ -340,7 +340,7 @@ test("nhãn theo cả hai phía sau khi sửa, bỏ số không thừa", () => {
   draft.base.table_len = "3,25"
   const html = preview(draft)
   expect(html).toContain("Bàn cắt 3,25 m → 5,5 m")
-  expect(html).toContain("Tự do (xoay 180°)")
+  expect(html).toContain("Hai chiều")
   expect(html).not.toMatch(/Nhãn cũ|5,500/)
 })
 
@@ -695,7 +695,7 @@ test("ẩn bản nháp đã gửi, giữ các lượt tại chỗ, chỉ mở l�
       { id: "a", after: 1, minutes: 1, base: { mode: "set", limits: { table_len: 5250, max_sets: null, max_plies: 70 } } },
     ],
   }, createElement(Preview, { draft, sourceMode: "one", busy: false, error: "", onRun: vi.fn(), onChange: vi.fn() })))
-  expect(html).toMatch(/Hỏi 1.*Đáp 1.*<details(?![^>]* open).*Lượt 1.*Bàn cắt 5,25 m, Số bộ tự động, 70 lớp, Mỗi bộ 1 chiều.*<\/details>.*Hỏi 2.*Đáp 2.*<details[^>]* open="".*Lượt 2.*Bàn cắt 5 m, 4 bộ, 60 lớp, Tất cả 1 chiều.*<\/details>.*Hỏi 3.*Đáp 3.*<fieldset/)
+  expect(html).toMatch(/Hỏi 1.*Đáp 1.*<details(?![^>]* open).*Lượt 1.*Bàn cắt 5,25 m, Số bộ tự động, 70 lớp, Một chiều theo bó.*<\/details>.*Hỏi 2.*Đáp 2.*<details[^>]* open="".*Lượt 2.*Bàn cắt 5 m, 4 bộ, 60 lớp, Một chiều cả sơ đồ.*<\/details>.*Hỏi 3.*Đáp 3.*<fieldset/)
   expect(html.match(/>Chạy thử</g)).toHaveLength(1)
   expect(html).not.toContain("Bạn muốn thử")
 })

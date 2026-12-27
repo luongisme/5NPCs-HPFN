@@ -3,6 +3,9 @@ export const vi = (n, minimumFractionDigits = 0) => n.toLocaleString('vi-VN', {
   minimumFractionDigits, maximumFractionDigits: minimumFractionDigits || 12,
 })
 
+export const moneyText = n => Math.abs(n) >= 1e6
+  ? vi(Math.abs(n) / 1e6, 1) + ' triệu đồng' : vi(Math.round(Math.abs(n))) + ' đồng'
+
 const digits = ['không', 'một', 'hai', 'ba', 'bốn', 'năm', 'sáu', 'bảy', 'tám', 'chín']
 const ones = digits.slice(1).join('|')
 const tens = `(?:mười|(?:${digits.slice(2).join('|')}) mươi)`

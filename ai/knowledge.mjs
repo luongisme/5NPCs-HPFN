@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { vi } from './numbers.mjs'
 
+export const modeNames = { one: 'Một chiều cả sơ đồ', set: 'Một chiều theo bó', free: 'Hai chiều' }
 export const tabs = {
   list: 'Danh sách đơn hàng', order: 'Đơn hàng', marker: 'Giác sơ đồ',
   compare: 'So sánh & duyệt', cost: 'Chi phí & lợi nhuận', report: 'Bàn giao',

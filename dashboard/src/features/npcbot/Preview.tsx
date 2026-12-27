@@ -1,11 +1,10 @@
 import { useState, type ReactNode } from "react"
 import { num } from "../../lib/format"
 import {
-  buildTrial, changedFields, editTarget, expectedMinutes, goalLine, limits, readLimit, readSettings, revise,
+  buildTrial, changedFields, editTarget, expectedMinutes, goalLine, limits, modeNames as modes, readLimit, readSettings, revise,
   type Draft, type Edits, type Mode, type Settings, type Trial,
 } from "./api"
 
-const modes = { one: "Tất cả 1 chiều", set: "Mỗi bộ 1 chiều", free: "Tự do (xoay 180°)" }
 const directions = Object.keys(modes)
 const sharedTitle = "Thiết lập chung"
 const names = { mode: "Chiều hướng giác", table_len: "Bàn cắt", max_plies: "Số lớp", max_sets: "Số bộ" }

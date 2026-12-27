@@ -61,6 +61,7 @@ function readWidth(tokens) {
   if (start < 0) return { width: null }
   let i = start + 1
   if (tokens[i]?.word === 'vai') i++
+  if (tokens[i]?.word === 'doi') i++
   if (tokens[i]?.word === 'rong') i++
   if (tokens[i]?.word === 'moi') i++
   if (tokens[i]?.word === ':') i++
@@ -95,6 +96,7 @@ function readWidth(tokens) {
   if (target.test(tokens[i]?.word)) i++
   const width = measure()
   if (!width) return { question: widthQuestion }
+  if (tokens[i]?.word === 'thi' && tokens[i + 1]?.word === 'lam' && tokens[i + 2]?.word === 'sao') i += 3
   tokens.splice(start, i - start, { word: ',' })
   return { width }
 }

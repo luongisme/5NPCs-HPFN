@@ -1,5 +1,5 @@
-import { plain, readPrice, scan, vi } from './numbers.mjs'
-import { capitalize } from './compose.mjs'
+import { moneyText, plain, readPrice, scan, vi } from './numbers.mjs'
+import { tabs } from './knowledge.mjs'
 import { validOrder } from './order.mjs'
 
 // Mirrors marker/costModel.ts on engine vertices. Keep the two price cases in
@@ -70,7 +70,7 @@ function unitPrice(text, typed, a) {
 const money = n => vi(Math.round(Math.abs(n))) + ' đ'
 const verdict = n => n < 0 ? 'lỗ' : n > 0 ? 'lãi' : 'hòa vốn'
 
-export async function cost(reply, { text, option, fabric_price }, loadPlan) {
+export async function cost(reply, { text, option, fabric_price }, loadPlan, explanation) {
   const plan = await loadPlan()
   if (['running', 'queued'].includes(plan?.state)) {
     const state = plan.state === 'running' ? 'đang chạy' : 'đang chờ đến lượt'
@@ -96,23 +96,53 @@ export async function cost(reply, { text, option, fabric_price }, loadPlan) {
   const { profit, gain, fabric, labor, buy } = result
   const outcome = verdict(profit)
   const comparison = gain < 0 ? 'giảm' : gain > 0 ? 'tăng' : 'không đổi'
-  const clauses = {
-    ket_qua: [`phương án ${key} dự kiến ${outcome} ${money(profit)} cho cả đơn (${money(profit / sets)}/sản phẩm)`, 'kết quả cả đơn và mỗi sản phẩm', outcome],
-    chenh_lech: [`so với báo giá, lợi nhuận ${comparison}${gain ? ' ' + money(gain) : ''}`, 'chênh lệch so với báo giá', comparison],
-    vai: [`tiền vải là ${money(fabric)} (${vi(buy, 2)} m)`, 'tiền vải và số mét mua'],
-    cong: ['công trải cắt là ' + money(labor), 'tiền công trải cắt'],
-    gia_dinh: [`giả định FOB tính giá bán ${a.sale} USD, chi phí khác ${a.other} USD mỗi sản phẩm, vải ${money(price * a.rate)}/m, dự phòng ${a.reserve}% và tỷ giá ${money(a.rate)}/USD`, 'giả định FOB'],
-    buoc_tiep: ['bạn mở Chi phí & lợi nhuận để xem cách tính', 'bước tiếp theo'],
+  const words = plain(text.normalize('NFC').toLowerCase())
+  const formula = /\b(?:cach tinh|tinh ra|tinh (?:the nao|nhu|bang)|lam sao tinh|cong thuc|tinh sao)\b/.test(words)
+    ? explanation?.split('.')[0] ?? 'Lợi nhuận FOB bằng doanh thu trừ chi phí khác, tiền vải và công trải cắt' : null
+  const quote = /\b(?:bao gia|tiet kiem (?:duoc )?bao nhieu tien|(?:loi|lai) them)\b/.test(words)
+  const cutting = /\b(?:chi phi cat|tien cong|cong cat|cong trai)\b/.test(words)
+  const material = /\b(?:tien vai|chi phi vai|het bao nhieu|ton bao nhieu)\b/.test(words)
+  const asksProfit = /\b(?:loi nhuan|(?:loi|lai)(?! them\b)|lo)\b/.test(words)
+  const required = []
+  const lines = []
+  if (formula) lines.push(formula)
+  if (cutting) {
+    required.push('cong_cat')
+    lines.push('Công trải cắt dự kiến là ' + moneyText(labor))
   }
-  if (/\b(?:cach tinh|tinh ra|tinh the nao|tinh nhu|lam sao tinh|cong thuc)\b/.test(plain(text.toLowerCase()))) {
-    clauses.cach_tinh = ['lãi FOB bằng doanh thu trừ chi phí khác, tiền vải và công trải cắt', 'công thức tính']
+  if (material) {
+    required.push('tien_vai')
+    lines.push(`Bạn cần khoảng ${moneyText(fabric)} để mua ${vi(buy, 2)} m vải`)
   }
-  const c = Object.fromEntries(Object.entries(clauses).map(([k, [v]]) => [k, v]))
-  const cutting = /\b(?:chi phi cat|tien cong|cong cat|cong trai)\b/.test(plain(text.toLowerCase()))
-  const lead = cutting ? [c.cong, c.ket_qua, c.chenh_lech, c.vai] : [c.ket_qua, c.chenh_lech, c.vai + ' và ' + c.cong]
-  if (c.cach_tinh) lead.unshift(c.cach_tinh)
-  const message = lead.join('. ') + '.\n' + c.gia_dinh + '. ' + c.buoc_tiep + '.'
-  const facts = [`Cả đơn ${outcome} ${money(profit)} · ${money(profit / sets)}/sản phẩm`,
-    `So với báo giá: ${comparison} ${money(gain)}`, `Vải: ${money(fabric)} · Công trải cắt: ${money(labor)}`]
-  return { ...reply, tab: 'cost', option: key, message: capitalize(message), facts, clauses }
+  if (quote) {
+    required.push('chenh_bao_gia')
+    lines.push(gain > 0 ? 'So với báo giá, bạn tiết kiệm được ' + moneyText(gain)
+      : gain < 0 ? 'Lợi nhuận thấp hơn báo giá ' + moneyText(gain) : 'Lợi nhuận bằng mức báo giá')
+  }
+  if (formula || asksProfit || !required.length) {
+    required.push('loi_nhuan')
+    const perPiece = /\b(?:moi|mot|tung) (?:cai|ao|san pham|chiec|bo)\b/.test(words)
+    if (perPiece) required.push('moi_san_pham')
+    const rate = /\b(?:neu|gia vai|usd)\b|\d\s*(?:đô|k)/u.test(words) ? 'Ở giá ' + moneyText(price * a.rate) + '/m, ' : ''
+    lines.push(`${rate}phương án ${key} dự kiến ${outcome} ${moneyText(profit)}${perPiece ? ', tức ' + moneyText(profit / sets) + ' mỗi sản phẩm' : ''}`)
+  }
+  const values = {
+    loi_nhuan: [moneyText(profit), 'số tiền cả đơn', outcome],
+    moi_san_pham: [moneyText(profit / sets), 'số tiền mỗi sản phẩm', outcome],
+    chenh_bao_gia: [moneyText(gain), 'mức chênh lợi nhuận so với báo giá', comparison],
+    tien_vai: [moneyText(fabric), 'tiền mua vải'],
+    cong_cat: [moneyText(labor), 'tiền công trải cắt'],
+    so_met: [vi(buy, 2) + ' m', 'lượng vải cần mua'],
+    gia_vai: [moneyText(price * a.rate) + '/m', 'đơn giá vải'],
+    phuong_an: [key, 'chữ cái phương án đang tính'],
+    trang: [tabs.cost, 'tên trang có giả định'],
+  }
+  const facts = [
+    `Phương án ${key} · Cả đơn ${outcome} ${money(profit)} · ${money(profit / sets)}/sản phẩm`,
+    `So với báo giá: ${comparison} ${money(gain)}`,
+    `Vải: ${money(fabric)} (${vi(buy, 2)} m) · Công trải cắt: ${money(labor)}`,
+    `FOB · Giá bán ${a.sale} USD, chi phí khác ${a.other} USD mỗi sản phẩm · Vải ${money(price * a.rate)}/m · Dự phòng ${a.reserve}% · Tỷ giá ${money(a.rate)}/USD`,
+  ]
+  const message = lines.map(line => line[0].toUpperCase() + line.slice(1)).join('. ') + '.'
+  return { ...reply, tab: 'cost', option: key, message, facts, wording: { values, required, profit, gain, formula, options: [key] } }
 }

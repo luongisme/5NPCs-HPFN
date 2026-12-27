@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { ChevronDown, CircleHelp, Send, Upload, X } from "lucide-react"
 import {
-  acceptReply, ask, chatTurn, editQuestion, followUpSettings, health, moneyQuestion, plans, planWarnings, poll, orderPlan,
+  acceptReply, ask, chatTurn, editQuestion, followUpSettings, health, moneyQuestion, modeNames, plans, planWarnings, poll, orderPlan,
   createDraft, run, runTarget, selectable, variant, type OrderPreview, type Uploaded,
   selectionSource, topicAnswer, topics, upload, type CatalogTopic, type Topic,
   type Draft, type Exchange, type Plan, type Question, type Selection, type SelectionSnapshot, type Tab, type Trial,
@@ -18,7 +18,7 @@ const states = { queued: "Đang chờ", running: "Đang chạy", done: "Đã xon
 export const reasons = {
   no_key: "Chưa cấu hình khóa API.", budget: "Đã hết hạn mức.", model: "Model AI này chưa có giá nên chưa bật.",
 }
-const planLabel = (plan: Plan) => [plan.order_name || "Đơn không tên", plan.name, states[plan.state]].join(" · ")
+const planLabel = (plan: Plan) => [plan.order_name || "Đơn không tên", plan.name, modeNames[plan.mode], states[plan.state]].join(" · ")
 type Props = { active: boolean, goTo: (tab: Tab, id?: string) => void }
 
 export function planActions(busy: boolean, plan: Plan | undefined, error: string, chatReady: boolean) {

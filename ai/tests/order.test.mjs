@@ -98,3 +98,8 @@ for (const text of ['khổ 145, bàn 6 m', 'thêm 20 XL và 4 bộ', 'khổ 145,
 for (const text of ['giảm XL một nửa', 'giảm một nửa XL', 'giam XL mot nua', 'đơn mới 100 M, 50 L', 'mỗi cỡ thêm 20',
   'Chỉ làm thêm 20 áo cỡ M', 'Đặt size 38,40: 100 áo'])
   test('asks: ' + text, () => assert.ok(read(text).question))
+
+for (const phrase of ['khổ đổi còn 145', 'khổ còn 1m45', 'khổ xuống 145', 'giảm khổ còn 145', 'Khổ vải đổi còn 145 thì làm sao?']) {
+  test('absolute width ' + phrase, () => assert.deepEqual(read(phrase).change, { width: 1450, order: null }))
+}
+test('relative width still asks', () => assert.equal(read('giảm khổ 5 phân').question, 'Bạn muốn khổ vải thành bao nhiêu?'))

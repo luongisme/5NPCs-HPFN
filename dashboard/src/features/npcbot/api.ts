@@ -1,8 +1,10 @@
+import { directions } from "../marker/presets"
 import type { Chosen } from "../marker/chosen"
 import { num } from "../../lib/format"
 import { capLimit, lengthLimit, pliesLimit } from "../marker/layout"
 
 export type Tab = "list" | "order" | "marker" | "compare" | "cost" | "report"
+export const modeNames = { one: directions[2].name, set: directions[1].name, free: directions[0].name }
 export type Mode = "one" | "set" | "free"
 type State = "queued" | "running" | "done" | "stopped" | "failed"
 export type Plan = {

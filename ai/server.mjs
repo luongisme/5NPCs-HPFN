@@ -160,7 +160,7 @@ async function ask(body, ai, engine, index, runs, composeTimeoutMs) {
         : { ...result, ...preview, change: { order_id: id, ...preview.change } }
     }
   } else if (result.intent === 'cost') {
-    result = await cost(result, body, loadPlan)
+    result = await cost(result, body, loadPlan, index.get('profit')?.answer)
   } else if (result.intent === 'advise') {
     if (planError && planError.status !== 404) throw planError
     result = advise(result, plan, plans, body)
