@@ -3,7 +3,7 @@ import { orderOf, pieces, orders, samples } from "../../demo/orders"
 import { findProblems, isValid, lengthOf } from "./layout"
 import {
   activeMarker, changeFabric, dragBy, drop, firstState, getState, selectedRun, importOrder, isBusy, nudge, openPast, placeOne,
-  redo, rememberOrder, run, select, setOrdered, setPrice, setState, startDrag, undo, undoToast,
+  backToFile, isChanged, redo, rememberOrder, run, select, setOrdered, setPrice, setState, startDrag, undo, undoToast,
 } from "./store"
 import { onFabric } from "./pointer"
 import { nest } from "./server"
@@ -31,6 +31,17 @@ test("nhập cỡ số và cỡ khác, không tạo sơ đồ giả", () => {
   expect(orderOf(code).sizes).toEqual(["2XL", "9", "38"])
   expect(getState().markers).toHaveLength(0)
   expect(getState().settings[code].width).toBe(1250)
+})
+
+test("về đơn gốc chỉ khôi phục dữ liệu có trong file", () => {
+  const code = importOrder("thiếu", { W: 1500, order: { S: 0 }, pieces: samples[0].source.filter(p => p.size === "S") })
+  setOrdered(code, { S: 20 })
+  expect(isChanged(code)).toBe(false)
+  changeFabric(code, { width: 1430 })
+  expect(isChanged(code)).toBe(true)
+  backToFile(code)
+  expect(getState().ordered[code]).toEqual({ S: 20 })
+  expect(isChanged(code)).toBe(false)
 })
 
 test("đổi số lượng và hoàn tác", () => {

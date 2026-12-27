@@ -1,6 +1,12 @@
 import { expect, test } from "vitest"
 import { readCsv, toOrdered } from "./orderTable"
 
+test("tiêu đề theo đúng cỡ của đơn, kể cả cỡ số, cỡ tự đặt và chữ thường", () => {
+  expect(toOrdered(readCsv("28,FREE,4XL,mini\n1,2,3,4"), ["28", "FREE", "4XL", "Mini"])?.ordered)
+    .toEqual({ "28": 1, FREE: 2, "4XL": 3, Mini: 4 })
+  expect(toOrdered(readCsv("28\n9"), ["28"])?.ordered).toEqual({ "28": 9 })
+})
+
 test.each([
   ["2026,12\nXS,XXL\n1,2", { XS: 1, XXL: 2 }],
   ["Color,38,40\nBlue,7,12", { "38": 7, "40": 12 }],

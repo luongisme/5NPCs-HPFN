@@ -54,9 +54,10 @@ const amount = (text: string) => Math.round(Number(isThousands.test(text) ? text
  * Tìm dòng tiêu đề có tên cỡ rồi cộng các dòng bên dưới theo từng cỡ, ví dụ khi đơn tách theo màu.
  * Bỏ dòng tổng: dòng ghi chữ tổng, hoặc dòng không có tên trong khi các dòng khác có. Trả về null khi không có dòng nào đọc được.
  */
-export function toOrdered(rows: string[][]): { ordered: Ratio; lines: number } | null {
+export function toOrdered(rows: string[][], knownSizes: readonly string[] = []): { ordered: Ratio; lines: number } | null {
   const plain = (cell: string) => cell.trim().toUpperCase()
-  const known = new Set([...ladder, "2XL", "3XL"])
+  const names = new Map(knownSizes.map(size => [plain(size), size]))
+  const known = new Set([...ladder, "2XL", "3XL", ...names.keys()])
   const numeric = (cell: string) => /^\d+(\.\d+)?$/.test(plain(cell))
   const letters = rows.findIndex(row => row.some(cell => known.has(plain(cell))))
   const head = letters >= 0 ? letters : rows.findIndex(row => row.length > 1 && row.some(numeric))
@@ -72,5 +73,5 @@ export function toOrdered(rows: string[][]): { ordered: Ratio; lines: number } |
   })
   const lines = read.some(row => row.named) ? read.filter(row => row.named) : read
   if (!lines.length) return null
-  return { ordered: Object.fromEntries(sizes.map((size, i) => [size, lines.reduce((sum, row) => sum + row.amounts[i], 0)])) as Ratio, lines: lines.length }
+  return { ordered: Object.fromEntries(sizes.map((size, i) => [names.get(size) ?? size, lines.reduce((sum, row) => sum + row.amounts[i], 0)])) as Ratio, lines: lines.length }
 }

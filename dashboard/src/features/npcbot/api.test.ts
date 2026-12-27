@@ -7,12 +7,12 @@ import Preview from "./Preview"
 vi.mock("../marker/chosen", async importOriginal => ({
   ...await importOriginal<typeof import("../marker/chosen")>(), choosePlan: vi.fn(),
 }))
-import NpcBot, { openBotPage, PlanError, TopicMenu, planActions, reasons } from "./NpcBot"
+import NpcBot, { botSource, openBotPage, PlanError, TopicMenu, planActions, reasons } from "./NpcBot"
 import { Answer, Conversation, pauseFollowing, scrollTarget } from "./Conversation"
 import { RunningItems, Completed, runSummary } from "./Result"
 import {
   orderPlan, acceptReply, ask, buildTrial, changedFields, chatTurn, createDraft, editSettings, expectedMinutes, firstPlan, followUpSettings, metresToMm, poll,
-  plans, topicAnswer, topics, selectionSource, editTarget, variant, type Explanation,
+  nextChatChoice, plans, topicAnswer, topics, selectionSource, editTarget, variant, type Explanation,
   moneyQuestion, editQuestion, pendingAfterReply, runTarget, type Choice, type Waste, type Tab,
   pollProgress, progressClock, readSettings, refreshSelection, revise, run, upload, type Draft, type Plan, type Progress, type Settings,
 } from "./api"
@@ -23,6 +23,43 @@ const running: Plan = {
   plan_id: "431f499b287fb3bc", name: "Mẫu", order_name: null, mode: current.mode, state: "running",
 }
 const source = { plan_id: running.plan_id, order_id: null }
+
+test("history can choose the same plan twice and supersede a slow automatic selection", async () => {
+  const plan: Plan = { ...running, state: "done", plan_id: "history" }
+  const target = { plan, list: [plan] }
+  const first = nextChatChoice(undefined, target), again = nextChatChoice(first, target)
+  expect(again.counter).toBe(first.counter + 1)
+  const current = () => ({ selected: running, inConversation: true })
+  const slow = Promise.withResolvers<Response>(), controller = new AbortController()
+  vi.stubGlobal("fetch", vi.fn().mockReturnValue(slow.promise))
+  const automatic = botSource(controller.signal, undefined, current)
+  controller.abort()
+  for (const choice of [first, again]) {
+    const result = await botSource(new AbortController().signal, choice.target, current)
+    expect(result?.selection).toEqual(plan)
+    expect(result?.list).toEqual([plan])
+  }
+  slow.resolve(Response.json([running]))
+  await expect(automatic).rejects.toThrow("Không kết nối được với máy chủ.")
+})
+
+test("reopening an order replaces an uploaded conversation with its best finished plan or its own data", async () => {
+  const code = "9968", signal = new AbortController().signal
+  const current = () => ({ selected: { order_id: "old", name: "old", uploaded: true }, inConversation: true })
+  const best: Plan = { ...running, order_name: code, state: "done", plan_id: "best", best: "A", total_m: 8 }
+  const order = [{ size: "S", quantity: 42 }]
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(Response.json([{ ...running, order_name: code, best: "A", total_m: 1 },
+      { ...best, plan_id: "long", total_m: 20 }, best]))
+    .mockResolvedValueOnce(Response.json([running]))
+    .mockResolvedValueOnce(Response.json({ order_id: "ready", width: 1390, order, warnings: ["Cảnh báo"] }))
+  vi.stubGlobal("fetch", fetch)
+  expect((await botSource(signal, { code }, current))?.selection).toEqual(best)
+  expect(await botSource(signal, { code }, current)).toMatchObject({
+    selection: { order_id: "ready", name: code, data: { width: 1390, order } }, warnings: ["Cảnh báo"],
+  })
+  expect(fetch.mock.calls[2][0]).toBe("/api/final/orders")
+})
 
 test.each([true, false])("variant gửi đúng thay đổi đã xem, chỉ khổ %s", async widthOnly => {
   const order_id = "0123456789abcdef"

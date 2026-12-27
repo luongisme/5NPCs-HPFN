@@ -11,28 +11,33 @@ import { directions, summarize } from "./presets"
 import { clearPast, modes, openPast, useEditor } from "./store"
 import { money } from "../../lib/format"
 import { samples as originals } from "../../demo/orders"
+import type { ChatTarget } from "../npcbot/api"
 
 /** Các đơn mẫu, luôn nằm cuối lịch sử để mở lại số liệu gốc. */
 const samples: PastOrder[] = originals.map(({ code, name, ordered, width, base }) =>
   ({ at: 0, code, name, ordered, base, fabric: { ...fabricOf(defaults), width }, price: null }))
 
+type HistoryProps = { onClose: () => void; onChat?: (target: ChatTarget) => void }
+
+export function openHistory(order: PastOrder, { onClose, onChat }: HistoryProps) {
+  const code = openPast(order)
+  if (!code) return
+  if (onChat) onChat({ code })
+  else location.hash = markerHash(orderId(code), { step: "order" })
+  onClose()
+}
+
 /** Các đơn đã chốt, mới nhất ở trên. */
-export function OrderHistory({ onClose }: { onClose: () => void }) {
+export function OrderHistory({ onClose, onChat }: HistoryProps) {
   const past = useEditor(s => s.past), days = [...Map.groupBy(past, p => dayName(p.at)), ["Mẫu", samples] as const]
-  function open(order: PastOrder) {
-    const id = openPast(order)
-    if (!id) return
-    location.hash = markerHash(orderId(id), { step: "order" })
-    onClose()
-  }
-  return <SidePanel title="Lịch sử đơn hàng" note="Kế hoạch trên máy chủ" onClose={onClose}>
-    <div className="flex flex-1 flex-col gap-6 overflow-y-auto px-5 py-4">
-      <ServerHistory onClose={onClose} />
+  return <SidePanel title="Lịch sử đơn hàng" note="Kế hoạch trên máy chủ" onClose={onClose} chat={!!onChat}>
+    <div className={`flex flex-1 flex-col gap-6 overflow-y-auto px-5 py-4 ${onChat ? "wrap-anywhere" : ""}`}>
+      <ServerHistory onClose={onClose} onChat={onChat} />
       <h3 className="text-base font-semibold">Đơn trong trình duyệt này</h3>
       {!past.length && <p className="text-muted">Chưa có đơn nào. Đơn được lưu khi bạn nhập file, lập kế hoạch hoặc sửa xong rồi sang bước khác.</p>}
       {days.map(([day, list]) => <section key={day} aria-label={day}>
         <h3 className="border-b border-line pb-1.5 text-xs text-muted">{day}</h3>
-        <ul>{list.map(order => <Entry key={`${order.at} ${order.code}`} order={order} onOpen={() => open(order)} />)}</ul>
+        <ul>{list.map(order => <Entry key={`${order.at} ${order.code}`} order={order} onOpen={() => openHistory(order, { onClose, onChat })} />)}</ul>
       </section>)}
       {past.length > 0 && <button type="button" onClick={clearPast} className="self-start font-semibold text-accent hover:underline">Xóa lịch sử</button>}
     </div>
@@ -60,7 +65,15 @@ const reason = (e: unknown) => e instanceof Error ? e.message : "Không đọc �
 /** Tên máy chủ tự đặt ("… · tự động") chỉ nhắc lại chiều vải. Tên khác, ví dụ "Đơn · 50 bộ", vẫn phải hiện. */
 const ownName = (r: PlanRow) => r.order_name && r.name && !r.name.endsWith("· tự động") ? " · " + r.name : ""
 
-function ServerHistory({ onClose }: { onClose: () => void }) {
+export function AskButton({ row, rows, onChat, onClose }: HistoryProps & { row: PlanRow; rows: PlanRow[] }) {
+  if (!onChat) return null
+  return <Button kind="small" disabled={!canRerun(row)} onClick={() => {
+    onChat({ plan: row, list: rows })
+    onClose()
+  }}>Hỏi về đơn này</Button>
+}
+
+function ServerHistory({ onClose, onChat }: HistoryProps) {
   const [rows, setRows] = useState<PlanRow[]>(), [error, setError] = useState("")
   const [available, setAvailable] = useState(new Set<string>()), [pending, setPending] = useState("")
   const settings = useEditor(s => s.settings[s.code])
@@ -101,6 +114,7 @@ function ServerHistory({ onClose }: { onClose: () => void }) {
       <p className="text-xs text-muted">{directions[modes.indexOf(r.mode)].name}{ownName(r)} · <time dateTime={r.created}>{r.created ? new Date(r.created).toLocaleString("vi-VN") : "–"}</time></p>
       <p>{r.efficiency == null ? "–" : num(r.efficiency, 2) + " %"} · {r.total_m == null ? "–" : num(r.total_m, 3) + " m"} · {states[r.state]}</p>
       <fieldset disabled={!!pending} className="flex min-w-0 flex-wrap gap-1">
+        <AskButton row={r} rows={rows} onChat={onChat} onClose={onClose} />
         <Button kind="small" onClick={() => act(r, "open")}>Mở</Button>
         <Button kind="small" onClick={() => act(r, "pin")}>{r.pinned ? "Bỏ ghim" : "Ghim"}</Button>
         {canContinue(r, !!r.best || available.has(r.plan_id)) && <Button kind="small" onClick={() => act(r, "continue")}>Chạy tiếp</Button>}

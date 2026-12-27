@@ -60,6 +60,7 @@ export type Work = {
   waited?: number
 }
 export type Status = "running" | "done"
+export type ImportRow = { name: string; code: string } | { name: string; error: string }
 export type Tool = "select" | "ruler"
 export type Command = "butt" | "turn" | "group" | "lock" | "tray" | "compact"
 export type State = {
@@ -91,6 +92,7 @@ export type State = {
   prices: Record<string, number>
   /** Các đơn đã chốt, mới nhất đứng đầu. */
   past: PastOrder[]
+  imports: ImportRow[]
   /** Bộ lọc và các mã đang mở ra trong danh sách, giữ lại khi mở một sơ đồ rồi quay về. */
   list: { query: string; status: Status | null; open: ReadonlySet<string> }
 }
@@ -158,7 +160,7 @@ export const firstState = (): State => ({
   markers: [], id: "", code: orders[0].code, selection: new Set(), tool: "select", solid: false, tab: "plans", solidTab: "plans",
   table: 0, layers: null, highlight: null, grain: true, nudge: 10, toast: null, prices: {},
   restoreFailure: undefined, choices: {}, settings: byCode(o => ({ ...defaults, width: o.width })), limits: byCode(initialLimits), work: byCode(idle),
-  ordered: byCode(o => o.ordered), single: byCode(() => ({ sets: {}, automatic: true })), past: loadPast(),
+  ordered: byCode(o => o.ordered), single: byCode(() => ({ sets: {}, automatic: true })), past: loadPast(), imports: [],
   list: { query: "", status: null, open: new Set() },
 })
 let state = firstState()
@@ -599,9 +601,10 @@ function invalidate(code: string): Partial<Work> {
   return { ...idle(), planId: undefined, status: undefined, detail: undefined, loading: undefined, submitting: false,
     nesting: false, warnings: undefined, stopping: false, paused: undefined, wanted: undefined, restored: false, error: undefined, retry: undefined }
 }
-function blockRunningOrder(code: string) {
+export const runningOrderMessage = "Đơn đang chạy. Dừng hoặc chờ xong rồi đổi."
+export function blockRunningOrder(code: string) {
   if (!state.work[code]?.busy) return false
-  toast("Đơn đang chạy. Dừng hoặc chờ xong rồi đổi.")
+  toast(runningOrderMessage)
   return true
 }
 export function setOrdered(code: string, ordered: Ratio) {
@@ -614,15 +617,19 @@ export function setOrdered(code: string, ordered: Ratio) {
   return () => { if (!blockRunningOrder(code)) setOrdered(code, before) }
 }
 
-/** Khổ hoặc số lượng đang khác file gốc. File thiếu khổ thì khổ nhập tay không tính là đổi. */
+/** Dữ liệu nhập bù cho phần thiếu trong file gốc không tính là thay đổi. */
+export function changedSizes(ordered: Ratio, now: Ratio) {
+  if (!setsPerPly(ordered)) return []
+  return [...new Set([...Object.keys(ordered), ...Object.keys(now)])].filter(k => (ordered[k] || 0) !== (now[k] || 0))
+}
 export function isChanged(code: string, s = state) {
   const { ordered, width } = orderOf(code), now = s.ordered[code]
-  return (!!width && s.settings[code].width !== width) || [...new Set([...Object.keys(ordered), ...Object.keys(now)])].some(k => (ordered[k] || 0) !== (now[k] || 0))
+  return (!!width && s.settings[code].width !== width) || changedSizes(ordered, now).length > 0
 }
 export function backToFile(code: string) {
   if (blockRunningOrder(code)) return
   const { ordered, width } = orderOf(code)
-  setOrdered(code, { ...ordered })
+  if (setsPerPly(ordered)) setOrdered(code, { ...ordered })
   if (width) changeFabric(code, { width })
 }
 
@@ -633,8 +640,9 @@ function untouched({ code, ordered, width }: DemoOrder) {
     && same(state.settings[code], { ...defaults, width }) && same(state.limits[code], initialLimits())
 }
 
-export function importOrder(name: string, file: Order, separate = false) {
-  const match = matchingOrder(name, file), known = match && (!separate || untouched(match)) ? match : undefined
+export function importOrder(name: string, file: Order, separate: boolean | "new" = false) {
+  const match = separate === "new" ? undefined : matchingOrder(name, file)
+  const known = match && (!separate || untouched(match)) ? match : undefined
   if (known) {
     setState({ markers: state.markers.map(m => m.code === known.code ? { ...m, session: newId(), draftId: undefined } : m) })
     openOrder(known.code)

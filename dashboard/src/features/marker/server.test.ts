@@ -1,6 +1,10 @@
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { importFile, OrderStep } from "./OrderStep"
+import { OrderPicker } from "./OrderPicker"
+import { AskButton, OrderHistory, openHistory } from "./OrderHistory"
+import { openImported } from "./importBatch"
+import * as orderTable from "../../lib/orderTable"
 import { Fabric } from "./Fabric"
 import { normsCsv, usage } from "./usage"
 import { Inspector } from "./Inspector"
@@ -874,6 +878,192 @@ test.each([false, true])("R3.2 chặn cỡ đã bỏ, có khóa %s", async locke
 // Mẫu POST /orders trong final-ui-api, chỉ thay khổ và số lượng theo từng ca.
 const small = { order: { S: 100 }, pieces: [{ size: "S", id: "R1", quantity: 1, vertices: [[0, 0], [60, 0], [60, 80], [0, 80]] }] }
 const jsonFile = (name: string, width?: number) => new File([JSON.stringify({ ...small, W: width })], name + ".json")
+
+test("hai ô nhận nhiều file, thả cả lượt và mở đơn đầu tiên còn thiếu", async () => {
+  vi.stubGlobal("location", { hash: "" })
+  const before = getState().ordered[code]
+  for (const html of [orderHtml(), renderToStaticMarkup(createElement(OrderPicker))]) {
+    expect(html).toMatch(/<input (?=[^>]*type="file")[^>]*multiple=""/)
+  }
+  const a = new File([JSON.stringify({ ...small, W: 1500, order: { S: 10 } })], "a.json")
+  const b = new File([JSON.stringify({ pieces: [...small.pieces, { ...small.pieces[0], size: "M" }] })], "b.json")
+  const files = { 0: a, 1: b, 2: new File(["!"], "c.json"), 3: new File(["S,M\n3,5"], "b.csv"), length: 4 }
+  const pending = importFile(files, code, true)
+  files.length = 0
+  await pending
+  const state = getState()
+  expect(orders.slice(samples.length).map(o => o.code)).toEqual(["a", "b"])
+  expect(state.code).toBe("b")
+  expect(location.hash).toBe("#giac/order-b/ca-ma/don")
+  expect(state.settings.a.width).toBe(1500)
+  expect(state.settings.b.width).toBe(0)
+  expect(state.ordered.a).toEqual({ S: 10 })
+  expect(state.ordered.b).toEqual({ S: 3, M: 5 })
+  expect(state.ordered[code]).toBe(before)
+  expect(state.imports).toEqual([
+    { name: "a.json", code: "a" }, { name: "b.json", code: "b" },
+    { name: "c.json", error: expect.stringContaining("JSON") }, { name: "b.csv", code: "b" },
+  ])
+  const html = orderHtml()
+  expect(html.indexOf("Đơn vừa nhập")).toBeLessThan(html.indexOf('id="order-title"'))
+  expect(html).toContain('aria-label="Đóng danh sách đơn vừa nhập"')
+  expect(html).toMatch(/<button [^>]*aria-current="true"[^>]*>[^]*?b\.json[^]*?8 sản phẩm[^]*?2 cỡ[^]*?Thiếu khổ vải/)
+  expect(html).toMatch(/c\.json[^]*?Không đọc được[^]*?JSON/)
+  expect(html).toContain("Chưa có khổ vải")
+  changeFabric("b", { width: 1430 })
+  expect(orderHtml()).not.toContain("Thiếu khổ vải")
+  expect(orderHtml().match(/Đủ dữ liệu</g)).toHaveLength(3)
+  openImported("a", true)
+  expect(getState().code).toBe("a")
+  expect(location.hash).toBe("#giac/order-a/ca-ma/don")
+  expect(orderHtml()).toMatch(/<button [^>]*aria-current="true"[^>]*><strong [^>]*>a\.json/)
+})
+
+test("file a không có order cho nhập tay, không báo đơn đổi, chưa nhập thì chặn cả hai lệnh", async () => {
+  vi.stubGlobal("location", { hash: "" })
+  await importFile(new File([JSON.stringify({ W: 1500, pieces: small.pieces })], "a.json"), code, false)
+  expect(getState().code).toBe("a")
+  expect(location.hash).toBe("#giac/order-a/don")
+  expect(getState().ordered.a).toEqual({ S: 0 })
+  expect(orderHtml()).toContain("Chưa có số lượng đặt")
+  await startPlan("a")
+  await nest("a", null)
+  expect(requests).toHaveLength(0)
+  setOrdered("a", { S: 20 })
+  expect(orderHtml()).not.toContain("Đơn đã đổi")
+  expect(orderHtml()).toContain("Đủ dữ liệu để giác")
+  await importFile(new File([JSON.stringify({ W: 1500, pieces: small.pieces })], "a.json"), "a", false)
+  expect(getState().ordered[getState().code]).toEqual({ S: 0 })
+  expect(getState().ordered.a).toEqual({ S: 20 })
+})
+
+test("ghép bảng XLSX với cỡ riêng của đúng đơn sau khi đọc trang tính", async () => {
+  vi.stubGlobal("location", { hash: "" })
+  const sheet = new File([], "áo.hè.XLSX")
+  const json = new File([JSON.stringify({ W: 1400, pieces: [{ ...small.pieces[0], size: "FREE" }] })], "áo.hè.json")
+  const read = vi.spyOn(orderTable, "readTable").mockResolvedValueOnce([["FREE"], ["11"]])
+  try {
+    await importFile([sheet, jsonFile("a", 1400), json], code, false)
+    expect(read).toHaveBeenCalledWith(sheet)
+    expect(getState().ordered["áo.hè"]).toEqual({ FREE: 11 })
+    expect(getState().ordered.a).toEqual({ S: 100 })
+    expect(getState().imports[0]).toEqual({ name: sheet.name, code: "áo.hè" })
+  } finally { read.mockRestore() }
+})
+
+test("hai JSON trùng tên và nội dung vẫn có hai đơn riêng", async () => {
+  vi.stubGlobal("location", { hash: "" })
+  await importFile([jsonFile("a", 1400), jsonFile("a", 1400)], code, false)
+  expect(getState().imports).toEqual([{ name: "a.json", code: "a" }, { name: "a.json", code: "a (2)" }])
+  setOrdered("a", { S: 77 })
+  expect(getState().ordered["a (2)"]).toEqual({ S: 100 })
+})
+
+test("bảy ô cỡ của file, cột CSV ghi đè đúng cả bảy cỡ", async () => {
+  vi.stubGlobal("location", { hash: "" })
+  const sizes = ["XS", "S", "M", "L", "XL", "2XL", "4XL"]
+  const pieces = sizes.map(size => ({ ...small.pieces[0], size }))
+  const order = Object.fromEntries(sizes.map(size => [size, 10]))
+  await importFile(new File([JSON.stringify({ W: 1500, pieces, order })], "đủ.json"), code, false)
+  const html = orderHtml()
+  for (const size of sizes) expect(field(html, "Cỡ " + size)).toBe(10)
+  await importFile(new File(["XS,S,M,L,XL,2XL,4XL\n1,2,3,4,5,6,7"], "đủ.csv"), "đủ", false)
+  expect(getState().ordered["đủ"]).toEqual({ XS: 1, S: 2, M: 3, L: 4, XL: 5, "2XL": 6, "4XL": 7 })
+  expect(field(orderHtml(), "Cỡ 4XL")).toBe(7)
+})
+
+test("CSV trước JSON thắng số lượng gốc, bảng lẻ báo lỗi riêng, mở JSON đầu khi đã đủ", async () => {
+  vi.stubGlobal("location", { hash: "" })
+  const before = getState().ordered[code]
+  await importFile([new File(["S\n8"], "b.csv"), jsonFile("a", 1400), new File(["S\n3"], "lẻ.csv"), jsonFile("b", 1500)], code, false)
+  expect(getState().ordered[code]).toBe(before)
+  expect(getState().ordered.a).toEqual({ S: 100 })
+  expect(getState().ordered.b).toEqual({ S: 8 })
+  expect(getState().imports[2]).toEqual({ name: "lẻ.csv", error: expect.stringContaining("JSON") })
+  expect(getState().code).toBe("a")
+  expect(location.hash).toBe("#giac/order-a/don")
+})
+
+test("bảng cho đơn đang chạy có dòng lỗi và không đổi đơn", async () => {
+  vi.stubGlobal("location", { hash: "" })
+  await importFile(jsonFile("a", 1500), code, true)
+  replies.push(order(), created, queued)
+  await startPlan("a")
+  const ticket = getState().work.a.ticket
+  await importFile([jsonFile("a", 1500), new File(["S\n3"], "a.csv"), jsonFile("b", 1430)], "a", false)
+  expect(getState().imports[1]).toEqual({ name: "a.csv", error: expect.stringContaining("Đơn đang chạy") })
+  expect(getState().work.a).toMatchObject({ ticket, busy: true })
+  expect(getState().ordered.a).toEqual({ S: 100 })
+  expect(getState().settings.b.width).toBe(1430)
+})
+
+test("trạng thái theo đơn đang sửa và thay danh sách khi nhập lượt mới", async () => {
+  vi.stubGlobal("location", { hash: "" })
+  const file = new File([JSON.stringify({ pieces: small.pieces })], "thiếu.json")
+  await importFile([file, jsonFile("b", 1500)], code, false)
+  expect(orderHtml()).toContain("Thiếu khổ vải và số lượng")
+  changeFabric("thiếu", { width: 1430 })
+  expect(orderHtml()).toContain("Thiếu số lượng")
+  setOrdered("thiếu", { S: 10 })
+  openOrder("b")
+  expect(orderHtml()).not.toContain("Thiếu số lượng")
+  expect(orderHtml()).toContain("thiếu.json")
+  await importFile([new File(["!"], "lỗi.json"), new File(["!"], "lỗi.xlsx")], "b", false)
+  expect(orderHtml()).not.toContain("thiếu.json")
+  expect(orderHtml().match(/Không đọc được/g)).toHaveLength(2)
+  expect(getState().code).toBe("b")
+})
+
+test("lượt chậm không nhập cả phần đã đọc khi có lần chọn mới", async () => {
+  vi.stubGlobal("location", { hash: "" })
+  const slow = Promise.withResolvers<string>(), file = new File([], "cũ.csv")
+  vi.spyOn(file, "text").mockReturnValue(slow.promise)
+  const pending = importFile([jsonFile("cũ", 1500), file], code, true)
+  expect(file.text).toHaveBeenCalledOnce()
+  await importFile(jsonFile("mới", 1450), code, false)
+  const latest = getState(), hash = location.hash
+  slow.resolve("S\n3")
+  await pending
+  expect(getState()).toBe(latest)
+  expect(location.hash).toBe(hash)
+  expect(orders.slice(samples.length).map(o => o.code)).toEqual(["mới"])
+})
+
+test("lịch sử đứng cạnh trò chuyện từ 1024 px, các trang khác từ 1600 px", () => {
+  const render = (onChat?: () => void) => renderToStaticMarkup(createElement(OrderHistory, { onChat, onClose: vi.fn() }))
+  expect(render(vi.fn())).toContain("min-[1024px]:sticky")
+  expect(render()).toContain("min-[1600px]:sticky")
+  expect(render()).not.toContain("min-[1024px]:sticky")
+})
+
+test("hỏi về kế hoạch từ lịch sử chỉ trong trò chuyện, không hỏi khi chưa xong", () => {
+  vi.stubGlobal("location", { hash: "#npc-bot" })
+  const onChat = vi.fn(), onClose = vi.fn(), rows = [row]
+  const props = { row, rows, onClose, onChat }
+  expect(AskButton({ ...props, onChat: undefined })).toBeNull()
+  for (const state of ["queued", "running"] as const) {
+    expect(AskButton({ ...props, row: { ...row, state } })?.props.disabled).toBe(true)
+  }
+  const button = AskButton(props)!
+  expect(button.props.children).toBe("Hỏi về đơn này")
+  button.props.onClick()
+  expect(onChat).toHaveBeenCalledWith({ plan: row, list: rows })
+  expect(onClose).toHaveBeenCalledOnce()
+  expect(location.hash).toBe("#npc-bot")
+})
+
+test("mở lại đơn trong trò chuyện giữ địa chỉ, ngoài trò chuyện về bước đơn hàng", async () => {
+  const { orderNow } = await import("./store")
+  vi.stubGlobal("location", { hash: "#npc-bot" })
+  const onChat = vi.fn(), onClose = vi.fn(), saved = orderNow("9968")
+  openHistory(saved, { onChat, onClose })
+  expect(getState().code).toBe("9968")
+  expect(onChat).toHaveBeenCalledWith({ code: "9968" })
+  expect(onClose).toHaveBeenCalledOnce()
+  expect(location.hash).toBe("#npc-bot")
+  openHistory(saved, { onClose })
+  expect(location.hash).toBe("#giac/order-9968/don")
+})
 
 test.each(["json", "csv", "lỗi"])("R3.3 bỏ lượt đọc chậm %s sau lần chọn cuối", async kind => {
   vi.stubGlobal("location", { hash: "" })

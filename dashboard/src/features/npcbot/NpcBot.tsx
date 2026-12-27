@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { ChevronDown, CircleHelp, Send, Upload, X } from "lucide-react"
 import {
   acceptReply, ask, chatTurn, editQuestion, followUpSettings, health, moneyQuestion, pendingAfterReply, modeNames, plans, planWarnings, poll, orderPlan,
-  createDraft, run, runTarget, selectable, variant, type OrderPreview, type Uploaded,
+  createDraft, run, runTarget, selectable, variant, type ChatChoice, type ChatTarget, type OrderPreview, type Uploaded,
   selectionSource, topicAnswer, topics, upload, type CatalogTopic, type Topic,
   type Draft, type Exchange, type Plan, type Question, type Selection, type SelectionSnapshot, type Tab, type Trial,
 } from "./api"
@@ -19,7 +19,7 @@ export const reasons = {
   no_key: "Chưa cấu hình khóa API.", budget: "Đã hết hạn mức.", model: "Model AI này chưa có giá nên chưa bật.",
 }
 const planLabel = (plan: Plan) => [plan.order_name || "Đơn không tên", plan.name, modeNames[plan.mode], states[plan.state]].join(" · ")
-type Props = { active: boolean, goTo: (tab: Tab, id?: string) => void }
+type Props = { active: boolean, goTo: (tab: Tab, id?: string) => void, choice?: ChatChoice }
 
 export function planActions(busy: boolean, plan: Plan | undefined, error: string, chatReady: boolean) {
   const canRun = !busy && !(plan && error)
@@ -162,13 +162,30 @@ export function contextFor(plan?: Plan) {
   }
 }
 
-export default function NpcBot({ active, goTo }: Props) {
+// History already has a fresh list for a plan click. Only an automatic refresh keeps the conversation.
+export async function botSource(signal: AbortSignal, target: ChatTarget | undefined,
+  current: () => { selected?: Selection, inConversation: boolean }
+): Promise<{ list: Plan[], selection: Selection, warnings?: string[] }> {
+  if (target && "plan" in target) return { list: target.list, selection: target.plan }
+  const list = await plans(AbortSignal.any([signal, AbortSignal.timeout(10000)]))
+  const state = getState(), code = target?.code ?? state.code
+  const previous = target ? undefined : current(), kept = previous?.inConversation ? previous.selected : undefined
+  const owner = kept && "plan_id" in kept && planOwner(kept)
+  const next = orderPlan(target ? list.filter(selectable) : list, code, chosenPlan(owner || code), approvedPlan(code),
+    state.work[code]?.planId, previous?.selected, previous?.inConversation)
+  if (next) return { list, selection: next }
+  const { order_id, width, order, warnings } = await readyOrder(code)
+  return { list, selection: { order_id, name: code, data: { width, order } }, warnings }
+}
+
+export default function NpcBot({ active, goTo, choice }: Props) {
   useChatViewport(active)
   const reason = useHealth(active)
   const [catalog, setCatalog] = useState<CatalogTopic[]>([])
   const [options, setOptions] = useState<Plan[]>([])
   const [selected, setSelected] = useState<Selection>()
   const selection = useRef<SelectionSnapshot>({ selection: undefined, revision: 0 })
+  const handled = useRef(0)
   const [uploading, setUploading] = useState(false)
   const [orderPreview, setOrderPreview] = useState<OrderPreview | null>(null)
   const [orderError, setOrderError] = useState("")
@@ -263,28 +280,22 @@ export default function NpcBot({ active, goTo }: Props) {
     })
   }, [active])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!active) return
     const controller = new AbortController()
     const { signal } = controller
+    const pendingChoice = choice && choice.counter !== handled.current ? choice : undefined
+    if (pendingChoice) selectSource(undefined)
     setLoading(true)
     setSourceError("")
-    plans(AbortSignal.any([signal, AbortSignal.timeout(10000)])).then(async list => {
+    botSource(signal, pendingChoice?.target, () => ({
+      selected: selection.current.selection, inConversation: inConversation.current,
+    })).then(({ list, selection: next, warnings }) => {
       if (signal.aborted) return
+      if (pendingChoice) handled.current = pendingChoice.counter
       setOptions(list)
-      const { code, work } = getState()
-      const current = selection.current.selection
-      const owner = inConversation.current && current && "plan_id" in current && planOwner(current)
-      const next = orderPlan(list, code, chosenPlan(owner || code), approvedPlan(code), work[code]?.planId,
-        current, inConversation.current)
-      if (next) {
-        selectSource(next, true)
-      } else {
-        const { order_id, width, order, warnings } = await readyOrder(code)
-        if (signal.aborted) return
-        selectSource({ order_id, name: code, data: { width, order } }, true)
-        setWarnings(warnings)
-      }
+      selectSource(next, true)
+      if (warnings) setWarnings(warnings)
       setPlanError("")
     }).catch(error => {
       if (!signal.aborted) setPlanError(error.message)
@@ -292,7 +303,7 @@ export default function NpcBot({ active, goTo }: Props) {
       if (!signal.aborted) setLoading(false)
     })
     return () => controller.abort()
-  }, [active, retry])
+  }, [active, retry, choice])
 
   useEffect(() => {
     if (!active || !plan?.plan_id) return

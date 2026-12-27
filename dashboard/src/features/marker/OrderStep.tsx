@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react"
-import { Bookmark, Check, ChevronDown, Play, TriangleAlert, Upload } from "lucide-react"
+import { Bookmark, Check, ChevronDown, Play, TriangleAlert, Upload, X } from "lucide-react"
 import { Button, Field, NumberField } from "./ui"
 import { allocate, initialRatio } from "./sizeRatio"
 import { NextStep } from "./NextStep"
@@ -12,13 +12,14 @@ import { checkPattern, kindsOf, type Check as PatternCheck } from "./pattern"
 import { markerHash, orderId, progressId } from "./place"
 import { addPreset, loadPresets, storePresets, type Preset } from "./presets"
 import { sameOrder } from "./pastOrders"
-import { activeWork, costKey, getState, backToFile, blockedReason, changeFabric, setMinutes, setAngle, importOrder, isChanged, orderNow, rememberOrder, setOrdered, setSingle, toast, useEditor } from "./store"
+import { activeWork, costKey, getState, backToFile, blockedReason, changeFabric, changedSizes, setMinutes, setAngle, isChanged, orderNow, rememberOrder, setOrdered, setSingle, setState, toast, useEditor } from "./store"
 import { ConnectionError } from "./CutPlans"
 import { nest, startPlan } from "./server"
-import { parseOrder } from "../../lib/order"
-import { readTable, toOrdered } from "../../lib/orderTable"
+import { importFile, importStatus, openImported } from "./importBatch"
 import { sizes as ladder, type Ratio } from "../../lib/plan"
 import { orderOf, type DemoOrder } from "../../demo/orders"
+
+export { importFile }
 
 /** Nút lập kế hoạch và trạng thái đơn nằm ở hàng thao tác ngay dưới thanh các bước. */
 export function OrderStep({ whole, askPrice, header }: { whole: boolean; askPrice: boolean; header: (buttons: ReactNode) => ReactNode }) {
@@ -74,17 +75,18 @@ export function OrderStep({ whole, askPrice, header }: { whole: boolean; askPric
       </Button>
     </div>)}
     <div onDragOver={drag(true)} onDragLeave={drag(false)}
-      onDrop={e => { drag(false)(e); const [file] = e.dataTransfer.files; if (file) importFile(file, code, whole) }}
+      onDrop={e => { drag(false)(e); void importFile(e.dataTransfer.files, code, whole) }}
       className={`wrap grid flex-1 content-start items-start gap-4 py-6 md:grid-cols-[minmax(0,1fr)_320px] ${dropping ? "bg-accent-soft outline-2 -outline-offset-8 outline-accent outline-dashed" : ""}`}>
       {work.busy && <p role="status" className="rounded bg-accent-soft px-4 py-3 md:col-span-2">
         Đơn đang chạy nên phần này tạm khóa. <a className="font-semibold text-accent underline" href={markerHash(progressId(work) ?? orderId(code), { whole })}>Xem tiến độ</a>
       </p>}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 md:col-span-2">
-        <div className="mr-auto"><h1 className="text-[22px] leading-tight">Mã hàng {code}</h1>{order.name !== code && <span className="text-muted">{order.name}</span>}</div>
+        <div className="mr-auto min-w-0 wrap-anywhere"><h1 className="text-[22px] leading-tight">Mã hàng {code}</h1>{order.name !== code && <span className="text-muted">{order.name}</span>}</div>
         {order.sample && <strong className="text-accent">Mẫu</strong>}
         <Button disabled={!settings.width} onClick={() => setSaving(true)}><Bookmark className="size-4" aria-hidden="true" />Lưu mẫu vải</Button>
-        <FilePicker onPick={file => importFile(file, code, whole)} />
+        <FilePicker onPick={files => importFile(files, code, whole)} />
       </div>
+      <ImportedOrders whole={whole} />
       <div className="flex min-w-0 flex-col gap-4">
         <ConnectionError />
         <fieldset disabled={work.busy} className="min-w-0"><Amounts code={code} ordered={ordered} genuine={genuine} entry={entry} setEntry={setDraft} /></fieldset>
@@ -122,41 +124,45 @@ export function OrderStep({ whole, askPrice, header }: { whole: boolean; askPric
 }
 
 /* ---------- nhập file ---------- */
-function FilePicker({ onPick }: { onPick: (file: File) => void }) {
+function FilePicker({ onPick }: { onPick: (files: FileList | null) => void }) {
   const input = useRef<HTMLInputElement>(null)
   return <>
     <Button onClick={() => input.current!.click()}><Upload className="size-4" aria-hidden="true" />Nhập file</Button>
-    <input ref={input} type="file" accept=".json,.xlsx,.csv" aria-label="File đơn hàng" hidden
-      onChange={e => { const [file] = e.target.files!; e.target.value = ""; if (file) onPick(file) }} />
+    <input ref={input} type="file" multiple accept=".json,.xlsx,.csv" aria-label="File đơn hàng" hidden
+      onChange={e => { onPick(e.target.files); e.target.value = "" }} />
   </>
 }
 
-let lastImport: symbol
-/** Chỉ tệp chọn sau cùng được đổi đơn, kể cả khi tệp trước đọc xong muộn hơn. */
-export async function importFile(file: File, code: string, whole: boolean) {
-  const ticket = lastImport = Symbol()
-  if (/\.json$/i.test(file.name)) {
-    const text = await file.text().catch(() => "")
-    if (ticket !== lastImport) return
-    const parsed = parseOrder(text)
-    if (!parsed.ok) return toast(`Không nhập được ${file.name}. ${parsed.errors[0]}`)
-    const { data, hasOrder, hasWidth } = parsed.value
-    if (!hasOrder) return toast(`${file.name} chưa có số lượng đặt.`)
-    if (data.pieces.every(p => data.estimated?.includes(p.size))) return toast("Đơn không có rập thật.")
-    const imported = importOrder(file.name.replace(/\.json$/i, ""), hasWidth ? data : { ...data, W: 0 })
-    rememberOrder(imported)
-    location.hash = markerHash(orderId(imported), { whole, step: "order" })
-    return
-  }
-  const locked = "Đơn đang chạy. Dừng hoặc chờ xong rồi đổi."
-  if (getState().work[code].busy) return toast(locked)
-  const table = await readTable(file).then(toOrdered).catch(() => null)
-  if (ticket !== lastImport) return
-  if (getState().work[code].busy) return toast(locked)
-  if (!table) return toast(`Không đọc được ${file.name}. File cần cột cỡ như ${ladder.join(", ")}.`)
-  const undo = setOrdered(code, { ...Object.fromEntries(orderOf(code).sizes.map(size => [size, 0])), ...table.ordered })
-  rememberOrder(code)
-  toast(`Đã nhập ${file.name}: ${num(setsPerPly(table.ordered))} sản phẩm${table.lines > 1 ? `, cộng từ ${table.lines} dòng` : ""}.`, undo, "Hoàn tác", code)
+function ImportedOrders({ whole }: { whole: boolean }) {
+  const rows = useEditor(s => s.imports)
+  if (!rows.length) return null
+  return <section aria-labelledby="imports-title" className="page-card min-w-0 md:col-span-2">
+    <div className="mb-1 flex items-center justify-between gap-2">
+      <h2 id="imports-title" className="text-[15px]">Đơn vừa nhập</h2>
+      <Button kind="icon" aria-label="Đóng danh sách đơn vừa nhập" onClick={() => setState({ imports: [] })}>
+        <X aria-hidden="true" className="size-4" />
+      </Button>
+    </div>
+    <ul className="divide-y divide-line">
+      {rows.map((row, i) => <li key={i} className="wrap-anywhere">
+        {"error" in row ? <div className="grid gap-x-4 gap-y-1 px-3 py-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+          <strong>{row.name}</strong><span className="text-muted">– sản phẩm · – cỡ</span>
+          <span className="text-bad sm:text-right">Không đọc được · {row.error}</span>
+        </div> : <ImportedOrder name={row.name} code={row.code} whole={whole} />}
+      </li>)}
+    </ul>
+  </section>
+}
+
+function ImportedOrder({ name, code, whole }: { name: string; code: string; whole: boolean }) {
+  const current = useEditor(s => s.code === code), width = useEditor(s => s.settings[code].width)
+  const quantities = useEditor(s => s.ordered[code]), total = setsPerPly(quantities)
+  return <button type="button" aria-current={current || undefined} onClick={() => openImported(code, whole)}
+    className="grid min-h-11 w-full items-center gap-x-4 gap-y-1 rounded px-3 py-2 text-left hover:bg-panel aria-[current=true]:bg-accent-soft sm:grid-cols-[minmax(0,1fr)_auto_auto]">
+    <strong className="min-w-0 wrap-anywhere" title={name}>{name}</strong>
+    <span className="text-muted">{num(total)} sản phẩm · {num(orderOf(code).sizes.length)} cỡ</span>
+    <span className={width && total ? "text-good" : "text-warn"}>{importStatus(width, total)}</span>
+  </button>
 }
 
 /* ---------- số lượng đặt ---------- */
@@ -169,7 +175,7 @@ function Amounts({ code, ordered, genuine, entry, setEntry }: {
   const changed = useEditor(s => isChanged(code, s)), now = useEditor(s => s.settings[code].width)
   const changes = [
     ...(width && now !== width ? [`khổ ${num(width / 10, width % 10 ? 1 : 0)} → ${num(now / 10, now % 10 ? 1 : 0)} cm`] : []),
-    ...[...new Set([...Object.keys(original), ...Object.keys(ordered)])].filter(s => (original[s] || 0) !== (ordered[s] || 0))
+    ...changedSizes(original, ordered)
       .map(s => `cỡ ${s} ${num(original[s] || 0)} → ${num(ordered[s] || 0)}`),
   ]
   const available = [...new Set([...ladder, ...Object.keys(original)])].filter(s => !sizes.includes(s))
@@ -201,7 +207,7 @@ function Amounts({ code, ordered, genuine, entry, setEntry }: {
       <Button onClick={() => backToFile(code)}>Về đơn gốc</Button>
     </div>}
     <div className="grid grid-cols-[repeat(auto-fit,minmax(130px,1fr))] gap-3">
-      {sizes.map((size, i) => <div key={size} className="min-w-0">
+      {sizes.map((size, i) => <div key={size} className="min-w-0 wrap-anywhere">
         <Field swatch={sizeColors[size]} large label={`Cỡ ${size}`}>
           {entry ? <input inputMode="decimal" autoComplete="off" className="w-full min-w-0 font-semibold outline-none"
             value={entry.values[i]} onChange={e => edit(entry.values.with(i, e.target.value), entry.total)} />

@@ -1,6 +1,6 @@
 import { useRef } from "react"
 import { orders } from "../../demo/orders"
-import { importFile } from "./OrderStep"
+import { importFile } from "./importBatch"
 import { pickerHash, readPlace } from "./place"
 import { useEditor } from "./store"
 
@@ -21,11 +21,10 @@ export function OrderPicker() {
       </optgroup>)}
       <option value="">Tải đơn lên…</option>
     </select>
-    <input ref={input} type="file" accept=".json,.xlsx,.csv" hidden aria-label="Tải đơn lên"
+    <input ref={input} type="file" multiple accept=".json,.xlsx,.csv" hidden aria-label="Tải đơn lên"
       onChange={e => {
-        const file = e.target.files?.[0]
+        void importFile(e.target.files, code, readPlace(location.hash).whole)
         e.target.value = ""
-        if (file) void importFile(file, code, readPlace(location.hash).whole)
       }} />
   </>
 }

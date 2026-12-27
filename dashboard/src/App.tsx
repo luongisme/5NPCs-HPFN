@@ -13,7 +13,7 @@ import { Measured } from "./features/measured/Measured.tsx";
 import { Cost } from "./features/cost/Cost.tsx";
 import NpcBot from "./features/npcbot/NpcBot.tsx";
 import { Mascot } from "./features/npcbot/Mascot.tsx";
-import type { Tab } from "./features/npcbot/api.ts";
+import { nextChatChoice, type ChatChoice, type Tab } from "./features/npcbot/api.ts"
 
 // The history, measured and cost pages open by address only, such as #lich-su.
 type Page = "xep" | "giac" | "lich-su" | "ket-qua" | "don-hang" | "npc-bot";
@@ -58,6 +58,7 @@ export default function App() {
     return () => observer.disconnect();
   }, []);
   const [orders, setOrders] = useState(false);
+  const [chatChoice, setChatChoice] = useState<ChatChoice>()
 
   useEffect(() => {
     const theme = dark ? "dark" : "light";
@@ -137,9 +138,10 @@ export default function App() {
         {/* Kept in the tree so that the conversation is not lost on another page. */}
         <main className="wrap min-w-0 flex-auto" hidden={!chatting}>
           <h1 className="sr-only">NPC-Bot</h1>
-          <div><NpcBot active={chatting} goTo={goTo} /></div>
+          <div><NpcBot active={chatting} goTo={goTo} choice={chatChoice} /></div>
         </main>
-        {orders && <OrderHistory onClose={() => setOrders(false)} />}
+        {orders && <OrderHistory onClose={() => setOrders(false)}
+          onChat={chatting ? target => setChatChoice(previous => nextChatChoice(previous, target)) : undefined} />}
       </div>
     </>
   );

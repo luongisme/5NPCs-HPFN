@@ -20,6 +20,10 @@ export type OrderPreview = {
 }
 export type Selection = Plan | { order_id: string, name: string, data?: Order, uploaded?: boolean }
 export type SelectionSnapshot = { selection: Selection | undefined, revision: number }
+export type ChatTarget = { plan: Plan, list: Plan[] } | { code: string }
+export type ChatChoice = { target: ChatTarget, counter: number }
+export const nextChatChoice = (previous: ChatChoice | undefined, target: ChatTarget): ChatChoice =>
+  ({ target, counter: (previous?.counter ?? 0) + 1 })
 export type Source = { plan_id: string | null, order_id: string | null }
 export type Topic = { id: string, name: string }
 export type CatalogTopic = Topic & { group: string }
