@@ -120,7 +120,7 @@ export function orderPlan(plans: Plan[], code: string, chosen?: Chosen, approved
   if (selected && "plan_id" in selected && inConversation) {
     const current = plans.find(row => row.plan_id === selected.plan_id)
     if (!current) throw new Error("Không tìm thấy kế hoạch đang trao đổi.")
-    return { ...current, option: selected.option }
+    return { ...current, option: chosen?.planId === current.plan_id ? chosen.option : selected.option }
   }
   const own = plans.filter(p => p.order_name === code || p.plan_id === editorId)
   for (const pick of [chosen, approved]) {
@@ -322,7 +322,8 @@ export const editQuestion = (current: Question, text: string): Question =>
 // A price clarification belongs to the selected card even if a newer run finishes.
 // Only an answer with money consumes that tie. Source changes reset both states.
 export function pendingAfterReply(question: Question, preview: OrderPreview | null, reply: Reply) {
-  const answered = (reply.intent === "choose" && reply.price != null) || reply.intent === "cost"
+  const answered = (reply.intent === "choose" && reply.price != null) ||
+    (reply.intent === "cost" && reply.tab === "cost" && !!reply.facts?.length)
   return {
     runId: answered ? undefined : question.runId,
     preview: reply.intent === "order" ? reply : preview,

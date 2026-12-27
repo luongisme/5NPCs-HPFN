@@ -49,8 +49,7 @@ export function calculate(cell, sets, a, price, fob = true) {
 }
 
 function unitPrice(text, typed, a) {
-  const price = readCostPrice(text, typed, a.rate)
-  return price === undefined ? a.quotePrice : price
+  return readCostPrice(text, typed, a.rate, a.quotePrice) ?? {}
 }
 
 const money = n => vi(Math.round(Math.abs(n))) + ' đ'
@@ -75,7 +74,7 @@ export async function cost(reply, { text, option, fabric_price, previous = [], t
     return { ...reply, tab: 'compare', message: 'Chưa có kết quả cho phương án này. Bạn mở So sánh & duyệt để chọn phương án hợp lệ nhé.' }
   }
   const a = assumptions()
-  const price = unitPrice(text, fabric_price, a)
+  const { price, base } = unitPrice(text, fabric_price, a)
   if (!price) return { ...reply, intent: 'clarify', message: 'Bạn ghi rõ một giá vải theo mét bằng đồng hoặc USD nhé.' }
   const [order, detail] = await Promise.all([loadPlan('/order'), loadPlan('/options/' + key)])
   if (!order || !detail) return missing
@@ -102,30 +101,43 @@ export async function cost(reply, { text, option, fabric_price, previous = [], t
     const intro = ['', 'Mình tính như sau. ', 'Cách tính là thế này. ', 'Mình dùng công thức sau. ']
     lines.push(intro[turn] + formula)
   }
+  const perPiece = /\b(?:moi|mot|tung) (?:cai|ao|san pham|chiec|bo|quan)\b/.test(words)
+  const whole = !perPiece || /\b(?:ca don|tong)\b/.test(words)
   if (cutting) {
     const lead = ['Công trải cắt dự kiến là', 'Tiền công trải cắt vào khoảng',
       'Mình ước tính công trải cắt là', 'Chi phí trải cắt ước tính là']
-    lines.push(lead[turn] + ' ' + moneyText(labor) + ' cho cả đơn')
+    if (perPiece) lines.push(lead[turn] + ' ' + moneyText(labor / sets) + ' mỗi sản phẩm')
+    if (whole) lines.push(lead[turn] + ' ' + moneyText(labor) + ' cho cả đơn')
   }
   if (material) {
     const lead = ['Tiền vải cả đơn khoảng', 'Mình ước tính tiền vải là',
       'Cả đơn cần khoảng', 'Bạn dự trù khoảng']
-    lines.push(lead[turn] + ' ' + moneyText(fabric) + ' để mua ' + vi(buy, 2) + ' m vải')
+    if (perPiece) {
+      const piece = ['Tiền vải mỗi sản phẩm khoảng', 'Mình ước tính tiền vải mỗi sản phẩm là',
+        'Chi phí vải mỗi sản phẩm khoảng', 'Bạn dự trù tiền vải mỗi sản phẩm khoảng']
+      lines.push(piece[turn] + ' ' + moneyText(fabric / sets))
+    }
+    if (whole) lines.push(lead[turn] + ' ' + moneyText(fabric) + ' để mua ' + vi(buy, 2) + ' m vải')
   }
-  const perPiece = /\b(?:moi|mot|tung) (?:cai|ao|san pham|chiec|bo|quan)\b/.test(words)
   if (formula || asksProfit || (!cutting && !material && !quote)) {
-    const rate = /\b(?:neu|gia vai|usd)\b|\$|\d\s*(?:đô|k)/u.test(words) ? ' với giá vải ' + moneyText(price * a.rate) + '/m' : ''
+    const rate = !base && /\b(?:neu|gia vai|usd)\b|\$|\d\s*(?:đô|k)/u.test(words) ? ' với giá vải ' + moneyText(price * a.rate) + '/m' : ''
     const lead = ['Với ' + planName + ', cả đơn dự kiến', 'Theo ' + planName + ', cả đơn',
       'Mình tính theo ' + planName + ', cả đơn', 'Nếu chọn ' + planName + ', cả đơn dự kiến']
     const piece = ['Với ' + planName + ', mỗi sản phẩm dự kiến', 'Tính theo ' + planName + ', mỗi sản phẩm',
       'Bình quân mỗi sản phẩm ở ' + planName, 'Nếu chọn ' + planName + ', mỗi sản phẩm dự kiến']
     if (perPiece) lines.push(piece[turn] + ' ' + each + rate)
-    if (!perPiece || /\b(?:ca don|tong)\b/.test(words)) lines.push(lead[turn] + ' ' + outcome + (perPiece ? '' : rate))
+    if (whole) lines.push(lead[turn] + ' ' + outcome + (perPiece ? '' : rate))
   }
   if (quote) {
     const lead = ['Lợi nhuận cả đơn dự kiến', 'Theo ' + planName + ', lợi nhuận cả đơn',
       'Lợi nhuận dự kiến của cả đơn', 'Với ' + planName + ', lợi nhuận cả đơn dự kiến']
     lines.push(lead[turn] + ' ' + comparison)
+  }
+  if (base) {
+    const adjusted = Math.round(price * a.rate)
+    const direction = adjusted > base ? 'tăng' : 'giảm'
+    lines[lines.length - 1] += ' với giá vải ' + vi(adjusted) + ' đồng/m (' + direction + ' ' +
+      vi(Math.abs(adjusted - base)) + ' đồng so với ' + vi(base) + ')'
   }
   const facts = [
     `Phương án ${key} · Cả đơn ${moneyPhrase(profit, false, money)} · ${moneyPhrase(profit / sets, false, money)}/sản phẩm`,

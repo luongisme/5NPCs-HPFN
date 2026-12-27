@@ -43,5 +43,12 @@
   {"id":"e-42","group":"order","text":"Khổ vải đổi còn 145 thì làm sao?","expect":{"intent":"order"}},
   {"id":"e-43","group":"cost","text":"Nếu giá vải là $5 mỗi mét thì lãi bao nhiêu?","expect":{"intent":"cost","tab":"cost"}},
   {"id":"e-44","group":"cost","text":"Vải 5 USD/kg thì lãi bao nhiêu?","expect":{"intent":"clarify"}},
-  {"id":"e-45","group":"navigate","text":"Mở trang chi phí của phương án B","expect":{"intent":"navigate","tab":"cost"}}
+  {"id":"e-45","group":"navigate","text":"Mở trang chi phí của phương án B","expect":{"intent":"navigate","tab":"cost"}},
+  {"id":"e-46","group":"cost","text":"Nếu giá vải tăng thêm 20 nghìn thì lãi bao nhiêu?","expect":{"intent":"cost","tab":"cost"}},
+  {"id":"e-47","group":"cost","text":"Vải giảm 10 phần trăm thì lãi bao nhiêu?","expect":{"intent":"cost","tab":"cost"}},
+  {"id":"e-48","group":"cost","text":"Nếu giá vải giảm 100% thì lãi bao nhiêu?","expect":{"intent":"clarify"}},
+  {"id":"e-49","group":"cost","text":"Đơn này có lãi không ạ?","expect":{"intent":"cost","tab":"cost"}},
+  {"id":"e-50","group":"cost","text":"Chi phí cắt mỗi áo bao nhiêu?","expect":{"intent":"cost","tab":"cost"}},
+  {"id":"e-51","group":"cost","text":"Tiền vải mỗi áo bao nhiêu?","expect":{"intent":"cost","tab":"cost"}},
+  {"id":"e-52","group":"choose","text":"So sánh phương án A và B, vải 85k/m","expect":{"intent":"choose","tab":"compare"}}
 ]

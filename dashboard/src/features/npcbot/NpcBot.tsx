@@ -228,9 +228,8 @@ export default function NpcBot({ active, goTo }: Props) {
 
   function selectSource(next: Selection | undefined, refresh = false) {
     const snapshot = { selection: next, revision: selection.current.revision }
-    const old = selection.current.selection
-    const option = (s?: Selection) => s && "plan_id" in s ? s.option : undefined
-    const keep = refresh && acceptReply(selection.current, snapshot) && option(old) === option(next)
+    // A new option on the same plan keeps the conversation and its trial cards.
+    const keep = refresh && acceptReply(selection.current, snapshot)
     if (!keep) snapshot.revision++
     if (!keep) navigation.current?.abort()
     selection.current = snapshot
@@ -274,8 +273,10 @@ export default function NpcBot({ active, goTo }: Props) {
       if (signal.aborted) return
       setOptions(list)
       const { code, work } = getState()
-      const next = orderPlan(list, code, chosenPlan(code), approvedPlan(code), work[code]?.planId,
-        selection.current.selection, inConversation.current)
+      const current = selection.current.selection
+      const owner = inConversation.current && current && "plan_id" in current && planOwner(current)
+      const next = orderPlan(list, code, chosenPlan(owner || code), approvedPlan(code), work[code]?.planId,
+        current, inConversation.current)
       if (next) {
         selectSource(next, true)
       } else {

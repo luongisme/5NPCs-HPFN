@@ -195,23 +195,46 @@ const numberWords = [...digits, 'mốt', 'tư', 'lăm', 'bẩy', 'mười', 'mư
   'nghìn', 'ngàn', 'triệu', 'tỷ', 'tỉ', 'rưỡi', 'nửa', 'đôi', 'vạn', 'tá']
 export const numberWord = new RegExp('(?<!\\p{L})(?:' + numberWords.flatMap(w => [w, plain(w)]).join('|') + ')(?!\\p{L})', 'u')
 
-export function readCostPrice(text, saved, rate) {
+const priceChange = /\b(?<direction>tang(?: them)?|len them|dat them|giam(?: di)?|re hon) $/
+const unclearChange = /\b(?:tang|giam|len|xuong|dat|re|(?<!npc-)bot|tru|nhich|(?<!loi |lai )them|cao hon|thap hon|mac hon|cong them|phan tram)\b|[%+−]/
+
+function unconsumedPrice(rest) {
+  const currency = /(?<!\p{L})(?:đô|đ|d|vnd|tệ|bảng|xu|yên nhật|đồng|dong|k|tr)(?!\p{L})/u
+  const denominator = /\b(?:kg|ky|yard|yd|cuon|cay|met vuong|per|pound)\b/
+  const folded = plain(rest)
+  return unclearChange.test(folded) || numberWord.test(rest) || foreignCurrency.test(folded) ||
+    /[\p{N}₫]|(?<!\p{L})(?:cộng|cong)(?!\p{L}| (?:cắt|cat|trải|trai))/u.test(rest) ||
+    currency.test(rest) || denominator.test(folded)
+}
+
+export function readCostPrice(text, saved, rate, quotePrice) {
   const input = normalize(text).replace(orderCode, ' ').replace(optionCount, ' ')
   // “5 USD mỗi áo” is a product price. “5 USD/m thì mỗi áo” asks about scope.
   const words = input.replace(product, (match, offset) =>
     /(?:usd|đô|\$|đồng|vnd|₫|đ|\d(?:k|tr)?|nghìn|ngàn) $/u.test(input.slice(0, offset)) ? match : ' ')
     .replace(profitStart, ' thì ')
+    .replace(/(?<=(?:lãi|lai|lời|loi|lỗ|lo|vốn|von|nhuận|nhuan) )(?:không|khong)(?=(?: (?:ạ|a|bạn|ban|vậy|vay))?\s*(?:[?!.,]|$))/gu, ' ')
   const now = scan(words, 'cost')
-  const rest = mask(now.text, now.prices)
-    .replace(/(?<=(?:lãi|lai|lời|loi|lỗ|lo|vốn|von|nhuận|nhuan) )(?:không|khong)(?=\s*(?:[?!.,]|$))/gu, ' ')
-  const currency = /(?<!\p{L})(?:đô|đ|d|vnd|tệ|bảng|xu|yên nhật|đồng|dong|k|tr)(?!\p{L})/u
-  const denominator = /\b(?:kg|ky|yard|yd|cuon|cay|met vuong|per|pound)\b/
-  if (now.prices.length > 1 || numberWord.test(rest) || foreignCurrency.test(plain(rest)) ||
-      /[\p{N}₫]/u.test(rest) || currency.test(rest) || denominator.test(plain(rest))) return null
-  if (!now.prices.length) return saved == null ? undefined : saved / rate
+  const percent = plain(now.text).match(/\b(\d+(?:[.,]\d+)?) ?(?:%|phan tram\b)/)
+  const start = percent?.index ?? now.prices[0]?.start
+  const before = plain(now.text.slice(0, start))
+  const change = start == null ? null : before.match(priceChange)
+  const target = !percent && start != null && before.match(/\b(?:(?:tang )?len|giam (?:xuong|con)|xuong) $/)
+  if (percent && (!change || now.prices.length || /^ *\//.test(now.text.slice(start + percent[0].length)))) return null
+  const consumed = [...now.prices]
+  if (change || target) consumed.push({ start: (change || target).index, end: start + (percent?.[0].length ?? 0) })
+  const rest = mask(now.text, consumed)
+  if (now.prices.length > 1 || unconsumedPrice(rest)) return null
+  const base = saved ?? Math.round(quotePrice * rate)
+  if (!now.prices.length && !percent) return { price: saved == null ? quotePrice : saved / rate }
   const { price } = readPrice({ ...now, text: rest })
-  if (!price) return null
-  return now.prices[0].usd ? price : price / rate
+  if (!percent && !price) return null
+  if (!change) return { price: now.prices[0].usd ? price : price / rate }
+  if (now.prices[0]?.usd) return null
+  const delta = percent ? base * Number(percent[1].replace(',', '.')) / 100 : price
+  const decrease = /^(?:giam|re)/.test(change.groups.direction)
+  const adjusted = Math.round(base + (decrease ? -delta : delta))
+  return validFabricPrice(adjusted) && adjusted !== base ? { price: adjusted / rate, base } : null
 }
 
 export function readPrice({ text, prices, remaining, mentions, extraNumber }, saved) {
@@ -226,7 +249,8 @@ export function readPrice({ text, prices, remaining, mentions, extraNumber }, sa
     return { question: 'Mình thấy hơn một giá vải. Bạn chọn một giá giúp mình nhé.' }
   }
   const unused = mentions.some(m => !['ba', '3'].includes(m.number) || !/^ phuong an\b/.test(remaining.slice(m.end)))
-  if (unused || extraNumber || list || prices.some(p => p.unclosed || !price || p.value !== price) ||
+  if ((saved !== undefined && unconsumedPrice(mask(text, prices))) ||
+      unused || extraNumber || list || prices.some(p => p.unclosed || !price || p.value !== price) ||
       prices.some((p, i) => i && /^ *(?:[-−–—~]|den|toi) *$/.test(remaining.slice(prices[i - 1].end, p.start)))) {
     return { question: 'Bạn viết giá kèm đơn vị giúp mình, ví dụ 85 nghìn một mét.' }
   }

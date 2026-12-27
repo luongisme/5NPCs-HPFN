@@ -51,9 +51,10 @@ function fill(raw, wording, intent) {
     return ' '
   })
   const words = plain(outside.toLowerCase()).replace(/\s+/g, ' ')
-  if (intent === 'advise' && /(?<!\p{L})(?:lãi|lai|lỗ|lo|lời|loi|lợi nhuận|hòa vốn|hoà vốn|hoa von|âm|am|dương|duong|thâm hụt|thu về|có dư)(?!\p{L})/u.test(outside.toLowerCase().replace(/\s+/g, ' '))) {
-    throw new Error('Profit claim in advice')
-  }
+  // A money claim belongs to code. Keep the original response, including its prefix.
+  const rawWords = outside.toLowerCase().replace(/\s+/g, ' ')
+  if (/(?<!\p{L})(?:lãi|lai|lỗ|lo|lời|loi|âm|am|dương|duong|tiền|đắt|rẻ|đồng|đô)(?!\p{L})/u.test(rawWords) ||
+      /\b(?:loi nhuan|hoa von|tham hut|thu ve|co du|doanh thu|doanh so|chi phi|gia|tien vai|tien cong|ton kem|re|dat hon|mac hon|loi tuc|thu nhap|sinh loi|thua lo|usd|vnd|profit|loss|revenue|cost|price)\b|\p{Sc}/u.test(words)) return null
   if (intent === 'explain' && hasFigure(text)) throw new Error('Unexpected figure')
   if (required.some(key => !used.includes(key)) ||
       /[{}\p{N}\p{Cf}]/u.test(outside) || invented(text, outside) || promises.test(words) ||
@@ -95,6 +96,7 @@ export async function compose(question, request, result, timeoutMs = 8000) {
     const signal = AbortSignal.timeout(Math.min(timeoutMs, 8000))
     reply.message = await question.call(input, data => {
       const message = fill(data.text, local, intent)
+      if (message === null) return reply.message
       return local.prefix ? local.prefix + ' ' + message : message
     }, format, signal)
   } catch {

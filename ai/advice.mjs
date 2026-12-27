@@ -77,7 +77,7 @@ export function advise(reply, plan, plans, { approved, option, text }, detail) {
 }
 
 export function greet(reply, text) {
-  const hello = /\b(?:cam on|thanks?)\b/.test(plain(text.toLowerCase())) ? 'Rất vui được giúp bạn!' : 'Chào bạn!'
+  const hello = /\b(?:cam on|thanks?)\b/.test(plain(text.toLowerCase())) ? 'Rất vui được giúp bạn!' : 'Xin chào bạn!'
   const message = hello + ' Mình là NPC-Bot. Mình có thể tính lời lỗ, so sánh phương án và gợi ý bước tiếp theo cho đơn bạn chọn.'
   return { ...reply, message, wording: { values: {}, required: [], answers: [message] } }
 }

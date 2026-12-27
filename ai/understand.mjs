@@ -1,6 +1,6 @@
 import { choice, object } from './openai.mjs'
 import { locate, origin, plain, readNumber, readPrice, scan, sourceWords, vi } from './numbers.mjs'
-import { explain, modeNames, namedOption, tabs } from './knowledge.mjs'
+import { explain, modeNames, namedOptions, tabs } from './knowledge.mjs'
 import { goalMessage, readGoal } from './goal.mjs'
 import { mixedOrder } from './order.mjs'
 
@@ -243,7 +243,8 @@ const pages = {
 }
 
 function interpret(result, current, plan, sources, index, tied, oneWay, trialPrice) {
-  const { intent, base: facts, ask, tab, reason } = result
+  const { base: facts, ask, tab, reason } = result
+  let { intent } = result
   const comparing = intent === 'compare' || intent === 'find'
   const empty = { current: null, base: null, scenarios: [], notes: [], reason: null, tab: null,
     topics: [], related: [], facts: [] }
@@ -273,8 +274,8 @@ function interpret(result, current, plan, sources, index, tied, oneWay, trialPri
     return { ...empty, intent, reason, message: refusals[reason] }
   }
   const settingsIntent = ['set', 'compare', 'find'].includes(intent)
-  const option = namedOption(now.raw)
-  const refersToPlan = option || planWords.test(folded)
+  const { option, hasOption } = namedOptions(now.raw)
+  const refersToPlan = hasOption || planWords.test(folded)
   const explicit = folded.match(/\b(?:trang|tab|muc) +(.+)/)?.[1]
   const page = (explicit && Object.keys(pages).find(key => pages[key].exec(explicit)?.index === 0))
     ?? (explicit && /^phuong an\b/.test(explicit) ? 'compare' : null)
@@ -302,7 +303,10 @@ function interpret(result, current, plan, sources, index, tied, oneWay, trialPri
     const dollars = /\$\s*\d|\d\s*(?:đô(?: la)?|usd|\$)(?!\p{L})/u.test(now.text)
       && /\b(?:neu|thi|tien vai|bao nhieu|het|ton|chi phi|gia len|tinh ra tien)\b/.test(folded)
     const comparison = /\b(?:so voi bao gia|chenh (?:lech )?bao gia|tiet kiem (?:duoc )?bao nhieu tien|(?:loi|lai) them)\b/.test(folded)
-    const money = /\b(?:loi nhuan|loi lo|loi hay lo|lai lo|tien loi|chi phi cat|cong cat|(?:loi|lai|lo) bao nhieu)\b/.test(folded)
+    const money = /\b(?:loi nhuan|loi lo|loi hay lo|lai lo|tien loi|(?:lai|loi|lo) khong|tien vai moi|chi phi cat|cong cat|(?:loi|lai|lo) bao nhieu)\b/.test(folded)
+    if (intent === 'cost' && hasOption && !option && /\bso sanh\b/.test(folded) && !dollars && !comparison && !money) {
+      intent = 'choose'
+    }
     if (intent === 'cost' || (['choose', 'explain', 'clarify'].includes(intent) && (dollars || comparison || money))) {
       return { ...empty, intent: 'cost' }
     }

@@ -9,6 +9,10 @@ export const tabs = {
 // Keep accents and case until after identifying standalone option letters.
 // Lowercase alternatives still make “phương án b hay a” ambiguous.
 export function namedOption(raw) {
+  return namedOptions(raw).option
+}
+
+export function namedOptions(raw) {
   const text = raw.normalize('NFC').replace(/\s+/gu, ' ')
   const keys = new Set()
   for (const match of text.matchAll(/(?<![\p{L}\p{N}])[abc](?![\p{L}\p{N}])/giu)) {
@@ -19,7 +23,7 @@ export function namedOption(raw) {
     if (letter === 'a' && /(?:cac|nhung) phuong an $/.test(before)) continue
     if (named || letter === letter.toUpperCase() || (alternative && keys.size)) keys.add(letter.toUpperCase())
   }
-  return keys.size === 1 ? [...keys][0] : null
+  return { hasOption: keys.size > 0, option: keys.size === 1 ? [...keys][0] : null }
 }
 
 // Detail responses carry validity flags. A stopped run can still have usable output.

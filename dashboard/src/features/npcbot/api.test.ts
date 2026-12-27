@@ -1221,3 +1221,19 @@ test("pending order survives other answers until replacement", () => {
   expect(pendingAfterReply(question, preview, replacement).preview).toBe(replacement)
   expect(pendingAfterReply(question, null, explanation).preview).toBeNull()
 })
+
+test("same plan navigation carries the chosen option into the next turn without resetting the conversation", async () => {
+  const plan: Plan = { ...running, order_name: "228", state: "done", best: "A", option: "C" }
+  await openBotPage(vi.fn(), "cost", plan, "B")
+  const chosen = vi.mocked(choosePlan).mock.calls.at(-1)![1]
+  const fresh = orderPlan([plan], "228", chosen, undefined, undefined, plan, true)
+  expect(fresh).toEqual({ ...plan, option: "B" })
+  expect(acceptReply({ selection: plan, revision: 3 }, { selection: fresh, revision: 3 })).toBe(true)
+})
+
+test("only calculated cost releases the pending trial", () => {
+  const question = moneyQuestion("first")
+  const reply = { intent: "cost" as const, message: "Chưa có kế hoạch hoàn tất.", tab: "order" as const, facts: [] }
+  expect(pendingAfterReply(question, null, reply).runId).toBe("first")
+  expect(pendingAfterReply(question, null, { ...reply, tab: "cost", facts: ["Cả đơn lãi 123 đ"] }).runId).toBeUndefined()
+})

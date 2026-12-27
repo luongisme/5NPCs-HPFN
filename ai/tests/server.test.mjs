@@ -3482,3 +3482,100 @@ test('price zero followed by punctuation is not a yes-no question', async t => {
   const r = await f.ask('Nếu giá về không, lãi bao nhiêu?', { fabric_price: 68198 })
   assert.equal(r.intent, 'clarify')
 })
+
+test('relative fabric prices use saved or quoted base and never become absolute', async t => {
+  const f = await economicsFixture(t)
+  const ask = (change, fabric_price) => f.ask('Nếu vải ' + change + ' thì lãi bao nhiêu?', { fabric_price })
+  for (const change of ['tăng 20 nghìn', 'tăng thêm 20 nghìn', 'lên thêm 20k']) {
+    const r = await ask(change, 68198)
+    assert.match(r.facts[0], /lỗ 1\.119\.275 đ/, change)
+    assert.match(r.message, /88\.198 đồng\/m \(tăng 20\.000 đồng so với 68\.198\)/)
+  }
+  for (const [change, price] of [['giảm 5 nghìn', '80.000'], ['rẻ hơn 5 nghìn', '80.000'],
+    ['tăng 10%', '93.500'], ['đắt thêm 10%', '93.500'], ['giảm 10 phần trăm', '76.500']]) {
+    const r = await ask(change, 85000)
+    assert.ok(r.message.includes(price + ' đồng/m'), change)
+    assert.match(r.message, /so với 85\.000\)/)
+  }
+  assert.match((await ask('tăng 10%')).message, /75\.018 đồng\/m .*so với 68\.198/)
+  for (const change of ['tăng lên 85 nghìn', 'lên 85k']) {
+    assert.match((await ask(change, 68198)).facts.at(-1), /85\.000 đ\/m/)
+  }
+  for (const change of ['giảm 100%', 'giảm 90k', 'tăng thêm', 'tăng khoảng 20k', 'tăng giảm 20k', 'đắt hơn', 'lên thêm 5 USD',
+    'cộng 20k', 'nhích 20k', 'tăng 10%/m', 'tăng thêm 20k và 5%']) {
+    assert.equal((await ask(change, 68198)).intent, 'clarify', change)
+  }
+})
+
+test('polite profit questions keep the saved price', async t => {
+  const f = await economicsFixture(t)
+  for (const text of ['Đơn này có lãi không ạ?', 'có lời không bạn?', 'lãi không vậy?']) {
+    const r = await f.ask(text, { fabric_price: 68198 })
+    assert.match(r.message, /cả đơn.*lãi .*đồng/, text)
+  }
+  for (const price of ['tăng thêm 20 nghìn', '88.198 đ/m']) {
+    const r = await f.ask('Đơn 228, nếu giá vải ' + price + ' thì có lãi không ạ?', { fabric_price: 68198 })
+    assert.match(r.facts[0], /lỗ 1\.119\.275 đ/, price)
+  }
+})
+
+test('cutting and fabric questions give the requested money per product', async t => {
+  const f = await economicsFixture(t)
+  for (const [text, expected] of [['Chi phí cắt mỗi áo bao nhiêu?', /trải cắt.*856 đồng/i],
+    ['Tiền vải mỗi áo bao nhiêu?', /vải.*85\.799 đồng/i]]) {
+    const r = await f.ask(text, { fabric_price: 85000 })
+    assert.match(r.message, expected)
+    assert.match(r.message, /mỗi sản phẩm/)
+    assert.doesNotMatch(r.message, /cả đơn/i)
+  }
+})
+
+async function selectedTrial(t) {
+  const f = await economicsFixture(t)
+  f.totals = [767.81, 739.34]
+  const read = f.read
+  f.read = undefined
+  const { run_id } = await f.finish({ ...runBody(), scenarios: [relaxed] }, true)
+  f.read = read
+  return { f, ask: text => f.ask(text, { run_id, tied: true, fabric_price: 85000 }) }
+}
+
+test('trial savings cannot silently reuse the saved price for unconsumed input', async t => {
+  const { ask } = await selectedTrial(t)
+  for (const amount of ['trăm rưỡi nghìn', 'tăng 20k', 'giảm 10%', 'tăng thêm', 'đồng', 'hai chục', '€']) {
+    const r = await ask('Vải ' + amount + ' thì tiết kiệm bao nhiêu?')
+    assert.equal(r.intent, 'clarify', amount)
+    assert.match(r.message, /giá/)
+  }
+  const r = await ask('Vải 150k/m thì tiết kiệm bao nhiêu?')
+  assert.equal(r.rows[0].amount - r.rows[1].amount, 4270500)
+})
+
+test('two named options select plan prices over a finished trial', async t => {
+  const { f, ask } = await selectedTrial(t)
+  f.read = () => ({ state: 'done', options: options228 })
+  for (const output of [choice(null, 'run'), answer([], [], 'cost')]) {
+    f.output = output
+    const r = await ask('So sánh phương án A và B, vải 85k/m')
+    assert.equal(r.title, 'Kế hoạch đang chọn')
+    assert.deepEqual(r.rows.slice(0, 2).map(row => [row.key, row.amount]), [['A', 65263850], ['B', 65530750]])
+  }
+})
+
+for (const [intent, text, lead] of [
+  ['greet', 'Chào bạn', 'Chào bạn!'],
+  ['advise', 'Mình làm gì tiếp?', 'Xem {trang}.'],
+  ['explain', 'Giải thích giúp mình', 'Mình giải thích nhé.'],
+  ['choose', 'Chọn phương án nào?', 'Chọn {phuong_an}.'],
+]) test('model money claims fall back to code for ' + intent, async t => {
+  const f = await (intent === 'choose' ? planFixture(t) : economicsFixture(t))
+  const topic = topics.find(t => !/\p{N}|một|hai|ba |bốn|năm|sáu|bảy|tám|chín|không/iu.test(t.answer))
+  f.output = intent === 'explain' ? explain(topic.id) : answer([], [], intent)
+  f.compose = ''
+  const local = await f.ask(text)
+  assert.equal(local.intent, intent)
+  for (const claim of ['doanh thu cao', 'chi phí thấp', 'giá vải rẻ', 'lợi nhuận tốt', 'bị lỗ', 'có lãi', 'hòa vốn', 'lãi lớn', 'tốn kém', 're hon', 'có lãi ròng']) {
+    f.compose = lead + ' Đơn này ' + claim + '.'
+    assert.equal((await f.ask(text)).message, local.message, claim)
+  }
+})
