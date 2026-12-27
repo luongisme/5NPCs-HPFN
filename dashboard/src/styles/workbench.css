@@ -120,7 +120,8 @@ dialog::backdrop {background:#071d3c77}
   .top-row {flex-wrap:wrap;row-gap:0;padding-top:5px}
   .order-picker {flex:auto;width:0;max-width:320px}
   .utilities {margin-left:auto}
-  .steps {flex:0 0 100%;order:3;justify-content:flex-start;overflow-x:auto;scrollbar-width:thin}
+  .steps {flex:0 0 100%;min-width:0;order:3;justify-content:flex-start;overflow-x:auto;scrollbar-width:none}
+  .steps::-webkit-scrollbar {display:none}
   .steps a {flex:1 0 auto;min-height:42px;padding-inline:10px}
 }
 @media(max-width:739px) {

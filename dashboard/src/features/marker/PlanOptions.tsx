@@ -1,5 +1,5 @@
 import { useState } from "react"
-import type { Key, OptionDetail, PlanRow, ServerOrder } from "../../lib/api"
+import type { Key, Marker, OptionDetail, PlanRow, ServerOrder } from "../../lib/api"
 import { place, pieceIndex, pieceKey } from "../../lib/geometry"
 import { approvedPlan, choosePlan } from "./chosen"
 import { Cloth, EndLine } from "./Cloth"
@@ -52,17 +52,17 @@ export function RunSelect({ code, plan, label }: Props & { label: string }) {
   </label>
 }
 
-export function MarkerDrawing({ detail, order }: { detail: OptionDetail; order: ServerOrder }) {
+export function MarkerDrawing({ detail, order, fixed }: { detail: OptionDetail; order: ServerOrder; fixed?: Marker }) {
   const [index, setIndex] = useState(0)
-  const marker = detail.markers[index] ?? detail.markers[0]
+  const marker = fixed ?? detail.markers[index] ?? detail.markers[0]
   if (!marker) return null
   const width = detail.width, length = marker.length_m * 1000, shapes = pieceIndex(order.pieces)
   return <div className="run-card">
-    <select aria-label={"Sơ đồ phương án " + detail.key} className={select} value={index} onChange={e => setIndex(+e.target.value)}>
+    {!fixed && <select aria-label={"Sơ đồ phương án " + detail.key} className={select} value={index} onChange={e => setIndex(+e.target.value)}>
       {detail.markers.map((m, i) => <option key={m.marker_id} value={i}>
         Sơ đồ {m.marker_id} · {ratioText(Object.fromEntries(m.ratio.map(r => [r.size, r.sets])))}
       </option>)}
-    </select>
+    </select>}
     <svg role="img" aria-label={"Phương án " + detail.key + ", dài " + meters(length) + " m"}
       viewBox={`-30 -100 ${length + 200} ${width + 150}`} className="block h-auto w-full">
       <Cloth cloth={length + 160} width={width} end={length} step={500} />
@@ -102,12 +102,12 @@ export function CostOptions(props: Props) {
   </section>
 }
 
-type Metric = { label: string; values: (d: OptionDetail) => [string, number][]; format: (n: number) => string; high?: boolean }
+type Metric = { label: string; values: (d: OptionDetail) => [string, number][]; format: (n: number) => string; high?: boolean; compare?: boolean }
 const metres = (n: number) => num(n, 3) + " m"
 const measures: Metric[] = [
   { label: "Số sơ đồ", values: d => [["", d.metrics.markers]], format: num },
   { label: "Số bàn trải", values: d => [["", d.metrics.spreads]], format: num },
-  { label: "Dài từng sơ đồ", values: d => d.markers.map(m => ["Sơ đồ " + m.marker_id, m.length_m]), format: metres },
+  { label: "Dài từng sơ đồ", values: d => d.markers.map(m => ["Sơ đồ " + m.marker_id, m.length_m]), format: metres, compare: false },
   { label: "Hiệu suất", values: d => [["", d.metrics.efficiency]], format: percent, high: true },
   { label: "Tổng vải", values: d => [["", d.metrics.total_m]], format: metres },
   { label: "Định mức (m/sp)", values: d => [["Bình quân", d.metrics.avg_m],
@@ -134,9 +134,9 @@ export function PlanOptions({ code, plan }: Props) {
           : id === status.best && <p className="mb-2 font-semibold text-good">Nên chọn{reason && " · " + reason}</p>}
         <Pick code={code} plan={plan} id={id} />
       </th>)}</tr></thead>
-      <tbody>{measures.map(({ label, values, format, high }) => {
+      <tbody>{measures.map(({ label, values, format, high, compare = true }) => {
         const bestValues = new Map<string, number>()
-        for (const key of keys) {
+        if (compare) for (const key of keys) {
           const detail = details[key]
           if (!detail || !validOption(status, key)) continue
           for (const [name, n] of values(detail)) {

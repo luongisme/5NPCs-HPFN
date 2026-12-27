@@ -1975,6 +1975,17 @@ test("mười đơn mẫu theo thứ tự và khổ 9968", () => {
   expect(field(orderHtml(), "Khổ vải")).toBe(139)
 })
 
+test("ẩn nút Dùng khi ô đã bằng đề xuất, vẫn hiện cho ô còn khác", () => {
+  const mock = vi.spyOn(savedPlans, "useSavedPlans").mockReturnValue({ loading: false, error: "", rows: [{ ...row, proposed }] })
+  try {
+    setLimits(code, proposed)
+    expect(orderHtml()).toContain("Máy đề xuất 4 bộ")
+    expect(orderHtml()).not.toContain(">Dùng</button>")
+    setLimits(code, { max_sets: 3 })
+    expect(orderHtml().match(/>Dùng<\/button>/g)).toHaveLength(1)
+  } finally { mock.mockRestore() }
+})
+
 test("đề xuất lấy dòng đầu, ưu tiên kế hoạch mở", async () => {
   const saved = await import("./savedPlans")
   const mock = vi.spyOn(saved, "useSavedPlans").mockReturnValue({ loading: false, error: "", rows: [7, 9].map(max_sets =>
@@ -1995,13 +2006,17 @@ async function markerHtml() {
 }
 
 test("chờ, chạy, có hình, chuyển đơn không mang theo tiến độ", async () => {
-  replies.push(order(), created, queued, { ...queued, state: "running" }, status("running", "B"), two("B"))
+  replies.push(order(), created, queued, { ...queued, state: "running", elapsed_s: 102 }, status("running", "B"), two("B"))
   await startPlan(code, 2)
   expect(orderHtml()).toContain("Đơn đang chạy nên phần này tạm khóa.")
   const waiting = await markerHtml()
-  for (const text of ["Vị trí chờ 2", 'aria-valuenow="35"', "78 giây", "Dừng, giữ kết quả", 'class="sweep"']) expect(waiting).toContain(text)
+  // 42 giây chờ tới lượt không tính vào 2 phút chạy.
+  expect(waiting).not.toMatch(/aria-valuenow|Còn lại/)
+  for (const text of ["Vị trí chờ 2", "Đang chờ tới lượt", "Dừng, giữ kết quả", 'class="sweep"']) expect(waiting).toContain(text)
   await vi.advanceTimersByTimeAsync(1000)
-  expect(await markerHtml()).toMatch(/class="paper[^]*?<path/)
+  const running = await markerHtml()
+  expect(running).toMatch(/class="paper[^]*?<path/)
+  for (const text of ['aria-valuenow="50"', "60 giây"]) expect(running).toContain(text)
   await vi.advanceTimersByTimeAsync(1000)
   const live = await markerHtml()
   for (const text of ["71,00 %", "999,000 m", "marker-drop", "Sơ đồ 2", "Hiệu suất tốt nhất theo thời gian"]) expect(live).toContain(text)

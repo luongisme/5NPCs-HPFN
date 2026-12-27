@@ -1,7 +1,7 @@
 /** Chỉ gợi ý tỉ lệ lúc mở. Làm tròn ở đây không được đổi đơn. */
 export function initialRatio(counts: number[]) {
   const base = Math.min(...counts.filter(n => n > 0))
-  return counts.map(n => (n / base).toFixed(2))
+  return counts.map(n => String(Number((n / base).toFixed(2))).replace(".", ","))
 }
 
 /** Quy về cùng đơn vị thập phân để so phần dư chính xác, kể cả khi bằng nhau. */

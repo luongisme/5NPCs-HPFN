@@ -226,6 +226,9 @@ function Amounts({ code, ordered, genuine, entry, setEntry }: {
         </select>
       </label>}
     </div>
+    {entry && !entry.invalid && <p className="mt-3 text-muted">
+      Tỉ lệ {entry.values.map(v => Number(v.replace(",", ".")).toLocaleString("vi-VN", { maximumFractionDigits: 20 })).join(" : ")} cho {num(Number(entry.total))} sản phẩm.
+    </p>}
   </section>
 }
 

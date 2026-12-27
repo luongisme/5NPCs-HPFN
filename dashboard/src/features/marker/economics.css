@@ -5,6 +5,10 @@
 .plan-options td {vertical-align:top}
 .plan-options tbody tr:last-child td {border-bottom:0}
 .plan-options .run-card select {font-size:12px}
+.workbench .change-link {justify-self:start;max-width:100%;white-space:normal;text-align:center;padding-block:7px}
+.change-table {min-width:780px}
+.workbench .change-table :is(th,td) {padding-block:10px;white-space:nowrap}
+.workbench .change-table th:first-child {white-space:normal;min-width:160px;overflow-wrap:anywhere}
 @media(max-width:767px) {
   .workbench .plan-options th:first-child {position:sticky;left:0;z-index:1;width:120px;background:var(--surface)}
   .workbench .plan-options {min-width:712px}
@@ -97,3 +101,9 @@
   .cost-bar {grid-template-columns:108px 1fr 98px}
 }
 .price-tick {position:absolute;height:19px;top:7px;width:2px;background:var(--brand);pointer-events:none}
+.report-kpis b.text-good {color:var(--success)}
+.report-kpis b.text-bad {color:var(--danger)}
+@media(min-width:768px) {
+  .report-kpis {grid-template-columns:repeat(4,minmax(0,1fr))}
+  .cost-kpis.report-kpis > div+div {padding-left:18px;border-left:1px solid var(--border)}
+}

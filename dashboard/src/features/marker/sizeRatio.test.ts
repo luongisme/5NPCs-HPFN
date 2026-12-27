@@ -6,7 +6,7 @@ test("chia phần dư theo cỡ, nhận cả dấu phẩy và chấm", () => {
   expect(allocate(["1", "2", "1.5", "3"], "100")).toEqual([13, 27, 20, 40])
   expect(allocate(["1", "1"], "5")).toEqual([3, 2])
   expect(allocate(["0", "0.1", "0.3"], "6")).toEqual([0, 2, 4])
-  expect(initialRatio([0, 100, 150, 333])).toEqual(["0.00", "1.00", "1.50", "3.33"])
+  expect(initialRatio([0, 100, 150, 333])).toEqual(["0", "1", "1,5", "3,33"])
 })
 
 test("không phân bổ khi tỉ lệ hoặc tổng sai", () => {

@@ -19,11 +19,14 @@ const input = { row, detail, rows: [row, other], manual: 22, price: 50000, thres
 test("2 m × 50.000 đồng, hai chiều bớt 12,3 m, 3/4 vải thừa, hai bàn mỏng, ngưỡng 12,5%", () => {
   const lines = insights(input)
   expect(lines).toHaveLength(5)
-  expect(lines[0]).toMatch(/2,000 m.*100.000 đ.*ghép tay trừ lùi/)
-  expect(lines[1]).toContain("bớt 12,3 m")
-  expect(lines[2]).toMatch(/Sơ đồ 1.*3,000 m.*75,0 %/)
-  expect(lines[3]).toContain("2 bàn")
-  expect(lines[4]).toContain("12,5 %")
+  expect(lines[0]).toMatchObject({ kind: "saved", value: "2,000 m", action: "Duyệt phương án này", tone: "good" })
+  expect(lines[0].text).toMatch(/100.000 đ.*ghép tay trừ lùi/)
+  expect(lines[1]).toMatchObject({ kind: "direction", value: "12,3 m", action: "Chỉ khóa một chiều khi vải có tuyết", tone: "good" })
+  expect(lines[1].text).toContain("bớt")
+  expect(lines[2]).toMatchObject({ kind: "waste", value: "3,000 m", action: "Xem lại sơ đồ này trước khi trải" })
+  expect(lines[2].text).toMatch(/Sơ đồ 1.*75,0 %/)
+  expect(lines[3]).toMatchObject({ kind: "thin", value: "2 bàn", action: "Gộp hoặc tăng lớp nếu xưởng cho phép" })
+  expect(lines[4]).toMatchObject({ kind: "price", value: "12,5 %", action: "Chốt giá vải trước khi ký đơn" })
 })
 
 test("bỏ từng nhận xét khi thiếu mốc, dữ liệu sơ đồ hoặc ngưỡng", () => {
@@ -40,7 +43,10 @@ test("chỉ so cùng tên, đơn, phút và giới hạn, nói rõ khi tốn th�
   const rows = [{ ...other, order_name: "khác" }, { ...other, order_key: "edited" }, { ...other, max_minutes: 1 },
     { ...other, limits: { ...limits, max_sets: 5 } }]
   expect(insights({ ...input, rows })).toHaveLength(4)
-  expect(insights({ ...input, rows: [{ ...other, total_m: 18 }] })[1]).toContain("tốn thêm 2,0 m")
+  const effect = insights({ ...input, rows: [{ ...other, total_m: 18 }] })[1]
+  expect(effect.text).toContain("tốn thêm")
+  expect(effect.value).toBe("2,0 m")
+  expect(effect.tone).toBe("bad")
 })
 
 test("từng bàn nhân số bộ với lớp, cộng dồn đúng từng cỡ", () => {

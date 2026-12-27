@@ -87,7 +87,7 @@ function LimitFields({ code }: { code: string }) {
         <div className="flex items-center justify-between gap-2 text-xs text-muted">
           {suggestion != null ? <>
             <span>Máy đề xuất {(suggestion / factor).toLocaleString("vi-VN")} {unit}</span>
-            <Button kind="small" className="text-accent" onClick={() => apply(suggestion)}>Dùng</Button>
+            {limit !== suggestion && <Button kind="small" className="text-accent" onClick={() => apply(suggestion)}>Dùng</Button>}
           </> : !open && saved.loading ? "Đang tải…" : !open && saved.error ? saved.error : "Có sau lần chạy đầu"}
         </div>
       </div>

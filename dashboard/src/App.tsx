@@ -153,7 +153,14 @@ export function Steps() {
   const nav = useRef<HTMLElement>(null)
   useLayoutEffect(() => {
     const row = nav.current!, link = row.querySelector<HTMLElement>("[aria-current]")
-    if (link && row.scrollWidth > row.clientWidth) row.scrollLeft = link.offsetLeft - (row.clientWidth - link.offsetWidth) / 2
+    if (!link) return
+    const reveal = () => {
+      if (row.scrollWidth > row.clientWidth) link.scrollIntoView({ inline: "nearest", block: "nearest" })
+    }
+    reveal()
+    const observer = new ResizeObserver(reveal)
+    observer.observe(row)
+    return () => observer.disconnect()
   }, [current])
   return <>
     <a className="list-link" href={listHash} aria-current={list ? "page" : undefined}>Danh sách</a>

@@ -90,6 +90,93 @@ const resolve = (over: Partial<saved.Selection> = {}) => saved.resolveCostPlan({
   rows, width: 1500, ordered: samples[0].ordered, ...over,
 }, saved.planReader())
 
+async function reportFor(manual?: number) {
+  const result = await resolve({ rows: [open] })
+  const a = detail("A"), c = detail("C")
+  a.markers.push({ ...a.markers[0], marker_id: 2, length_m: 2, spreads: [1, 1] })
+  if (manual != null) c.metrics.total_m = manual
+  vi.spyOn(saved, "useCostPlan").mockReturnValue({ read: saved.planReader(), ...result, detail: a,
+    details: { A: a, C: manual == null ? undefined : c }, loading: false, error: "" })
+  return renderToStaticMarkup(<Summary />)
+}
+
+test("bàn giao nêu số vải bớt so với C và vẽ sơ đồ dùng nhiều vải nhất sau khi nhân lớp", async () => {
+  const html = await reportFor(720.367)
+  expect(html).toContain("Đơn 228 cần 691,580 m vải cho 810 sản phẩm, ít hơn ghép tay 28,787 m.")
+  expect(html).toContain('aria-label="Phương án A, dài 2,000 m"')
+  expect(html).toContain('href="#giac/order-228/chi-phi"')
+  expect(html.match(/Lãi dự kiến/g)).toHaveLength(1)
+  expect(html.match(/Tăng so với báo giá/g)).toHaveLength(1)
+})
+
+test("thiếu C thì câu mở đầu chỉ nêu lượng vải và số sản phẩm", async () => {
+  expect(await reportFor()).toContain("Đơn 228 cần 691,580 m vải cho 810 sản phẩm.")
+})
+
+test("không nói ít hơn khi ghép tay dùng ít vải hơn", async () => {
+  expect(await reportFor(690)).toContain("Đơn 228 cần 691,580 m vải cho 810 sản phẩm.")
+})
+
+test("chưa có thay đổi vẫn mở được bước đơn hàng", async () => {
+  const html = await reportFor()
+  expect(html).toContain("Chưa thử thay đổi nào.")
+  expect(html).toContain('href="#giac/order-228/don"')
+  expect(html.match(/Thử đổi khổ, số lượng hoặc chiều vải/g)).toHaveLength(1)
+})
+
+test("bảng bàn giao so một chiều với bản đang chọn theo mét trên sản phẩm", async () => {
+  const one = row(11, 78, { mode: "one", total_m: 743.528 })
+  const result = await resolve({ rows: [open, one] })
+  vi.spyOn(saved, "useCostPlan").mockReturnValue({ read: saved.planReader(), ...result, loading: false, error: "" })
+  const html = renderToStaticMarkup(<Summary />)
+  const table = html.split("change-table")[1].split("</table>")[0]
+  expect(table).toMatch(/Bản đang chọn.*691,580 m.*0,854.*Một chiều cả sơ đồ.*743,528 m.*0,918/)
+  expect(table).toContain('class="text-bad">+0,064')
+  expect(table).toContain('class="text-bad">+7,51 %')
+  expect(html.match(/<h2[^>]*>\d\. /g)).toHaveLength(5)
+})
+
+test("không tô đậm chiều dài từng sơ đồ, vẫn tô đậm tổng vải tốt nhất", async () => {
+  const result = await resolve({ rows: [open] })
+  vi.spyOn(saved, "useCostPlan").mockReturnValue({ read: saved.planReader(), ...result, loading: false, error: "" })
+  const table = renderToStaticMarkup(<Compare />)
+  const lengths = table.split("Dài từng sơ đồ")[1].split("</tr>")[0]
+  expect(lengths).toContain("2,717 m")
+  expect(lengths).not.toContain("<strong>")
+  expect(table).toContain("<strong>691,580 m</strong>")
+})
+
+test("không kết luận chưa thử khi không tải được đơn để so sánh", async () => {
+  vi.spyOn(saved, "useChangeOrders").mockReturnValue({ data: new Map([["edited", undefined]]), loading: false })
+  const html = await reportFor()
+  expect(html).not.toContain("Chưa thử thay đổi nào.")
+  expect(html).toContain("Không tải được đơn để so sánh.")
+  expect(html).toContain("Thử đổi khổ, số lượng hoặc chiều vải")
+})
+
+test("lỗi tải một đơn không làm mất đơn khác và không dùng nhầm khổ", async () => {
+  const received = vi.fn()
+  fetchPlan.mockResolvedValueOnce(Response.json({}, { status: 404 }))
+  const stop = saved.watchOrders([{ ...next, order_key: "failed" }, { ...best, order_key: "ok" }], received)
+  await vi.waitFor(() => expect(received).toHaveBeenCalledTimes(2))
+  expect(received).toHaveBeenCalledWith("failed", undefined)
+  expect(received).toHaveBeenCalledWith("ok", expect.objectContaining({ width: 1450 }))
+  stop()
+})
+
+test("đổi đơn khi khổ cũ chưa về, không đưa phản hồi muộn vào bảng mới", async () => {
+  const late = Promise.withResolvers<Response>(), received = vi.fn()
+  fetchPlan.mockReturnValueOnce(late.promise)
+  const stop = saved.watchOrders([{ ...best, order_key: "late" }], received)
+  stop()
+  const finish = saved.watchOrders([{ ...next, order_key: "now" }], received)
+  await vi.waitFor(() => expect(received).toHaveBeenCalledTimes(1))
+  late.resolve(Response.json({ ...order, width: 1450 }))
+  await new Promise(resolve => setTimeout(resolve, 0))
+  expect(received).toHaveBeenCalledExactlyOnceWith("now", expect.objectContaining({ width: 1500 }))
+  finish()
+})
+
 test("chọn, duyệt, đang mở, khớp đơn, rồi tốt nhất, không mượn phương án từ bản khác", async () => {
   const input = { picked: pick(newest), approved: pick(next, "C"), open: open.plan_id }
   expect(await resolve(input)).toMatchObject({ row: newest, option: "B", detail: { key: "B" }, approved: false })

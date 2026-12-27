@@ -54,6 +54,8 @@ export type Work = {
   submitting?: boolean
   restored?: boolean
   elapsed?: number
+  /** Giây đã chờ tới lượt. Máy chủ tính cả phần này vào elapsed_s. */
+  waited?: number
 }
 export type Status = "running" | "done"
 export type Tool = "select" | "ruler"

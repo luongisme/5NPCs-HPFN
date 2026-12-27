@@ -127,7 +127,8 @@ async function poll(code: string, ticket: symbol, previous?: Work, failures = 0)
     const work = getState().work[code], best = bestEfficiency(status)
     const curve: Curve = best == null ? work.curve : [...work.curve, [status.elapsed_s, best]]
     const busy = status.state === "queued" || status.state === "running"
-    updateWork(code, { status, curve, retry: undefined, error: status.state === "failed" ? status.step : undefined })
+    const waited = status.state === "queued" ? status.elapsed_s : work.waited
+    updateWork(code, { status, curve, waited, retry: undefined, error: status.state === "failed" ? status.step : undefined })
     const next = target(getState().work[code], true)
     if (!next && work.loading) updateWork(code, { loading: undefined })
     if (next && (!busy || next.key !== work.detail?.key || JSON.stringify(next) !== JSON.stringify(target(work, true)))) {
@@ -172,7 +173,7 @@ export function dismissPlan() {
 
 function begin(code: string, nesting = false) {
   const ticket = Symbol(), state = getState()
-  updateWork(code, { ticket, busy: true, nesting, submitting: !nesting, error: undefined, retry: undefined, warnings: undefined, stopping: false, loading: undefined, elapsed: undefined, paused: undefined }, {
+  updateWork(code, { ticket, busy: true, nesting, submitting: !nesting, error: undefined, retry: undefined, warnings: undefined, stopping: false, loading: undefined, elapsed: undefined, waited: undefined, paused: undefined }, {
     ...(state.work[code].loading && shownChoice(code)),
     ...(state.code === code && { selection: new Set<number>(), tab: "plans", solidTab: "plans" }),
   })

@@ -68,6 +68,31 @@ function readOrder(row: PlanRow) {
   return request
 }
 
+// Mỗi đơn trả về độc lập để một phản hồi chậm không chặn các dòng đã sẵn sàng.
+export function watchOrders(rows: PlanRow[], update: (key: string, order?: ServerOrder) => void) {
+  const stops = rows.map(row => watchRequest(() => readOrder(row), result =>
+    update(row.order_key || row.plan_id, "value" in result ? result.value : undefined)))
+  return () => stops.forEach(stop => stop())
+}
+
+export function useChangeOrders(row: PlanRow, rows: PlanRow[]) {
+  const requests = useMemo(() => {
+    const unique = new Map<string, PlanRow>()
+    for (const other of rows) {
+      const key = other.order_key || other.plan_id
+      if (key !== (row.order_key || row.plan_id) && other.max_minutes === row.max_minutes && !unique.has(key))
+        unique.set(key, other)
+    }
+    return [...unique.values()]
+  }, [row, rows])
+  const [reply, set] = useState<{ requests: PlanRow[]; data: Map<string, ServerOrder | undefined> }>()
+  useEffect(() => watchOrders(requests, (key, order) => set(prev => ({
+    requests, data: new Map(prev?.requests === requests ? prev.data : undefined).set(key, order),
+  }))), [requests])
+  const data = reply?.requests === requests ? reply.data : new Map<string, ServerOrder | undefined>()
+  return { data, loading: data.size < requests.length }
+}
+
 async function readRun(row: PlanRow): Promise<RunData> {
   const [status, order] = await Promise.all([getPlan(row.plan_id), readOrder(row)])
   const details: Details = {}, errors: RunData["errors"] = {}
