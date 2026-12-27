@@ -35,7 +35,7 @@ Ngày 2026-12-27. Dành cho người mở trang để lập kế hoạch cắt. 
 | 4. Chi phí & lợi nhuận | Tính tiền vải, công và lời lỗ cho lần chạy bạn chọn |
 | 5. Bàn giao | Tóm tắt đơn, tác động khi yêu cầu thay đổi, điều rút ra, bảng cắt và tệp cho xưởng |
 
-Các bước 3, 4 và 5 luôn nói về cùng một phương án: bản bạn vừa chọn, nếu không có thì bản đã duyệt, bản đang mở, rồi bản tốt nhất đã lưu. Bản duyệt được nhớ trong trình duyệt.
+Các bước 3, 4 và 5 luôn nói về cùng một phương án: bản bạn vừa chọn, nếu không có thì bản đang mở, bản đã duyệt, rồi bản tốt nhất đã lưu. Bản duyệt được nhớ trong trình duyệt.
 
 Các trang khác:
 

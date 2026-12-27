@@ -1,4 +1,4 @@
-import { memo, type ReactNode } from "react"
+import { memo, useEffect, useState, type ReactNode } from "react"
 import { ChevronRight, Search } from "lucide-react"
 import { Button } from "./ui"
 import { meters, num, percent, ratioText } from "./format"
@@ -10,6 +10,8 @@ import { outline } from "./geometry"
 import { markerHash, orderId } from "./place"
 import { StatusChip, statusNames } from "./StatusChip"
 import { HistoryList } from "./Runs"
+import { listPlans, type PlanRow } from "../../lib/api"
+import { savedRows, watchRequest } from "./savedPlans"
 import { savedPicture, setState, statusOf, useEditor, type Marker, type Status } from "./store"
 
 const filters: Status[] = ["running", "done"]
@@ -19,6 +21,9 @@ const go = (hash: string) => { location.hash = hash }
 export function MarkerList() {
   const markers = useEditor(s => s.markers), list = useEditor(s => s.list), { query, status: filter, open } = list
   const work = useEditor(s => s.work)
+  // Các lần đã chạy trên máy chủ. Không đọc được thì danh sách vẫn dùng như thường.
+  const [plans, setPlans] = useState<PlanRow[]>([])
+  useEffect(() => watchRequest(listPlans, result => { if ("value" in result) setPlans(result.value) }), [])
   const search = query.trim().toLowerCase()
 
   const matches = (m: Marker, status: Status | null, text: string) => (!status || statusOf(m) === status)
@@ -73,7 +78,7 @@ export function MarkerList() {
             </tr>
           </thead>
           <tbody className="[&_td]:px-3 [&_td]:py-2.5 [&_th]:px-3 [&_th]:py-2.5 [&_tr]:border-t [&_tr]:border-line">
-            {[...shown].map(([code, rows]) => <Group key={code} code={code} all={markers.filter(m => m.code === code)}
+            {[...shown].map(([code, rows]) => <Group key={code} code={code} all={markers.filter(m => m.code === code)} runs={savedRows(plans, code, work[code].planId, work[code].serverOrderName)}
               open={open.has(code)} onToggle={() => toggle(code)}>
               {rows.map(m => <MarkerRow key={m.id} marker={m} />)}
             </Group>)}
@@ -89,7 +94,7 @@ export function MarkerList() {
   </main>
 }
 
-function Group({ code, all, open, onToggle, children }: { code: string; all: Marker[]; open: boolean; onToggle: () => void; children: ReactNode }) {
+function Group({ code, all, runs, open, onToggle, children }: { code: string; all: Marker[]; runs: PlanRow[]; open: boolean; onToggle: () => void; children: ReactNode }) {
   const { name, sample } = orderOf(code), ordered = useEditor(s => s.ordered[code]), work = useEditor(s => s.work[code])
   return <>
     <tr onClick={onToggle} className="order-group cursor-pointer hover:bg-panel">
@@ -103,11 +108,12 @@ function Group({ code, all, open, onToggle, children }: { code: string; all: Mar
           <span><strong className="text-[15px]">{code} {sample && "· Mẫu"}</strong>{name !== code && <span className="block text-muted">{name}</span>}</span>
         </span>
       </th>
-      <td>{all.length ? all.length + " sơ đồ" : <span className="text-muted">Chưa có sơ đồ</span>}</td>
+      <td>{all.length ? all.length + " sơ đồ" : <span className="text-muted">{runs.length ? "Đã chạy " + runs.length + " lần" : "Chưa có sơ đồ"}</span>}</td>
       <td>{num(setsPerPly(ordered))} sp</td>
-      <td>{work.busy ? "Đang chạy" : work.error || work.status?.step || "–"}</td>
-      <td colSpan={2} />
-      <td className="text-right"><Button onClick={e => { e.stopPropagation(); go(markerHash(all.find(m => m.option)?.id ?? all[0]?.id ?? orderId(code), { whole: true, step: all.length || work.busy ? "marker" : "order" })) }}>Mở cả mã</Button></td>
+      <td>{work.busy ? "Đang chạy" : work.error || work.status?.step || (runs.length ? "Có kế hoạch cắt" : "–")}</td>
+      <td className="text-right font-semibold">{runs[0]?.efficiency != null && percent(runs[0].efficiency)}</td>
+      <td />
+      <td className="text-right"><Button onClick={e => { e.stopPropagation(); go(markerHash(all.find(m => m.option)?.id ?? all[0]?.id ?? orderId(code), { whole: true, step: all.length || runs.length || work.busy ? "marker" : "order" })) }}>Mở cả mã</Button></td>
     </tr>
     {open && children}
   </>

@@ -2,6 +2,8 @@ import { ArrowRight } from "lucide-react"
 import donRapVai from "../assets/don-rap-vai.webp"
 import giacSoDo from "../assets/giac-so-do.webp"
 import soSanhDuyet from "../assets/so-sanh-duyet.webp"
+import chiPhi from "../assets/chi-phi.webp"
+import banGiao from "../assets/ban-giao.webp"
 import { SectionHeading } from "../components/SectionHeading.tsx"
 import { DashboardShot } from "../components/DashboardShot.tsx"
 
@@ -9,7 +11,7 @@ const FLOW_STEPS = [
   {
     title: "Đơn hàng",
     description:
-      "Nhập file JSON của đơn, hoặc file Excel, CSV để thay số lượng từng cỡ. Dashboard kiểm tra rập, rồi bạn chọn khổ vải, giá vải và chiều vải.",
+      "Chọn một trong 10 đơn mẫu hoặc nhập file JSON của bạn. Đổi số lượng từng cỡ, nhập theo tỉ lệ, đổi khổ vải và chiều vải. Dashboard kiểm tra rập trước khi chạy.",
     image: donRapVai,
     crop: "step1" as const,
     alt: "Bước 1 trên dashboard: số lượng từng cỡ, các mảnh rập và cài đặt vải của mã 228",
@@ -17,18 +19,34 @@ const FLOW_STEPS = [
   {
     title: "Giác sơ đồ",
     description:
-      "Bấm Giác tự động và theo dõi hiệu suất tăng dần, dừng sớm khi đã đủ tốt. Muốn đổi mảnh nào thì kéo tay mảnh đó.",
+      "Bấm Lập kế hoạch cắt và xem sơ đồ được xếp dần, dừng sớm khi đã đủ tốt. Muốn đổi mảnh nào thì kéo tay mảnh đó.",
     image: giacSoDo,
     crop: "step2" as const,
-    alt: "Bước 2 trên dashboard: sơ đồ đang giác, thanh tiến độ và biểu đồ hiệu suất theo thời gian",
+    alt: "Bước 2 trên dashboard: sơ đồ của phương án A, danh sách phương án và các thông số",
   },
   {
-    title: "So sánh, duyệt",
+    title: "So sánh & duyệt",
     description:
-      "Mỗi lần chạy được lưu kèm chiều vải. Chọn hai lần bất kỳ để so hiệu suất, tổng vải và số sơ đồ, rồi tải kết quả JSON hoặc báo cáo cắt.",
+      "Ba phương án A, B, C nằm cạnh nhau với 8 chỉ tiêu, chỗ tốt nhất được in đậm. Bạn duyệt một phương án, các bước sau dùng đúng phương án đó.",
     image: soSanhDuyet,
     crop: "step3" as const,
-    alt: "Bước 3 trên dashboard: hai lần chạy của đơn 228 theo hai chiều vải khác nhau, bảng chênh lệch và nút xuất file",
+    alt: "Bước 3 trên dashboard: bảng so ba phương án của đơn 228 và nút chọn phương án",
+  },
+  {
+    title: "Chi phí & lợi nhuận",
+    description:
+      "Nhập giá vải, công và giá bán của xưởng. Trang tính tiền vải, lãi dự kiến và mức chênh so với báo giá cho đúng phương án đã chọn.",
+    image: chiPhi,
+    crop: "step1" as const,
+    alt: "Bước 4 trên dashboard: lãi dự kiến của đơn 228, tiền vải mỗi sản phẩm và các rủi ro về giá",
+  },
+  {
+    title: "Bàn giao",
+    description:
+      "Một trang kể lại cả đơn: yêu cầu, cách cắt, tác động khi khách đổi yêu cầu, điều nên làm, rồi bảng cắt và tệp để đưa vào chuyền.",
+    image: banGiao,
+    crop: "step1" as const,
+    alt: "Bước 5 trên dashboard: câu kết luận, bốn con số chính và sơ đồ dùng nhiều vải nhất của đơn 228",
   },
 ]
 
@@ -38,7 +56,7 @@ export function HowItWorksSection() {
       <div className="container-site">
         <SectionHeading
           title="Từ file đơn tới sơ đồ cắt"
-          lead="Bạn làm cả ba bước này trên dashboard."
+          lead="Bạn làm cả năm bước này trên dashboard."
         />
 
         <div className="mt-8 md:mt-10 lg:mt-12 rounded-[5px] overflow-hidden shadow-card bg-white divide-y divide-line">
